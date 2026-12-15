@@ -1,0 +1,53 @@
+import { useEffect, useReducer, type Dispatch } from "react"
+import { nextSession, type SessionEvent } from "@/machines/session"
+import { get, HTTPError, post, reason } from "./stats"
+
+const refused = (e: unknown) => e instanceof HTTPError && e.status === 401
+
+async function check(dispatch: Dispatch<SessionEvent>) {
+  try {
+    dispatch({ type: "sites", sites: await get<string[]>("/api/sites") })
+  } catch (e) {
+    if (refused(e)) dispatch({ type: "refused" })
+    else
+      dispatch({
+        type: "failed",
+        message: `Could not load statistics. ${reason(e)}`,
+      })
+  }
+}
+
+export function useSession() {
+  const [session, dispatch] = useReducer(nextSession, { state: "checking" })
+  useEffect(() => void check(dispatch), [])
+
+  return {
+    session,
+    retry: () => {
+      dispatch({ type: "check" })
+      void check(dispatch)
+    },
+    signIn: async (password: string) => {
+      dispatch({ type: "submit" })
+      try {
+        await post("/api/login", JSON.stringify({ password }))
+      } catch (e) {
+        // Wrong password, too many attempts, or no answer: the reason says it.
+        return dispatch({ type: "failed", message: reason(e) })
+      }
+      await check(dispatch)
+    },
+    signOut: async () => {
+      try {
+        await post("/api/logout")
+        dispatch({ type: "refused" })
+      } catch (e) {
+        dispatch({
+          type: "failed",
+          message: `You are still signed in. ${reason(e)}`,
+        })
+      }
+    },
+    expired: () => dispatch({ type: "refused" }),
+  }
+}

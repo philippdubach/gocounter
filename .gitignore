@@ -1,0 +1,4 @@
+/gocounter
+*.duckdb
+*.duckdb.*
+.claude/
