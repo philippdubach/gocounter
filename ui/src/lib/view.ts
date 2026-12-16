@@ -1,10 +1,13 @@
 import { useMemo, useSyncExternalStore } from "react"
 import {
-  dimensionKeys,
+  detailOf,
+  filterKeys,
   readPeriod,
   ymd,
-  type Dimension,
+  type Filter,
+  type FilterKey,
   type Period,
+  type Unit,
 } from "./stats"
 
 // The address bar holds the whole view: site, period and filters. A view can be
@@ -23,12 +26,16 @@ function subscribe(fn: () => void) {
 export type View = {
   site: string
   period: Period
-  filters: [Dimension, string][]
+  unit: string | null // Of the chart; without one the server chooses.
+  goal: string | null // Its id; without one the server takes the first.
+  filters: Filter[]
   setSite: (site: string) => void
   setDays: (days: number) => void
   setDates: (from: string, to: string) => void
-  setFilter: (dim: Dimension, value: string) => void
-  removeFilter: (dim: Dimension) => void
+  setUnit: (unit: Unit) => void
+  setGoal: (id: string) => void
+  setFilter: (key: FilterKey, value: string) => void
+  removeFilter: (key: FilterKey) => void
   clearFilters: () => void
 }
 
@@ -48,15 +55,17 @@ export function hrefWith(params: Record<string, string>) {
 }
 
 const dropFilters = (q: URLSearchParams) =>
-  dimensionKeys.forEach((d) => q.delete("f." + d))
+  filterKeys.forEach((k) => q.delete("f." + k))
 
 const dropPeriod = (q: URLSearchParams) =>
-  ["days", "from", "to"].forEach((k) => q.delete(k))
+  // The unit was chosen for the old period.
+  ["days", "from", "to", "unit"].forEach((k) => q.delete(k))
 
 const actions = {
   setSite: (site: string) =>
     go((q) => {
       dropFilters(q)
+      q.delete("goal")
       q.set("site", site)
     }),
   setDays: (days: number) =>
@@ -70,11 +79,20 @@ const actions = {
       q.set("from", from)
       q.set("to", to)
     }),
-  setFilter: (dim: Dimension, value: string) => {
-    go((q) => q.set("f." + dim, value))
+  setUnit: (unit: Unit) => go((q) => q.set("unit", unit)),
+  setGoal: (id: string) => go((q) => q.set("goal", id)),
+  setFilter: (key: FilterKey, value: string) => {
+    go((q) => {
+      q.set("f." + key, value)
+      q.delete("f." + detailOf(key)) // It was about the old value.
+    })
     scrollTo({ top: 0 })
   },
-  removeFilter: (dim: Dimension) => go((q) => q.delete("f." + dim)),
+  removeFilter: (key: FilterKey) =>
+    go((q) => {
+      q.delete("f." + key)
+      q.delete("f." + detailOf(key)) // A region means little without its country.
+    }),
   clearFilters: () => go(dropFilters),
 }
 
@@ -88,9 +106,11 @@ export function useView(sites: string[]): View {
     return {
       site: site && sites.includes(site) ? site : sites[0],
       period: readPeriod(q, today),
-      filters: dimensionKeys.flatMap((d): [Dimension, string][] => {
-        const v = q.get("f." + d)
-        return v === null ? [] : [[d, v]]
+      unit: q.get("unit"),
+      goal: q.get("goal"),
+      filters: filterKeys.flatMap((k): Filter[] => {
+        const v = q.get("f." + k)
+        return v === null ? [] : [[k, v]]
       }),
       ...actions,
     }
@@ -104,6 +124,8 @@ export function statsURL(view: View) {
     to: view.period.to,
     tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
   })
+  if (view.unit) q.set("unit", view.unit)
+  if (view.goal) q.set("goal", view.goal)
   for (const [dim, value] of view.filters) q.set("f." + dim, value)
   return "/api/stats?" + q
 }

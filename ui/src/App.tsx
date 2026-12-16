@@ -4,6 +4,7 @@ import { Login } from "@/components/login"
 import { MetricsChart } from "@/components/metrics-chart"
 import { NoMatch, NoVisits, Setup } from "@/components/no-data"
 import { Palette, type PaletteState } from "@/components/palette"
+import { ReadingCurve } from "@/components/reading-curve"
 import { Summary } from "@/components/summary"
 import { Topbar } from "@/components/topbar"
 import { Button } from "@/components/ui/button"
@@ -13,9 +14,10 @@ import { useReport } from "@/lib/use-report"
 import { useSession } from "@/lib/use-session"
 import { useView } from "@/lib/view"
 import { contentOf, type Loaded, type Report } from "@/machines/report"
+import type { Viewer } from "@/machines/session"
 
 export default function App() {
-  const { session, retry, signIn, signOut, expired } = useSession()
+  const { session, retry, signIn, signOut, askSignIn, expired } = useSession()
   switch (session.state) {
     case "checking":
       return (
@@ -50,8 +52,9 @@ export default function App() {
     case "ready":
       return (
         <Dashboard
-          sites={session.sites}
+          viewer={session.viewer}
           onSignOut={signOut}
+          onSignIn={askSignIn}
           onExpired={expired}
         />
       )
@@ -59,15 +62,17 @@ export default function App() {
 }
 
 function Dashboard({
-  sites,
+  viewer,
   onSignOut,
+  onSignIn,
   onExpired,
 }: {
-  sites: string[]
+  viewer: Viewer
   onSignOut: () => void
+  onSignIn: () => void
   onExpired: () => void
 }) {
-  const view = useView(sites)
+  const view = useView(viewer.sites)
   const { report, retry } = useReport(view, onExpired)
   const [palette, setPalette] = useState<PaletteState>({ state: "closed" })
 
@@ -78,31 +83,41 @@ function Dashboard({
   return (
     <div className="min-h-svh">
       <Topbar
-        sites={sites}
+        viewer={viewer}
         view={view}
         onSearch={() => setPalette({ state: "open", search: "" })}
         onSignOut={onSignOut}
+        onSignIn={onSignIn}
       />
       <Palette
         palette={palette}
         setPalette={setPalette}
-        sites={sites}
+        viewer={viewer}
         stats={"last" in report ? report.last?.stats : undefined}
         view={view}
         onSignOut={onSignOut}
+        onSignIn={onSignIn}
       />
       <main
         data-state={report.state}
         aria-busy={report.state === "loading" || report.state === "switching"}
         className="mx-auto max-w-5xl px-5 pt-8 pb-24 sm:px-8.5 sm:pt-12"
       >
-        <Body report={report} retry={retry} />
+        <Body report={report} retry={retry} owner={viewer.owner} />
       </main>
     </div>
   )
 }
 
-function Body({ report, retry }: { report: Report; retry: () => void }) {
+function Body({
+  report,
+  retry,
+  owner,
+}: {
+  report: Report
+  retry: () => void
+  owner: boolean
+}) {
   switch (report.state) {
     case "loading":
       return <Loading />
@@ -133,7 +148,7 @@ function Body({ report, retry }: { report: Report; retry: () => void }) {
                 : undefined
             }
           >
-            <Content {...report.last} />
+            <Content {...report.last} owner={owner} reload={retry} />
           </div>
         </>
       )
@@ -147,10 +162,17 @@ const clock = (at: number) =>
   })
 
 // view is the one the numbers were loaded for, so the words always match them.
-function Content({ stats, view }: Loaded) {
+function Content({
+  stats,
+  view,
+  owner,
+  reload,
+}: Loaded & { owner: boolean; reload: () => void }) {
+  const props = { stats, view, owner, reload }
   switch (contentOf({ stats, view })) {
     case "setup":
-      return <Setup site={view.site} />
+      // Only the owner can add the script.
+      return owner ? <Setup site={view.site} /> : <NoVisits view={view} />
     case "noMatch":
       return <NoMatch view={view} />
     case "noVisits":
@@ -158,13 +180,15 @@ function Content({ stats, view }: Loaded) {
     case "report":
       return (
         <div className="grid gap-12 *:min-w-0">
-          <Summary stats={stats} view={view} />
-          <MetricsChart stats={stats} />
+          <Summary stats={stats} view={view} owner={owner} />
+          <MetricsChart {...props} />
           {/* With one page open, the summary already says what this list would. */}
-          {!view.filters.some(([dim]) => dim === "page") && (
-            <Pages stats={stats} view={view} />
+          {view.filters.some(([dim]) => dim === "page") ? (
+            <ReadingCurve depth={stats.depth} />
+          ) : (
+            <Pages {...props} />
           )}
-          <Panels stats={stats} view={view} />
+          <Panels {...props} />
         </div>
       )
   }

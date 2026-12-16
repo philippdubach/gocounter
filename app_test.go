@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -30,7 +31,7 @@ func testServer(t *testing.T) (*Store, *httptest.Server) {
 		t.Fatal(err)
 	}
 	in := &Ingest{store: store, sites: map[string]bool{"example.com": true}, ipHeader: "X-Test-IP", limit: &limiter{max: 1000, window: time.Minute}}
-	srv := httptest.NewServer((&App{store, []string{"example.com"}}).routes(auth, in))
+	srv := httptest.NewServer((&App{store: store, auth: auth, sites: []string{"example.com", "open.org"}, public: []string{"open.org"}, guests: newGuestLimits()}).routes(in))
 	t.Cleanup(func() { srv.Close(); store.Close() })
 	return store, srv
 }
@@ -129,7 +130,7 @@ func TestRejects(t *testing.T) {
 
 func TestAuth(t *testing.T) {
 	_, srv := testServer(t)
-	for _, p := range []string{"/api/sites", "/api/stats", "/api/export.csv?site=example.com"} {
+	for _, p := range []string{"/api/stats?site=example.com", "/api/stats", "/api/export.csv?site=example.com"} {
 		r, err := http.Get(srv.URL + p)
 		if err != nil || r.StatusCode != 401 {
 			t.Errorf("%s without a cookie: %v %v", p, r.StatusCode, err)
@@ -166,7 +167,7 @@ func TestAuth(t *testing.T) {
 		t.Errorf("export: %d %s", code, body)
 	}
 	c.Value = "9999999999." + strings.Repeat("0", 64)
-	if code, _ := get("/api/sites", c); code != 401 {
+	if code, _ := get("/api/stats?site=example.com", c); code != 401 {
 		t.Error("forged cookie accepted")
 	}
 }
@@ -224,7 +225,7 @@ click,,1,,Safari 18,iOS 18.1,2f,0,Google,g,"390,0,1",DE,1,` + day + `T00:00:02Z
 /a,,0,,Bot,,3f,7,,o,,,1,` + day + `T00:00:03Z
 `
 	for range 2 { // The second import replaces the first.
-		if n, err := s.ImportGoatCounter("example.com", strings.NewReader(csv)); err != nil || n != 3 {
+		if n, err := s.ImportGoatCounter("example.com", goatCSV("example.com", strings.NewReader(csv)), false); err != nil || n.hits != 3 {
 			t.Fatal(n, err)
 		}
 	}
@@ -236,7 +237,7 @@ click,,1,,Safari 18,iOS 18.1,2f,0,Google,g,"390,0,1",DE,1,` + day + `T00:00:02Z
 	if len(st.Breakdowns["page"]) != 2 {
 		t.Errorf("pages: %+v", st.Breakdowns["page"])
 	}
-	if _, err := s.ImportGoatCounter("example.com", strings.NewReader(csv+"/x,,0,,,,1,0,,,,,1,nonsense\n")); err == nil {
+	if _, err := s.ImportGoatCounter("example.com", goatCSV("example.com", strings.NewReader(csv+"/x,,0,,,,1,0,,,,,1,nonsense\n")), false); err == nil {
 		t.Error("bad date accepted")
 	}
 	if st := stats(t, s, nil); st.Totals.Views != 2 {
@@ -357,5 +358,267 @@ func TestVisitorWithTwoDevices(t *testing.T) {
 		if got["Phone"] != c.phone || got["Tablet"] != 1 || st.Breakdowns["country"][0].Visitors != c.people || st.Totals.Visitors != c.people {
 			t.Errorf("filters %v: devices %v, totals %+v", c.filters, got, st.Totals)
 		}
+	}
+}
+
+func signIn(t *testing.T, srv *httptest.Server) func(method, path, body string) (int, string) {
+	t.Helper()
+	r, err := http.Post(srv.URL+"/api/login", "", strings.NewReader(`{"password":"secret"}`))
+	if err != nil || len(r.Cookies()) != 1 {
+		t.Fatal("could not sign in", err)
+	}
+	return func(method, path, body string) (int, string) {
+		return call(t, srv, method, path, body, r.Cookies()...)
+	}
+}
+
+func call(t *testing.T, srv *httptest.Server, method, path, body string, cookies ...*http.Cookie) (int, string) {
+	t.Helper()
+	req, _ := http.NewRequest(method, srv.URL+path, strings.NewReader(body))
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(b)
+}
+
+func TestSpamReferrer(t *testing.T) {
+	s, srv := testServer(t)
+	for i, ref := range []string{"https://www.semalt.com/x", "http://semalt.semalt.com", "https://notsemalt.com/", "https://tumblr.com/", ""} {
+		body := fmt.Sprintf(`{"k":"view","s":"example.com","v":"aaaaaaaaaaaaaaa%d","p":"/%d","r":%q}`, i, i, ref)
+		if c := post(t, srv, "1.1.1.1", "", body); c != 202 {
+			t.Errorf("%q: %d", ref, c)
+		}
+	}
+	if v := stats(t, s, nil).Totals.Views; v != 3 {
+		t.Errorf("%d views, want the 3 that are not spam", v)
+	}
+	if isSpam("com") || isSpam("") || len(spammers) < 2000 {
+		t.Error("bad list")
+	}
+}
+
+// awkwardHits are hits whose text and times are easy to damage in a CSV file.
+func awkwardHits(t *testing.T, s *Store) time.Time {
+	t.Helper()
+	end := time.Now().UTC().Truncate(time.Microsecond).Add(-time.Second)
+	var events, reading [][]driver.Value
+	for i := range 40 {
+		e := Event{TS: end.Add(time.Duration(i-39) * 1001 * time.Microsecond), Site: "example.com", Visitor: int64(i%7) * -1234567890123456789 / 7,
+			ViewID: fmt.Sprintf("view%d", i), Path: fmt.Sprintf("/p,%d?q=\"x\"", i%5), Title: "Zoë, \"quoted\"\nand 日本", Ref: "a.com/b",
+			Source: "", Campaign: " c ", Browser: "Firefox", OS: "Linux", Device: "Phone", Country: "CH", Lang: "de", Imported: i%9 == 0}
+		if i%6 == 5 {
+			e.Name, e.ViewID = "sign up", fmt.Sprintf("view%d", i-1)
+		} else if i%4 != 0 {
+			reading = append(reading, Engagement{e.TS, e.Site, e.ViewID, 5, 10}.row(), Engagement{e.TS, e.Site, e.ViewID, int32(i), 95}.row())
+		}
+		events = append(events, e.row())
+	}
+	other := Event{TS: end, Site: "open.org", ViewID: "other", Path: "/p,0"}
+	events = append(events, other.row())
+	reading = append(reading, Engagement{end, "open.org", "other", 7, 7}.row())
+	if err := errors.Join(s.Append("events", events), s.Append("engagement", reading)); err != nil {
+		t.Fatal(err)
+	}
+	return end
+}
+
+func export(t *testing.T, s *Store, site string) string {
+	t.Helper()
+	var b strings.Builder
+	if err := s.Export(context.Background(), site, &b); err != nil {
+		t.Fatal(err)
+	}
+	return b.String()
+}
+
+func TestRestore(t *testing.T) {
+	a, _ := testServer(t)
+	end := awkwardHits(t, a)
+	file := export(t, a, "example.com")
+	if strings.Contains(file, "open.org") {
+		t.Fatal("the export has another site's hits")
+	}
+	same := func(x, y *Store) {
+		t.Helper()
+		if export(t, x, "example.com") != export(t, y, "example.com") {
+			t.Error("exports differ")
+		}
+		sx, _ := json.Marshal(stats(t, x, nil))
+		sy, _ := json.Marshal(stats(t, y, nil))
+		if string(sx) != string(sy) {
+			t.Errorf("statistics differ:\n%s\n%s", sx, sy)
+		}
+	}
+
+	b, _ := testServer(t)
+	if n, err := b.Restore("example.com", strings.NewReader(file), false); n != 40 || err != nil {
+		t.Fatal(n, err)
+	}
+	same(a, b)
+
+	// Again: refused, then replaced on request. Nothing counts twice.
+	if _, err := b.Restore("example.com", strings.NewReader(file), false); err == nil || !strings.Contains(err.Error(), "-replace") {
+		t.Error("restored over existing hits:", err)
+	}
+	same(a, b)
+	if _, err := b.DeletePage(context.Background(), "example.com", "/p,1?q=\"x\""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Restore("example.com", strings.NewReader(file), true); err != nil {
+		t.Fatal(err)
+	}
+	same(a, b)
+
+	// Hits from after the export stay, and so do other sites.
+	later := Event{TS: end.Add(time.Millisecond), Site: "example.com", ViewID: "later", Path: "/later"}
+	if err := a.Append("events", [][]driver.Value{later.row()}); err != nil {
+		t.Fatal(err)
+	}
+	other := export(t, a, "open.org")
+	if _, err := a.Restore("example.com", strings.NewReader(file), true); err != nil {
+		t.Fatal(err)
+	}
+	if got := export(t, a, "example.com"); !strings.HasPrefix(got, file) || strings.Count(got, "/later") != 1 {
+		t.Error("the later hit is gone")
+	}
+	if export(t, a, "open.org") != other {
+		t.Error("another site changed")
+	}
+
+	// A bad file changes nothing.
+	before := export(t, b, "example.com")
+	for name, bad := range map[string]string{
+		"cut off":    file[:len(file)-60],
+		"bad number": strings.Replace(file, ",false,", ",maybe,", 1),
+		"other site": other,
+	} {
+		if _, err := b.Restore("example.com", strings.NewReader(bad), true); err == nil {
+			t.Error(name, "accepted")
+		}
+	}
+	if export(t, b, "example.com") != before {
+		t.Error("a bad file changed the data")
+	}
+}
+
+func TestDeleteAndMergePages(t *testing.T) {
+	s, srv := testServer(t)
+	awkwardHits(t, s)
+	owner := signIn(t, srv)
+	before, other := stats(t, s, nil), export(t, s, "open.org")
+	edit := func(action string, e pageEdit) int {
+		b, _ := json.Marshal(e)
+		code, _ := owner("POST", "/api/page/"+action, string(b))
+		return code
+	}
+	page := func(i int) string { return fmt.Sprintf("/p,%d?q=\"x\"", i) }
+
+	for _, bad := range []pageEdit{
+		{"example.com", page(0), page(0)}, {"example.com", page(0), "javascript:1"}, {"example.com", page(0), ""},
+		{"example.com", page(0), "/" + strings.Repeat("x", maxPath)}, {"nobody.com", page(0), "/new"},
+	} {
+		if c := edit("merge", bad); c != 400 {
+			t.Errorf("merge %+v: %d", bad, c)
+		}
+	}
+	if c := edit("merge", pageEdit{"example.com", "/unknown", "/new"}); c != 404 {
+		t.Error("merged an unknown page:", c)
+	}
+
+	// The page that stays keeps its title, even if the other was read last.
+	for i, e := range []Event{{Path: "/kept", Title: "Kept"}, {Path: "/gone", Title: "Gone"}} {
+		e.TS, e.Site, e.ViewID = time.Now().UTC().AddDate(0, 0, i-10), "example.com", e.Path
+		if err := s.Append("events", [][]driver.Value{e.row()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	title := func(path string) (n int, title string) {
+		s.db.QueryRow(`select count(*), arg_max(title, ts) from events where path = ?`, path).Scan(&n, &title)
+		return n, title
+	}
+	edit("merge", pageEdit{"example.com", "/gone", "/kept"})
+	if n, got := title("/kept"); n != 2 || got != "Kept" {
+		t.Errorf("merged: %d hits called %q", n, got)
+	}
+	edit("merge", pageEdit{"example.com", "/kept", "/renamed"})
+	if n, got := title("/renamed"); n != 2 || got != "Kept" {
+		t.Errorf("renamed: %d hits called %q", n, got)
+	}
+
+	// Merging moves visits but loses none.
+	if c := edit("merge", pageEdit{"example.com", page(0), page(1)}); c != 204 {
+		t.Fatal(c)
+	}
+	merged := stats(t, s, nil)
+	if merged.Totals.Views != before.Totals.Views || *merged.Totals.Seconds != *before.Totals.Seconds || len(merged.Breakdowns["page"]) != 4 {
+		t.Errorf("after merging: %+v, before: %+v", merged.Totals, before.Totals)
+	}
+
+	if _, body := owner("GET", "/api/page?site=example.com&path="+url.QueryEscape(page(1)), ""); !strings.HasPrefix(body, `{"views":13,"events":3,`) {
+		t.Error("page:", body)
+	}
+	if c := edit("delete", pageEdit{"example.com", page(1), ""}); c != 204 {
+		t.Fatal(c)
+	}
+	if left := stats(t, s, nil); left.Totals.Views != before.Totals.Views-13 {
+		t.Errorf("after deleting: %+v", left.Totals)
+	}
+	var orphans int
+	err := s.db.QueryRow(`select count(*) from engagement where view_id not in (select view_id from events)`).Scan(&orphans)
+	if err != nil || orphans != 0 {
+		t.Error("reading times left behind:", orphans, err)
+	}
+	if export(t, s, "open.org") != other {
+		t.Error("another site changed")
+	}
+}
+
+func TestPublicSite(t *testing.T) {
+	_, srv := testServer(t)
+	const period = "&from=2026-01-01&to=2026-01-02&tz=UTC"
+	for _, c := range []struct {
+		method, path string
+		want         int
+	}{
+		{"GET", "/api/viewer", 200},
+		{"GET", "/api/stats?site=open.org" + period, 200},
+		{"GET", "/api/stats?site=example.com" + period, 401},
+		{"GET", "/api/stats?site=example.com&site=open.org" + period, 401},
+		{"GET", "/api/stats?site=open.org&site=example.com" + period, 200}, // The first counts, for both checks.
+		{"GET", "/api/export.csv?site=open.org", 401},
+		{"GET", "/api/page?site=open.org&path=/", 401},
+		{"POST", "/api/page/delete", 401},
+		{"POST", "/api/page/merge", 401},
+		{"GET", "/api/compare?site=open.org&days=30", 200},
+		{"GET", "/api/compare?site=example.com&days=30", 401},
+		{"GET", "/api/search?site=open.org" + period, 401},
+		{"POST", "/api/goal", 401},
+		{"POST", "/api/goal/delete", 401},
+		{"POST", "/api/note", 401},
+		{"POST", "/api/note/delete", 401},
+	} {
+		if code, _ := call(t, srv, c.method, c.path, `{"site":"open.org","path":"/","into":"/b"}`); code != c.want {
+			t.Errorf("guest: %s %s: %d, want %d", c.method, c.path, code, c.want)
+		}
+	}
+	// The names of the other sites are not public either.
+	if _, body := call(t, srv, "GET", "/api/viewer", ""); strings.TrimSpace(body) != `{"owner":false,"sites":["open.org"]}` {
+		t.Error("guest:", body)
+	}
+	if _, body := signIn(t, srv)("GET", "/api/viewer", ""); strings.TrimSpace(body) != `{"owner":true,"sites":["example.com","open.org"]}` {
+		t.Error("owner:", body)
+	}
+	code := 0
+	for range 61 {
+		code, _ = call(t, srv, "GET", "/api/stats?site=open.org", "")
+	}
+	if code != 429 {
+		t.Error("no limit for guests:", code)
 	}
 }

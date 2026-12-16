@@ -6,6 +6,7 @@ require (
 	github.com/duckdb/duckdb-go/v2 v2.20001.0
 	github.com/mileusna/useragent v1.3.5
 	github.com/oschwald/maxminddb-golang/v2 v2.10.0
+	golang.org/x/text v0.45.0
 	zgo.at/isbot v1.1.0
 )
 

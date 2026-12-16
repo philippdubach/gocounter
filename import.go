@@ -3,103 +3,100 @@ package main
 import (
 	"bufio"
 	"compress/gzip"
-	"database/sql/driver"
 	"encoding/csv"
 	"errors"
 	"fmt"
 	"io"
-	"regexp"
-	"strconv"
+	"os"
 	"strings"
-	"time"
 )
 
-var versionSuffix = regexp.MustCompile(` [\d._]+$`)
-
-// ImportGoatCounter reads a GoatCounter CSV export, plain or gzipped. It
-// replaces rows from an earlier import, so running it twice is safe.
-func (s *Store) ImportGoatCounter(site string, r io.Reader) (n int, err error) {
-	br := bufio.NewReader(r)
-	var in io.Reader = br
-	if magic, _ := br.Peek(2); string(magic) == "\x1f\x8b" {
-		gz, err := gzip.NewReader(br)
-		if err != nil {
-			return 0, err
-		}
-		in = gz
-	}
-	c := csv.NewReader(in)
-	header, err := c.Read()
+// importPath reads one file, or the folder that a GoatCounter JSON export
+// becomes once unpacked. Browsers on a Mac may unpack it by themselves.
+func importPath(in *Ingest, site, path string, o importOptions) (fmt.Stringer, error) {
+	info, err := os.Stat(path)
 	if err != nil {
-		return 0, fmt.Errorf("read header: %w", err)
+		return nil, err
 	}
-	if len(header) != 14 || header[0] != "2Path" {
-		return 0, errors.New("not a GoatCounter CSV export, version 2")
+	if info.IsDir() {
+		return in.store.ImportGoatCounter(site, goatJSON(site, os.DirFS(path)), o.overlap)
 	}
-
-	// Read everything before changing the database, so a bad file changes nothing.
-	var rows [][]driver.Value
-	for {
-		line, err := c.Read()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return 0, err
-		}
-		if line[7] != "0" && line[7] != "" {
-			continue // Bot
-		}
-		e, err := goatEvent(site, line, len(rows))
-		if err != nil {
-			l, _ := c.FieldPos(0)
-			return 0, fmt.Errorf("line %d: %w", l, err)
-		}
-		rows = append(rows, e.row())
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
 	}
-	return len(rows), s.replace("events", rows, `delete from events where site = ? and imported`, site)
+	defer f.Close()
+	return importFile(in, site, f, o)
 }
 
-func goatEvent(site string, f []string, n int) (Event, error) {
-	path, title, event, browser, system := f[0], f[1], f[2], f[4], f[5]
-	session, ref, scheme, size, location, date := f[6], f[8], f[9], f[10], f[11], f[13]
+type importOptions struct {
+	replace bool     // Of Restore.
+	overlap bool     // Of ImportGoatCounter.
+	params  []string // Of ImportLog.
+}
 
-	ts, err := time.Parse(time.RFC3339, date)
+type importable interface {
+	io.ReadSeeker
+	io.ReaderAt
+}
+
+// importFile tells from the start what kind of file it is.
+func importFile(in *Ingest, site string, f importable, o importOptions) (fmt.Stringer, error) {
+	r, err := unzip(f)
 	if err != nil {
-		if ts, err = time.Parse(time.DateTime, date); err != nil {
-			return Event{}, fmt.Errorf("invalid date %q", date)
+		return nil, err
+	}
+	start, _ := r.Peek(64 << 10)
+	if strings.HasPrefix(string(start), "PK\x03\x04") {
+		archive, err := openZip(f)
+		if err != nil {
+			return nil, err
 		}
+		return in.store.ImportGoatCounter(site, goatJSON(site, archive), o.overlap)
 	}
-	// GoatCounter stores whole seconds. Microseconds keep the order of the file,
-	// which decides a visit's entry page and source.
-	ts = ts.UTC().Add(time.Duration(n%1_000_000) * time.Microsecond)
+	first, _, _ := strings.Cut(strings.TrimSpace(string(start)), "\n")
+	if _, isLog := parseLogLine(first); isLog || strings.HasPrefix(first, "{") {
+		return in.ImportLog(site, r, o.params)
+	}
 
-	id := strconv.Itoa(n)
-	if strings.Trim(session, "0-") == "" {
-		session = "none " + id // Sessions were off: every hit is its own visitor.
+	header, err := csv.NewReader(strings.NewReader(first)).Read()
+	if err != nil {
+		return nil, fmt.Errorf("read header: %w", err)
 	}
-	widthStr, _, _ := strings.Cut(size, ",")
-	width, _ := strconv.ParseFloat(widthStr, 64)
-	country, _, _ := strings.Cut(location, "-")
-
-	e := Event{TS: ts, Site: site, Visitor: hashID("goatcounter", site, session), ViewID: "goatcounter-" + id,
-		Path: path, Title: title, Browser: versionSuffix.ReplaceAllString(browser, ""),
-		OS: versionSuffix.ReplaceAllString(system, ""), Device: device(int(width)), Country: country, Imported: true}
-	if isEvent, _ := strconv.ParseBool(event); isEvent {
-		e.Name, e.Path = path, ""
-	} else if !strings.HasPrefix(path, "/") {
-		e.Path = "/" + path
-	}
-	switch scheme {
-	case "h":
-		e.Ref, e.Source = parseRef("https://"+strings.TrimPrefix(strings.TrimPrefix(ref, "https://"), "http://"), site)
-	case "c":
-		e.Source, e.Campaign = sourceName(ref), ref
-	default:
-		e.Source = sourceName(ref)
-		if e.Source == strings.ToLower(ref) {
-			e.Source = ref // Keep GoatCounter's spelling of names it made itself.
+	switch {
+	case exportWidth(header) > 0:
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			return nil, err
 		}
+		n, err := in.store.Restore(site, f, o.replace)
+		return restored{n, site}, err
+	case len(header) == goatColumns && header[0] == "2Path":
+		return in.store.ImportGoatCounter(site, goatCSV(site, f), o.overlap)
+	case strings.HasSuffix(header[0], "Path"):
+		return nil, fmt.Errorf("this GoatCounter export has version %q, but only 2 is known; export it again with a newer GoatCounter",
+			strings.TrimSuffix(header[0], "Path"))
 	}
-	return e, nil
+	return nil, errors.New("not an export of GoCounter or GoatCounter, and not a log file")
+}
+
+type restored struct {
+	hits int
+	site string
+}
+
+func (r restored) String() string { return fmt.Sprintf("Imported %d hits into %s.", r.hits, r.site) }
+
+// unzip reads plain and gzipped files.
+func unzip(r io.Reader) (*bufio.Reader, error) {
+	br := bufio.NewReaderSize(r, 64<<10)
+	if magic, _ := br.Peek(2); string(magic) != "\x1f\x8b" {
+		return br, nil
+	}
+	gz, err := gzip.NewReader(br)
+	return bufio.NewReaderSize(gz, 64<<10), err
+}
+
+func openCSV(r io.Reader) (*csv.Reader, error) {
+	in, err := unzip(r)
+	return csv.NewReader(in), err
 }

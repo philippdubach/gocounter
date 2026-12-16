@@ -1,12 +1,12 @@
 import { useEffect, useReducer, type Dispatch } from "react"
-import { nextSession, type SessionEvent } from "@/machines/session"
+import { nextSession, type SessionEvent, type Viewer } from "@/machines/session"
 import { get, HTTPError, post, reason } from "./stats"
 
 const refused = (e: unknown) => e instanceof HTTPError && e.status === 401
 
 async function check(dispatch: Dispatch<SessionEvent>) {
   try {
-    dispatch({ type: "sites", sites: await get<string[]>("/api/sites") })
+    dispatch({ type: "sites", viewer: await get<Viewer>("/api/viewer") })
   } catch (e) {
     if (refused(e)) dispatch({ type: "refused" })
     else
@@ -48,6 +48,7 @@ export function useSession() {
         })
       }
     },
+    askSignIn: () => dispatch({ type: "signIn" }),
     expired: () => dispatch({ type: "refused" }),
   }
 }

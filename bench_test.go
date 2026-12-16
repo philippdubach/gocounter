@@ -48,11 +48,15 @@ func benchStore(b *testing.B) *Store {
 			case when who % 3 = 0 then 'site' || (who % 200) || '.com' else '' end,
 			case when who % 50 = 0 then 'campaign ' || (who % 7) else '' end,
 			'Browser ' || (who % 6), 'OS ' || (who % 5), ['phone', 'tablet', 'desktop'][(1 + who % 3)::int],
-			chr((65 + who % 11)::int) || chr((65 + who % 9)::int), 'l' || (who % 30), false
+			chr((65 + who % 11)::int) || chr((65 + who % 9)::int), 'l' || (who % 30), false, 'R-' || (who % 90), (who % 12)::varchar, (who % 9)::varchar, ''
 		from gen order by i`, `
 		insert into engagement
 		select e.ts + to_seconds(k * 20), site, view_id, (k * (hash(view_id) % 90))::int, (hash(view_id, k) % 101)::int
-		from events e, range(1, 3) t(k) where name = '' and hash(view_id, k) % 10 < 7 order by 1`,
+		from events e, range(1, 3) t(k) where name = '' and hash(view_id, k) % 10 < 7 order by 1`, `
+		insert into speed
+		select ts + to_seconds(5), site, view_id, 500 + (hash(view_id) % 4000)::int, (hash(view_id, 5) % 400)::int, (hash(view_id, 6) % 300)::int, (hash(view_id, 7) % 900)::int
+		from events where name = '' and hash(view_id, 8) % 10 < 7 order by 1`, `
+		insert into goals values ('goal', 'example.com', 'Event 3', 'event', 'event 3', now()::timestamp)`,
 		`drop table gen`, `checkpoint`} {
 		if _, err := s.db.Exec(q); err != nil {
 			b.Fatal(err)
@@ -79,13 +83,21 @@ func BenchmarkStats(b *testing.B) {
 			}
 		})
 	}
-	b.Run("180days-filtered", func(b *testing.B) {
-		for b.Loop() {
-			if _, err := s.Stats(context.Background(), benchQuery(180, map[string]string{"page": "/posts/7/"})); err != nil {
-				b.Fatal(err)
+	for _, f := range []struct{ name, key, value string }{
+		{"page", "page", "/posts/7/"}, {"browser", "browser", "Browser 3"}, {"search", "search", "title for post 7"},
+	} {
+		b.Run("180days-"+f.name, func(b *testing.B) {
+			q := benchQuery(180, map[string]string{f.key: f.value})
+			if f.key == "search" {
+				q.Filters, q.Search = nil, f.value
 			}
-		}
-	})
+			for b.Loop() {
+				if _, err := s.Stats(context.Background(), q); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
 }
 
 // Every client saves one hit after another, as fast as the store answers.

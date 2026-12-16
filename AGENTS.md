@@ -8,14 +8,28 @@ Web analytics in one Go program with a DuckDB file. The README says how to run i
 |---|---|
 | `main.go` | Commands, server start and stop, routes |
 | `store.go` | Database, batched writes |
-| `ingest.go` | Takes hits from the tracking script |
+| `ingest.go` | Turns hits into rows; takes those of the script |
+| `api.go` | Tracking pixel, and the API for servers |
+| `logs.go` | Log file import |
+| `retention.go` | Deletes old hits |
 | `stats.go` | Queries behind the dashboard |
-| `import.go` | GoatCounter import |
+| `import.go` | Tells what kind of file an import is |
+| `goatcounter.go` | Import of GoatCounter's CSV and JSON exports |
+| `export.go` | CSV export, and restoring it |
+| `channels.go` | Groups of sources |
+| `goals.go` | Goals and notes |
+| `compare.go` | First days of several pages |
+| `search.go` | Search terms from Google Search Console |
+| `mail.go`, `mail.html` | Weekly report and alerts |
+| `pages.go` | Deleting and merging pages |
+| `public.go` | What guests may read |
+| `spam.go` | Referrer spam; the list is `spammers.txt` |
 | `auth.go`, `static.go` | Sign-in; files in `web` |
 | `ui/src/machines` | Dashboard states, without React |
 | `ui/src/lib` | Requests, address bar, and the hooks that run the machines |
 | `ui/src/components` | What is drawn; `components/ui` comes from shadcn |
 | `ui/public/script.js` | Tracking script |
+| `ui/scripts/world.mjs` | Makes the map's outlines, `ui/src/assets/world.json` |
 | `web` | Build output. Never edit it |
 
 ## Check a change
@@ -52,7 +66,10 @@ Read `docs/state-machines.md` before changing how something loads, fails, opens 
 
 ## Other rules
 
+- A new route needs `auth.Require`, unless guests of a public site may use it: then `readable`. Add it to `TestPublicSite`.
+- Every way to count goes through `Ingest.event`, so that `-omit` always holds. Addresses and user agents are used there and stored nowhere, not even as a hash that could be guessed.
+- A new column in `events` goes at the end of the table, with an `alter table` for older databases. It also goes into `exportColumns`, and old exports must still restore.
 - In `stats.go`, keep text out of temporary tables. DuckDB stores it compressed, and unpacking it made the dashboard three times slower. Copy hashes and look the text up at the end.
-- `script.js` runs on other people's pages: no dependencies, nothing stored, no errors thrown, and small.
+- `script.js` runs on other people's pages: no dependencies, nothing stored, no errors thrown, and small. Do not format it with Prettier.
 - The server answers a hit only after it is on disk. Keep it that way, and never add a wait to collect a batch: hits that arrive during one commit share the next.
 - The program is called GoCounter in text and `gocounter` in commands and code.

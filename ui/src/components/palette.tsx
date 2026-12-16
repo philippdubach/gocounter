@@ -4,14 +4,15 @@ import {
   DownloadIcon,
   FilterXIcon,
   GlobeIcon,
+  LogInIcon,
   LogOutIcon,
   SunMoonIcon,
+  TextSearchIcon,
 } from "lucide-react"
 import { useTheme } from "@/components/theme-provider"
 import {
   Command,
   CommandDialog,
-  CommandEmpty,
   CommandGroup,
   CommandInput,
   CommandItem,
@@ -23,11 +24,12 @@ import {
   count,
   dimensionKeys,
   dimensions,
-  display,
+  nameOf,
   presets,
   type Stats,
 } from "@/lib/stats"
 import type { View } from "@/lib/view"
+import type { Viewer } from "@/machines/session"
 
 export type PaletteState =
   { state: "closed" } | { state: "open"; search: string }
@@ -35,20 +37,23 @@ export type PaletteState =
 export function Palette({
   palette,
   setPalette,
-  sites,
+  viewer,
   stats,
   view,
   onSignOut,
+  onSignIn,
 }: {
   palette: PaletteState
   setPalette: (next: PaletteState) => void
-  sites: string[]
+  viewer: Viewer
   stats?: Stats
   view: View
   onSignOut: () => void
+  onSignIn: () => void
 }) {
   const search = palette.state === "open" ? palette.search : ""
   const { theme, setTheme } = useTheme()
+  const { owner, sites } = viewer
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -70,6 +75,7 @@ export function Palette({
 
   // Before typing, show a few suggestions; typing searches every value.
   const dims = search ? dimensionKeys : (["page", "source"] as const)
+  const text = search.trim()
   const limit = search ? Infinity : 4
 
   return (
@@ -92,16 +98,13 @@ export function Palette({
           placeholder="Filter by page, source, country…"
         />
         <CommandList className="max-h-[min(24rem,60svh)]">
-          <CommandEmpty>
-            Nothing matches in this period. Try a longer one.
-          </CommandEmpty>
           {dims.map((dim) => {
             const rows = (stats?.breakdowns[dim] ?? []).slice(0, limit)
             if (!rows.length) return null
             return (
               <CommandGroup key={dim} heading={dimensions[dim].label}>
                 {rows.map((r) => {
-                  const name = display(dim, r.value)
+                  const name = nameOf(dim, r.value, view.filters, rows)
                   return (
                     <CommandItem
                       key={r.value}
@@ -158,15 +161,30 @@ export function Palette({
               <SunMoonIcon />
               {dark ? "Use light appearance" : "Use dark appearance"}
             </CommandItem>
-            <CommandItem onSelect={run(() => exportSite(view.site))}>
-              <DownloadIcon />
-              Export CSV
-            </CommandItem>
-            <CommandItem onSelect={run(onSignOut)}>
-              <LogOutIcon />
-              Sign out
+            {owner && (
+              <CommandItem onSelect={run(() => exportSite(view.site))}>
+                <DownloadIcon />
+                Export CSV
+              </CommandItem>
+            )}
+            <CommandItem onSelect={run(owner ? onSignOut : onSignIn)}>
+              {owner ? <LogOutIcon /> : <LogInIcon />}
+              {owner ? "Sign out" : "Sign in"}
             </CommandItem>
           </CommandGroup>
+          {/* Last, so that Enter takes the best match if there is one. */}
+          {text && (
+            <CommandGroup heading="All pages" forceMount>
+              <CommandItem
+                forceMount
+                value={`pages containing ${text}`}
+                onSelect={run(() => view.setFilter("search", text))}
+              >
+                <TextSearchIcon />
+                <span className="truncate">Pages containing “{text}”</span>
+              </CommandItem>
+            </CommandGroup>
+          )}
         </CommandList>
       </Command>
     </CommandDialog>

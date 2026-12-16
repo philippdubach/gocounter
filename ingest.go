@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -14,6 +15,7 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -29,6 +31,7 @@ const (
 	kindView   hitKind = "view"   // A page was opened.
 	kindEvent  hitKind = "event"  // Something named happened on it.
 	kindEngage hitKind = "engage" // How long and how far it was read so far.
+	kindSpeed  hitKind = "speed"  // How fast it was so far.
 )
 
 // hit is what script.js sends.
@@ -45,18 +48,50 @@ type hit struct {
 	Width    int     `json:"w"`
 	Seconds  int     `json:"d"`
 	Scroll   int     `json:"y"`
+	Detail   string  `json:"x"` // Of an event.
+	// Of a page's speed; missing if the browser could not measure it.
+	LCP  *float64 `json:"lcp"`
+	INP  *float64 `json:"inp"`
+	CLS  *float64 `json:"cls"`
+	TTFB *float64 `json:"ttfb"`
 }
+
+// measured rounds what a browser sent. Anyone can send anything, so values no
+// page has are cut off.
+func measured(v *float64, times, most float64) int32 {
+	if v == nil || *v < 0 {
+		return -1
+	}
+	return int32(min(*v*times, most) + 0.5)
+}
+
+const maxPath = 1000
 
 var validViewID = regexp.MustCompile(`^[0-9a-f]{16,32}$`)
 
-type Ingest struct {
-	store    *Store
-	sites    map[string]bool
-	ipHeader string
-	geo      *maxminddb.Reader
-	limit    *limiter
-	salt     salt
+// sender is who a hit comes from, as far as we know.
+type sender struct {
+	ip, ua, lang string
+	visitor      string // Set by callers of the API that know their visitors.
 }
+
+// Ingest turns hits into rows. Everything that counts visits goes through it:
+// the script, the pixel, the API and log files.
+type Ingest struct {
+	store     *Store
+	sites     map[string]bool
+	ipHeader  string
+	apiKey    string
+	geo       *maxminddb.Reader
+	limit     *limiter
+	ignoreIPs []netip.Prefix
+	omit      map[string]bool
+	salt      salt
+	regions   sync.Map // Codes whose names are stored.
+}
+
+// omittable is what -omit can leave out.
+var omittable = []string{"visitor", "referrer", "country", "region", "language", "browser", "system", "device", "reading", "speed"}
 
 func (in *Ingest) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ip := clientIP(r, in.ipHeader)
@@ -64,86 +99,232 @@ func (in *Ingest) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "too many requests", http.StatusTooManyRequests)
 		return
 	}
-	if isbot.Is(isbot.Bot(r)) {
-		w.WriteHeader(http.StatusAccepted)
+	if isbot.Is(isbot.Bot(r)) || in.ignored(ip) {
+		w.WriteHeader(http.StatusAccepted) // Not counted, and not told.
 		return
 	}
-
 	var h hit
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16<<10))
 	if err != nil || json.Unmarshal(body, &h) != nil {
 		http.Error(w, "invalid request", http.StatusBadRequest)
 		return
 	}
-	h.Site = normalizeHost(h.Site)
-	if !in.sites[h.Site] {
-		http.Error(w, "unknown site: add it to -sites", http.StatusForbidden)
-		return
-	}
-	if !originAllowed(r.Header.Get("Origin"), h.Site) {
-		http.Error(w, "origin does not match site", http.StatusForbidden)
-		return
-	}
 	if !validViewID.MatchString(h.ViewID) {
 		http.Error(w, "invalid view id", http.StatusBadRequest)
 		return
 	}
-
-	now := time.Now().UTC()
-	switch h.Kind {
-	case kindEngage:
-		err = in.store.Save("engagement", Engagement{now, h.Site, h.ViewID,
-			int32(min(max(h.Seconds, 0), 4*3600)), int32(min(max(h.Scroll, 0), 100))}.row())
-	case kindView, kindEvent:
-		if (h.Kind == kindEvent) != (h.Name != "") || !strings.HasPrefix(h.Path, "/") {
-			http.Error(w, "invalid name or path", http.StatusBadRequest)
-			return
-		}
-		var visitor int64
-		visitor, err = in.salt.visitor(in.store, now, h.Site, ip, r.UserAgent())
-		if err == nil {
-			ua := useragent.Parse(r.UserAgent())
-			ref, source := parseRef(h.Ref, h.Site)
-			if h.Source != "" {
-				source = sourceName(h.Source)
-			}
-			err = in.store.Save("events", Event{
-				TS: now, Site: h.Site, Name: clip(h.Name, 200), Visitor: visitor, ViewID: h.ViewID,
-				Path: clip(h.Path, 1000), Title: clip(h.Title, 500),
-				Ref: clip(ref, 1000), Source: clip(source, 200), Campaign: clip(h.Campaign, 200),
-				Browser: ua.Name, OS: ua.OS, Device: device(h.Width),
-				Country: in.country(ip), Lang: language(r.Header.Get("Accept-Language")),
-			}.row())
-		}
-	default:
-		http.Error(w, "invalid kind", http.StatusBadRequest)
-		return
-	}
-	if errors.Is(err, errBusy) || errors.Is(err, errClosed) {
-		http.Error(w, "busy", http.StatusServiceUnavailable)
-		return
-	}
-	if err != nil {
-		slog.Error("save hit", "err", err)
-		http.Error(w, "could not save", http.StatusInternalServerError)
+	if code, err := in.save(h, r.Header.Get("Origin"), requestSender(r, ip)); err != nil {
+		http.Error(w, err.Error(), code)
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)
 }
 
-func (in *Ingest) country(ip string) string {
-	if in.geo == nil {
+func requestSender(r *http.Request, ip string) sender {
+	return sender{ip: ip, ua: r.UserAgent(), lang: r.Header.Get("Accept-Language")}
+}
+
+// save stores a hit that a browser sent from a page of origin. The code is for
+// the answer if there is an error.
+func (in *Ingest) save(h hit, origin string, from sender) (code int, err error) {
+	h.Site = normalizeHost(h.Site)
+	if !in.sites[h.Site] {
+		return http.StatusForbidden, errors.New("unknown site: add it to -sites")
+	}
+	if !originAllowed(origin, h.Site) {
+		return http.StatusForbidden, errors.New("origin does not match site")
+	}
+	now := time.Now().UTC()
+	switch h.Kind {
+	case kindEngage:
+		if in.omit["reading"] {
+			return 0, nil
+		}
+		err = in.store.Save("engagement", Engagement{now, h.Site, h.ViewID,
+			int32(min(max(h.Seconds, 0), 4*3600)), int32(min(max(h.Scroll, 0), 100))}.row())
+	case kindSpeed:
+		if in.omit["speed"] {
+			return 0, nil
+		}
+		const most = 10 * 60 * 1000
+		err = in.store.Save("speed", Speed{now, h.Site, h.ViewID,
+			measured(h.LCP, 1, most), measured(h.INP, 1, most), measured(h.CLS, 1000, 100_000), measured(h.TTFB, 1, most)}.row())
+	default:
+		if err := h.check(); err != nil {
+			return http.StatusBadRequest, err
+		}
+		if h.spam() {
+			return 0, nil
+		}
+		var e Event
+		if e, err = in.event(now, h, from); err == nil {
+			err = in.store.Save("events", e.row())
+		}
+	}
+	switch {
+	case errors.Is(err, errBusy) || errors.Is(err, errClosed):
+		return http.StatusServiceUnavailable, errors.New("busy")
+	case err != nil:
+		slog.Error("save hit", "err", err)
+		return http.StatusInternalServerError, errors.New("could not save")
+	}
+	return 0, nil
+}
+
+// check looks at what a view or an event must have.
+func (h hit) check() error {
+	switch {
+	case h.Kind != kindView && h.Kind != kindEvent:
+		return errors.New("invalid kind")
+	case (h.Kind == kindEvent) != (strings.TrimSpace(h.Name) != ""):
+		return errors.New("invalid name")
+	case !strings.HasPrefix(h.Path, "/"):
+		return errors.New("invalid path: it must start with /")
+	}
+	return nil
+}
+
+func (h hit) spam() bool {
+	ref, _ := parseRef(h.Ref, h.Site)
+	host, _, _ := strings.Cut(ref, "/")
+	return isSpam(host)
+}
+
+func (in *Ingest) ignored(ip string) bool {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return false
+	}
+	addr = addr.Unmap().WithZone("")
+	return slices.ContainsFunc(in.ignoreIPs, func(p netip.Prefix) bool { return p.Contains(addr) })
+}
+
+// parsePrefixes reads addresses and networks, such as 192.0.2.7,2001:db8::/64.
+func parsePrefixes(list string) (out []netip.Prefix, err error) {
+	for s := range strings.SplitSeq(list, ",") {
+		if s = strings.TrimSpace(s); s == "" {
+			continue
+		}
+		p, err := netip.ParsePrefix(s)
+		if err != nil {
+			addr, err := netip.ParseAddr(s)
+			if err != nil {
+				return nil, fmt.Errorf("%q is not an address or a network like 192.0.2.0/24", s)
+			}
+			p = netip.PrefixFrom(addr, addr.BitLen())
+		}
+		out = append(out, p.Masked())
+	}
+	return out, nil
+}
+
+// event builds the row of a view or event that happened at ts, without what
+// -omit leaves out. Only here are the address and the user agent used.
+func (in *Ingest) event(ts time.Time, h hit, from sender) (Event, error) {
+	e := Event{TS: ts, Site: h.Site, Name: clip(h.Name, 200), ViewID: h.ViewID,
+		Path: clip(h.Path, maxPath), Title: clip(h.Title, 500), Campaign: clip(h.Campaign, 200)}
+	if h.Name != "" {
+		e.Detail = clip(h.Detail, 500)
+	}
+
+	if !in.omit["referrer"] {
+		ref, source := parseRef(h.Ref, h.Site)
+		e.Ref, e.Source = clip(ref, 1000), clip(source, 200)
+	}
+	if h.Source != "" {
+		e.Source = clip(sourceName(h.Source), 200)
+	}
+	ua := useragent.Parse(from.ua)
+	if !in.omit["browser"] {
+		e.Browser, e.BrowserVersion = ua.Name, version(ua.Version, 1)
+	}
+	if !in.omit["system"] {
+		e.OS, e.OSVersion = ua.OS, version(ua.OSVersion, 2)
+	}
+	if !in.omit["device"] {
+		e.Device = device(h.Width)
+		switch { // The pixel, the API and log files know no width.
+		case e.Device != "":
+		case ua.Mobile:
+			e.Device = "Phone"
+		case ua.Tablet:
+			e.Device = "Tablet"
+		case ua.Desktop:
+			e.Device = "Desktop"
+		}
+	}
+	if !in.omit["language"] {
+		e.Lang = acceptedLanguage(from.lang)
+	}
+	if !in.omit["country"] {
+		e.Country, e.Region = in.location(from.ip)
+	}
+
+	who := []string{h.Site, from.ip, from.ua}
+	if from.visitor != "" {
+		who = []string{h.Site, "visitor", from.visitor}
+	}
+	if in.omit["visitor"] || from.visitor == "" && from.ip == "" && from.ua == "" {
+		e.Visitor = hashID("view", h.ViewID) // Every view is its own visitor.
+		return e, nil
+	}
+	now := time.Now().UTC()
+	if day := ts.Format(time.DateOnly); day != now.Format(time.DateOnly) {
+		who = append(who, day) // The salt of an earlier day is gone.
+	}
+	var err error
+	e.Visitor, err = in.salt.visitor(in.store, now, who...)
+	return e, err
+}
+
+// version keeps the first parts of a version number: full ones would tell
+// visitors apart. Not every system has a number.
+func version(v string, parts int) string {
+	if v == "" || v[0] < '0' || v[0] > '9' {
 		return ""
+	}
+	n := strings.Split(strings.ReplaceAll(v, "_", "."), ".")
+	return strings.TrimSuffix(strings.Join(n[:min(parts, len(n))], "."), ".0")
+}
+
+func newViewID() string {
+	b := make([]byte, 12)
+	rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// location returns codes such as CH and CH-ZH. The region needs a city database.
+func (in *Ingest) location(ip string) (country, region string) {
+	if in.geo == nil {
+		return "", ""
 	}
 	addr, err := netip.ParseAddr(ip)
 	if err != nil {
-		return ""
+		return "", ""
 	}
-	var iso string
-	if err := in.geo.Lookup(addr).DecodePath(&iso, "country", "iso_code"); err != nil {
+	found := in.geo.Lookup(addr)
+	if err := found.DecodePath(&country, "country", "iso_code"); err != nil {
 		slog.Warn("geoip lookup", "err", err)
 	}
-	return iso
+	if in.omit["region"] || country == "" {
+		return country, ""
+	}
+	var code, name string
+	// A country database has no regions; then both stay empty.
+	if found.DecodePath(&code, "subdivisions", 0, "iso_code") != nil || code == "" {
+		return country, ""
+	}
+	region = country + "-" + code
+	if _, known := in.regions.Load(region); !known {
+		if found.DecodePath(&name, "subdivisions", 0, "names", "en") == nil && name != "" {
+			if err := in.store.NameRegion(region, name); err != nil {
+				slog.Warn("store region name", "err", err)
+				return country, region
+			}
+		}
+		in.regions.Store(region, true)
+	}
+	return country, region
 }
 
 // salt makes visitor ids impossible to link across days: it is replaced every
@@ -154,7 +335,8 @@ type salt struct {
 	val []byte
 }
 
-func (s *salt) visitor(store *Store, now time.Time, site, ip, ua string) (int64, error) {
+// visitor needs the current time: an earlier one would replace the salt.
+func (s *salt) visitor(store *Store, now time.Time, who ...string) (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if day := now.Format(time.DateOnly); s.day != day {
@@ -174,7 +356,7 @@ func (s *salt) visitor(store *Store, now time.Time, site, ip, ua string) (int64,
 		}
 		s.day, s.val = day, val
 	}
-	return hashID(string(s.val), site, ip, ua), nil
+	return hashID(append([]string{string(s.val)}, who...)...), nil
 }
 
 func hashID(parts ...string) int64 {
@@ -232,6 +414,8 @@ var sourceNames = map[string]string{
 	"linkedin.com": "LinkedIn", "lnkd.in": "LinkedIn", "com.linkedin.android": "LinkedIn", "linkedin": "LinkedIn",
 	"bsky.app": "Bluesky", "go.bsky.app": "Bluesky", "lobste.rs": "Lobsters", "github.com": "GitHub",
 	"chatgpt.com": "ChatGPT", "claude.ai": "Claude", "perplexity.ai": "Perplexity",
+	"chatgpt": "ChatGPT", "perplexity": "Perplexity", "gemini.google.com": "Gemini", "gemini": "Gemini",
+	"cn.bing.com": "Bing", "com.twitter.android": "X", "com.reddit.frontpage": "Reddit",
 	"google": "Google", "reddit": "Reddit", "facebook": "Facebook",
 }
 
@@ -265,7 +449,7 @@ func device(width int) string {
 	return "Desktop"
 }
 
-func language(accept string) string {
+func acceptedLanguage(accept string) string {
 	l := strings.ToLower(strings.TrimSpace(accept))
 	if i := strings.IndexAny(l, ",;-_"); i >= 0 {
 		l = l[:i]

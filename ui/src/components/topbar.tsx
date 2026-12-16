@@ -3,6 +3,7 @@ import {
   ChevronDownIcon,
   DownloadIcon,
   EllipsisIcon,
+  LogInIcon,
   LogOutIcon,
   SearchIcon,
 } from "lucide-react"
@@ -23,21 +24,25 @@ import {
 import { Kbd } from "@/components/ui/kbd"
 import { exportSite } from "@/lib/actions"
 import type { View } from "@/lib/view"
+import type { Viewer } from "@/machines/session"
 
 const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K"
 
 export function Topbar({
-  sites,
+  viewer,
   view,
   onSearch,
   onSignOut,
+  onSignIn,
 }: {
-  sites: string[]
+  viewer: Viewer
   view: View
   onSearch: () => void
   onSignOut: () => void
+  onSignIn: () => void
 }) {
   const { theme, setTheme } = useTheme()
+  const { owner, sites } = viewer
   return (
     <header className="sticky top-0 z-20 bg-background/90 backdrop-blur-sm">
       <div className="mx-auto flex h-12 max-w-5xl items-center gap-1 px-3 sm:px-6">
@@ -92,11 +97,15 @@ export function Topbar({
               <EllipsisIcon />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-48">
-              <DropdownMenuItem onClick={() => exportSite(view.site)}>
-                <DownloadIcon />
-                Export CSV
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
+              {owner && (
+                <>
+                  <DropdownMenuItem onClick={() => exportSite(view.site)}>
+                    <DownloadIcon />
+                    Export CSV
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                </>
+              )}
               <DropdownMenuGroup>
                 <DropdownMenuLabel>Appearance</DropdownMenuLabel>
                 <DropdownMenuRadioGroup
@@ -115,9 +124,9 @@ export function Topbar({
                 </DropdownMenuRadioGroup>
               </DropdownMenuGroup>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={onSignOut}>
-                <LogOutIcon />
-                Sign out
+              <DropdownMenuItem onClick={owner ? onSignOut : onSignIn}>
+                {owner ? <LogOutIcon /> : <LogInIcon />}
+                {owner ? "Sign out" : "Sign in"}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>

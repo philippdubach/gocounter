@@ -21,7 +21,7 @@ create table if not exists events (
 	site         varchar   not null,
 	name         varchar   not null, -- '' is a pageview, anything else a custom event
 	visitor      bigint    not null, -- salted hash; the salt changes every day
-	view_id      varchar   not null,
+	view_id      varchar   not null, -- empty if made from totals, see goatJSON
 	path         varchar   not null,
 	title        varchar   not null,
 	ref          varchar   not null, -- referring page without its query string
@@ -32,8 +32,18 @@ create table if not exists events (
 	device       varchar   not null,
 	country      varchar   not null,
 	lang         varchar   not null,
-	imported     boolean   not null
+	imported     boolean   not null, -- from GoatCounter; importing the same time again replaces these
+	region       varchar   default '', -- code, such as CH-ZH
+	browser_version varchar default '',
+	os_version   varchar   default '',
+	detail       varchar   default '' -- of an event, such as the address a link leads to
 );
+-- Databases from before these columns existed. New columns go at the end.
+alter table events add column if not exists region varchar default '';
+alter table events add column if not exists browser_version varchar default '';
+alter table events add column if not exists os_version varchar default '';
+alter table events add column if not exists detail varchar default '';
+create table if not exists regions (code varchar primary key, name varchar not null);
 create table if not exists engagement (
 	ts       timestamp not null,
 	site     varchar   not null,
@@ -41,8 +51,35 @@ create table if not exists engagement (
 	seconds  integer   not null,
 	scroll   integer   not null  -- percent of the article that was on screen
 );
+-- How fast a page was for a visitor. Null means not measured.
+create table if not exists speed (
+	ts       timestamp not null,
+	site     varchar   not null,
+	view_id  varchar   not null,
+	lcp      integer, -- milliseconds until the largest part was on screen
+	inp      integer, -- milliseconds the slowest reaction to an input took
+	cls      integer, -- how much the page jumped about, times 1000
+	ttfb     integer  -- milliseconds until the server began to answer
+);
+create table if not exists goals (
+	id       varchar primary key,
+	site     varchar not null,
+	name     varchar not null,
+	kind     varchar not null, -- 'event' or 'page'
+	pattern  varchar not null, -- of the event's name or the page's path; * stands for anything
+	made     timestamp not null
+);
+create table if not exists notes (
+	id       varchar primary key,
+	site     varchar not null,
+	day      varchar not null, -- YYYY-MM-DD, as the owner's calendar has it
+	text     varchar not null
+);
 create table if not exists meta (key varchar primary key, value varchar not null);
 `
+
+// measurements are the tables with what was measured on a view.
+var measurements = []string{"engagement", "speed"}
 
 type Event struct {
 	TS                                 time.Time
@@ -52,11 +89,14 @@ type Event struct {
 	Ref, Source, Campaign              string
 	Browser, OS, Device, Country, Lang string
 	Imported                           bool
+	Region, BrowserVersion, OSVersion  string
+	Detail                             string
 }
 
 func (e Event) row() []driver.Value {
 	return []driver.Value{e.TS, e.Site, e.Name, e.Visitor, e.ViewID, e.Path, e.Title,
-		e.Ref, e.Source, e.Campaign, e.Browser, e.OS, e.Device, e.Country, e.Lang, e.Imported}
+		e.Ref, e.Source, e.Campaign, e.Browser, e.OS, e.Device, e.Country, e.Lang, e.Imported,
+		e.Region, e.BrowserVersion, e.OSVersion, e.Detail}
 }
 
 type Engagement struct {
@@ -67,6 +107,25 @@ type Engagement struct {
 
 func (e Engagement) row() []driver.Value {
 	return []driver.Value{e.TS, e.Site, e.ViewID, e.Seconds, e.Scroll}
+}
+
+// Speed holds what a browser measured; -1 is what it could not.
+type Speed struct {
+	TS                  time.Time
+	Site, ViewID        string
+	LCP, INP, CLS, TTFB int32
+}
+
+func (p Speed) row() []driver.Value {
+	row := []driver.Value{p.TS, p.Site, p.ViewID}
+	for _, n := range []int32{p.LCP, p.INP, p.CLS, p.TTFB} {
+		if n < 0 {
+			row = append(row, nil)
+		} else {
+			row = append(row, n)
+		}
+	}
+	return row
 }
 
 type write struct {
@@ -186,7 +245,26 @@ func (s *Store) Append(table string, rows [][]driver.Value) error {
 // replace runs a statement that removes old rows, if there is one, and adds the
 // new rows. Both happen or neither does.
 func (s *Store) replace(table string, rows [][]driver.Value, remove string, args ...any) error {
-	ctx := context.Background()
+	return s.change(context.Background(), func(tx *sql.Tx, conn *sql.Conn) error {
+		if remove != "" {
+			if _, err := tx.Exec(remove, args...); err != nil {
+				return err
+			}
+		}
+		return appendTo(conn, []string{table}, func(to ...*duckdb.Appender) error {
+			for _, r := range rows {
+				if err := to[0].AppendRow(r...); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	})
+}
+
+// change runs fn in a transaction: all it does happens, or nothing. conn is the
+// connection of tx, for appendTo.
+func (s *Store) change(ctx context.Context, fn func(tx *sql.Tx, conn *sql.Conn) error) error {
 	conn, err := s.db.Conn(ctx)
 	if err != nil {
 		return err
@@ -197,27 +275,35 @@ func (s *Store) replace(table string, rows [][]driver.Value, remove string, args
 		return err
 	}
 	defer tx.Rollback()
-	if remove != "" {
-		if _, err := tx.ExecContext(ctx, remove, args...); err != nil {
-			return err
-		}
-	}
-	err = conn.Raw(func(c any) error {
-		a, err := duckdb.NewAppenderFromConn(c.(driver.Conn), "", table)
-		if err != nil {
-			return err
-		}
-		for _, r := range rows {
-			if err := a.AppendRow(r...); err != nil {
-				return errors.Join(err, a.Close())
-			}
-		}
-		return a.Close()
-	})
-	if err != nil {
+	if err := fn(tx, conn); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+// appendTo opens one appender per table, the fast way to add many rows.
+func appendTo(conn *sql.Conn, tables []string, fn func(to ...*duckdb.Appender) error) error {
+	return conn.Raw(func(c any) (err error) {
+		var to []*duckdb.Appender
+		defer func() {
+			for _, a := range to {
+				err = errors.Join(err, a.Close())
+			}
+		}()
+		for _, t := range tables {
+			a, err := duckdb.NewAppenderFromConn(c.(driver.Conn), "", t)
+			if err != nil {
+				return err
+			}
+			to = append(to, a)
+		}
+		return fn(to...)
+	})
+}
+
+func (s *Store) NameRegion(code, name string) error {
+	_, err := s.db.Exec(`insert or replace into regions values (?, ?)`, code, name)
+	return err
 }
 
 func (s *Store) Meta(key string) (string, error) {

@@ -5,7 +5,7 @@ export type Totals = {
   seconds: number | null
   finished: number | null
 }
-export type Point = Totals & { start: string }
+export type Point = Totals & { start: string; converted: number }
 export type Row = {
   value: string
   title?: string
@@ -14,6 +14,24 @@ export type Row = {
   views: number
   seconds?: number
   finished?: number
+  converted?: number
+  lcp?: number
+}
+export type Goal = {
+  id: string
+  name: string
+  kind: "event" | "page"
+  pattern: string
+  visitors: number
+  previous: number
+}
+export type Note = { id: string; day: string; text: string }
+export type Pace = {
+  views: number
+  lcp: number | null
+  inp: number | null
+  cls: number | null
+  ttfb: number | null
 }
 export type Unit = "hour" | "day" | "week" | "month"
 export type Stats = {
@@ -22,7 +40,16 @@ export type Stats = {
   totals: Totals
   previous: Totals
   series: Point[]
-  breakdowns: Record<Dimension, Row[]>
+  // Details, such as the regions of a country, only come with their filter.
+  breakdowns: Record<Exclude<Dimension, Detail>, Row[]> &
+    Partial<Record<Detail, Row[]>>
+  goals: Goal[]
+  goal: string // The one that converted is about; empty without goals.
+  notes: Note[]
+  hours: number[][] | null // Monday first; null for less than a week.
+  pace: Pace
+  prevPace: Pace
+  depth: { percent: number; share: number }[] | null // Only of one page.
 }
 
 // Sentences are in English, so dates are too; the region follows the browser.
@@ -38,6 +65,12 @@ const short = new Intl.NumberFormat(locale, {
 export const count = (n: number) => whole.format(n)
 export const compact = (n: number) => (n < 10_000 ? count(n) : short.format(n))
 export const percent = (v: number) => Math.round(v * 100) + "%"
+// Shares that can be small, such as of visitors who sign up.
+export const share = (n: number, of: number) => {
+  const p = of ? (n / of) * 100 : 0
+  if (p > 0 && p < 0.1) return "<0.1%"
+  return (p > 0 && p < 10 ? p.toFixed(1) : Math.round(p)) + "%"
+}
 export const duration = (v: number) => {
   const s = Math.round(v)
   if (s < 60) return `${s}s`
@@ -63,16 +96,21 @@ const names = (type: "region" | "language") => {
 
 export const dimensions = {
   page: { label: "Page" },
+  channel: { label: "Channel", empty: "Direct or unknown" },
   source: { label: "Source", empty: "Direct or unknown" },
   ref: { label: "Referring page" },
   campaign: { label: "Campaign" },
   entry: { label: "Entry page" },
   event: { label: "Event" },
+  detail: { label: "Detail" },
   country: { label: "Country", format: names("region") },
+  region: { label: "Region" },
   lang: { label: "Language", format: names("language") },
   device: { label: "Device" },
   browser: { label: "Browser" },
+  browserVersion: { label: "Browser version" },
   os: { label: "System" },
+  osVersion: { label: "System version" },
 } satisfies Record<
   string,
   { label: string; empty?: string; format?: (v: string) => string }
@@ -80,19 +118,59 @@ export const dimensions = {
 export type Dimension = keyof typeof dimensions
 export const dimensionKeys = Object.keys(dimensions) as Dimension[]
 
+// What opens up within one country, browser, system or event.
+export const details = {
+  country: "region",
+  browser: "browserVersion",
+  os: "osVersion",
+  event: "detail",
+} as const satisfies Partial<Record<Dimension, Dimension>>
+export type Detail = (typeof details)[keyof typeof details]
+export const detailOf = (key: FilterKey): Detail | undefined =>
+  key in details ? details[key as keyof typeof details] : undefined
+
+// A view can also be narrowed to the pages that contain a text.
+export type FilterKey = Dimension | "search"
+export type Filter = [FilterKey, string]
+export const filterKeys: FilterKey[] = [...dimensionKeys, "search"]
+export const filterLabel = (key: FilterKey) =>
+  key === "search" ? "Pages containing" : dimensions[key].label
+
+// The name of a value in a list or filter. A version needs its browser or
+// system, a region the name the server knows.
+export function nameOf(
+  key: FilterKey,
+  value: string,
+  filters: Filter[],
+  rows?: Row[]
+) {
+  if (key === "search") return value
+  const within = filters.find(([k]) => detailOf(k) === key)?.[1]
+  switch (key) {
+    case "region":
+      return rows?.find((r) => r.value === value)?.title ?? display(key, value)
+    case "browserVersion":
+    case "osVersion":
+      return value && within ? `${within} ${value}` : display(key, value)
+    default:
+      return display(key, value)
+  }
+}
+
 export function display(dim: Dimension, value: string) {
   const d: { label: string; empty?: string; format?: (v: string) => string } =
     dimensions[dim]
   return value === "" ? (d.empty ?? "Unknown") : (d.format?.(value) ?? value)
 }
 
-export type MetricKey = keyof Totals
-export const metrics: {
+export type MetricKey = keyof Totals | "converted"
+export type Metric = {
   key: MetricKey
   label: string
   hint: string
   format: (v: number) => string
-}[] = [
+}
+export const metrics: (Metric & { key: keyof Totals })[] = [
   {
     key: "visitors",
     label: "Visitors",
@@ -133,8 +211,15 @@ export const ymd = (d: Date) =>
   ].join("-")
 // Without a time, Date reads the string as UTC and can land on the day before.
 export const parseDay = (s: string) => new Date(s + "T00:00:00")
+// Years other than this one are named.
+const yearIfOther = (d: Date) =>
+  d.getFullYear() === new Date().getFullYear() ? undefined : "numeric"
 export const dayMonth = (d: Date) =>
-  d.toLocaleDateString(locale, { day: "numeric", month: "long" })
+  d.toLocaleDateString(locale, {
+    day: "numeric",
+    month: "long",
+    year: yearIfOther(d),
+  })
 
 export const presets = [
   { days: 1, label: "Today" },
@@ -169,10 +254,7 @@ export function readPeriod(q: URLSearchParams, today: string): Period {
     const fmt = new Intl.DateTimeFormat(locale, {
       day: "numeric",
       month: "short",
-      year:
-        start.getFullYear() === new Date().getFullYear()
-          ? undefined
-          : "numeric",
+      year: yearIfOther(start),
     })
     return {
       kind: "range",
@@ -204,6 +286,24 @@ export function readPeriod(q: URLSearchParams, today: string): Period {
           ? "the year before"
           : `the ${days} days before`,
   }
+}
+
+const daysPer: Record<Unit, number> = {
+  hour: 1 / 24,
+  day: 1,
+  week: 7,
+  month: 30,
+}
+const unitKeys = Object.keys(daysPer) as Unit[]
+
+// The units that give a chart between two and 800 points, the server's limit.
+export function unitsFor({ from, to }: Pick<Period, "from" | "to">) {
+  const ms = parseDay(to).getTime() - parseDay(from).getTime()
+  const days = Math.round(ms / 86_400_000) + 1
+  return unitKeys.filter((u) => {
+    const points = days / daysPer[u]
+    return points >= 2 && points <= 800
+  })
 }
 
 export function pointLabel(start: string, unit: Unit, long: boolean) {

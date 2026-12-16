@@ -6,6 +6,12 @@
 //   signingIn ─refused/failed▶ rejected ──submit──▶ signingIn
 //   ready ────refused─────▶ signedOut   (signed out, or the sign-in expired)
 //   ready ────failed──────▶ failed      (signing out did not work)
+//   ready ────signIn──────▶ signedOut   (a guest of a public site wants to)
+//
+// A guest who signs in but comes back as a guest lost the cookie: rejected.
+
+// The owner sees and changes everything. Guests read the public sites.
+export type Viewer = { owner: boolean; sites: string[] }
 
 export type Session =
   | { state: "checking" }
@@ -14,14 +20,21 @@ export type Session =
   | { state: "signedOut" }
   | { state: "signingIn" }
   | { state: "rejected"; message: string }
-  | { state: "ready"; sites: string[] }
+  | { state: "ready"; viewer: Viewer }
 
 export type SessionEvent =
   | { type: "check" } // Try again after a failure.
   | { type: "submit" } // The password was sent.
-  | { type: "sites"; sites: string[] } // The server knows us.
+  | { type: "sites"; viewer: Viewer } // The server has something to show us.
+  | { type: "signIn" } // A guest asks for the sign-in form.
   | { type: "refused" } // It does not.
   | { type: "failed"; message: string } // Wrong password or no usable answer.
+
+// The password was right, but the next request came without the cookie.
+const noCookie: Session = {
+  state: "rejected",
+  message: "The browser did not keep the sign-in. Allow cookies for this site.",
+}
 
 export function nextSession(now: Session, event: SessionEvent): Session {
   const signingIn = now.state === "signingIn"
@@ -33,16 +46,15 @@ export function nextSession(now: Session, event: SessionEvent): Session {
         ? { state: "signingIn" }
         : now
     case "sites":
-      return { state: "ready", sites: event.sites }
+      return signingIn && !event.viewer.owner
+        ? noCookie
+        : { state: "ready", viewer: event.viewer }
+    case "signIn":
+      return now.state === "ready" && !now.viewer.owner
+        ? { state: "signedOut" }
+        : now
     case "refused":
-      // The password was right, but the next request came without the cookie.
-      return signingIn
-        ? {
-            state: "rejected",
-            message:
-              "The browser did not keep the sign-in. Allow cookies for this site.",
-          }
-        : { state: "signedOut" }
+      return signingIn ? noCookie : { state: "signedOut" }
     case "failed":
       return {
         state: signingIn ? "rejected" : "failed",

@@ -11,22 +11,58 @@
 	try { skip = localStorage.getItem('gocounter-skip') === '1' } catch {}
 	if (skip || (local && !('allowLocal' in script.dataset))) return
 
+	// Query parameters that make a different page: data-params="id,page".
+	const params = (script.dataset.params || '').split(',').map(p => p.trim()).filter(Boolean)
+
 	const idleAfter = 60_000 // Stop counting reading time after this long without input.
 
 	// waiting  prerendered and not shown yet. Nothing is sent.
 	// reading  a view is counted and its reading time runs.
-	// moving   the app changed the path and may change it again. Time stands still.
+	// skipped  gocounterPage said not to count this page. Nothing is sent.
+	// moving   the app changed the address and may change it again. Time stands still.
 	//
-	//   waiting -> reading <-> moving
+	//   waiting -> reading or skipped <-> moving
 	//
 	// Hidden, idle and left are not states here: the browser and the clock know.
 	let state = 'waiting'
-	let view, path, seconds, scroll, sent, lastInput, lastTick, settling
+	let view, address, page, title, canonical, seconds, scroll, sent, lastInput, lastTick, settling
 
 	const send = data => {
 		const body = JSON.stringify({s: site, v: view, ...data})
 		if (!navigator.sendBeacon?.(endpoint, body))
 			fetch(endpoint, {method: 'POST', body, keepalive: true, mode: 'no-cors'}).catch(() => {})
+	}
+
+	// path with the parameters of query, and those of the address worth keeping.
+	const withParams = (path, query) => {
+		const q = new URLSearchParams(query), all = new URLSearchParams(location.search)
+		for (const p of params) if (all.has(p)) q.set(p, all.get(p))
+		return path + (String(q) && '?' + q)
+	}
+	const here = () => withParams(location.pathname, '')
+
+	// The page's own name for itself, if it has one on this site. Some apps keep the
+	// first page's link on every page, so after a move only a changed link counts.
+	const pageName = () => {
+		const link = document.querySelector('link[rel="canonical"][href]')
+		const before = canonical
+		canonical = link ? link.getAttribute('href') : ''
+		if (!canonical || canonical === before) return here()
+		try {
+			const u = new URL(canonical, location.href), bare = h => h.replace(/^www\./, '')
+			if (bare(u.hostname) === bare(location.hostname)) return withParams(u.pathname, u.search)
+		} catch {}
+		return here()
+	}
+
+	// The site can change what is counted: gocounterPage = ({path, title}) => ({path: '/404'}).
+	// What it leaves out stays as it is; false means not to count the page.
+	const custom = () => {
+		let own
+		try { own = window.gocounterPage?.({path: page, title: document.title}) } catch {}
+		if (own?.path) page = String(own.path)
+		title = own?.title ? String(own.title) : document.title
+		return own !== false
 	}
 
 	const measure = () => {
@@ -41,8 +77,60 @@
 			scroll = Math.max(scroll, Math.min(100, Math.round((innerHeight - r.top) / r.height * 100)))
 	}
 
+	// How fast the page was, in the browser's own terms: milliseconds until its
+	// largest part was on screen (lcp), the slowest reaction to an input (inp), how
+	// far things jumped about (cls), and the server's first answer (ttfb). Only for
+	// the page that was loaded, not for moves within an app.
+	let loaded, speedSent
+	const speed = {}, shown = () => performance.getEntriesByType('navigation')[0]?.activationStart || 0
+	const watch = () => {
+		if (document.hidden) return // Loaded in the background, at no particular speed.
+		const on = (type, fn, options) => {
+			try {
+				const o = new PerformanceObserver(list => list.getEntries().forEach(fn))
+				o.observe({type, buffered: true, ...options})
+				readers.push(() => o.takeRecords().forEach(fn))
+			} catch {} // This browser cannot measure it.
+		}
+		loaded = view
+		// What appears after the page was left once no longer says how fast it loaded.
+		on('largest-contentful-paint', e => { if (!speedSent) speed.lcp = Math.max(0, e.startTime - shown()) })
+		// Jumps within a second of each other, for five seconds at most, count as one.
+		let sum = 0, first = 0, last = 0
+		on('layout-shift', e => {
+			if (e.hadRecentInput) return
+			if (e.startTime - last > 1000 || e.startTime - first > 5000) { sum = 0; first = e.startTime }
+			last = e.startTime
+			sum += e.value
+			speed.cls = Math.max(speed.cls || 0, sum)
+		})
+		// One slow reaction in fifty is left out, as Google does.
+		const slow = new Map()
+		const react = e => {
+			if (!e.interactionId) return
+			slow.set(e.interactionId, Math.max(slow.get(e.interactionId) || 0, e.duration))
+			speed.inp = [...slow.values()].sort((a, b) => b - a)[Math.floor(slow.size / 50)]
+		}
+		on('event', react, {durationThreshold: 40})
+		on('first-input', react)
+		if (PerformanceObserver.supportedEntryTypes?.includes('layout-shift')) speed.cls = speed.cls || 0
+		const begun = performance.getEntriesByType('navigation')[0]?.responseStart
+		if (begun > 0) speed.ttfb = Math.max(0, begun - shown())
+	}
+	const readers = []
+	const sendSpeed = () => {
+		if (!loaded) return
+		readers.forEach(read => read())
+		const now = JSON.stringify(speed)
+		if (now === speedSent || now === '{}') return
+		speedSent = now
+		send({k: 'speed', ...speed, v: loaded})
+	}
+
 	// Sent each time the page is hidden; the server keeps the highest values.
 	const flush = () => {
+		sendSpeed()
+		if (!view) return
 		const d = Math.round(seconds), reading = d + ' ' + scroll
 		if (reading === sent) return
 		sent = reading
@@ -50,21 +138,26 @@
 	}
 
 	const start = ref => {
-		state = 'reading'
 		const q = new URLSearchParams(location.search)
-		view = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('')
-		path = location.pathname
+		const id = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('')
+		if (here() !== address) { // Not when the browser brought the same page back.
+			address = here()
+			page = pageName()
+		}
+		const counted = custom()
+		state = counted ? 'reading' : 'skipped'
+		view = counted ? id : ''
 		seconds = scroll = 0
 		sent = ''
 		lastInput = lastTick = Date.now()
-		send({k: 'view', p: path, t: document.title, r: ref, w: innerWidth,
+		if (counted) send({k: 'view', p: page, t: title, r: ref, w: innerWidth,
 			us: q.get('utm_source') || q.get('ref') || '', uc: q.get('utm_campaign') || ''})
 	}
 
-	// Single-page apps: a new path is a new view. Wait a moment for the new title,
+	// Single-page apps: a new address is a new view. Wait a moment for the new title,
 	// and for redirects: a path that was only passed through is not a view.
 	const move = () => {
-		if (state === 'reading' && location.pathname !== path) {
+		if ((state === 'reading' || state === 'skipped') && here() !== address) {
 			flush()
 			state = 'moving'
 		}
@@ -75,8 +168,8 @@
 	const settle = () => {
 		if (state !== 'moving') return
 		clearTimeout(settling)
-		if (location.pathname !== path) return start('')
-		state = 'reading' // Straight back to where we were: the same view goes on.
+		if (here() !== address) return start('')
+		state = view ? 'reading' : 'skipped' // Straight back to where we were: the same view goes on.
 		lastTick = Date.now()
 	}
 	for (const name of ['pushState', 'replaceState']) {
@@ -90,17 +183,44 @@
 	}
 	addEventListener('popstate', move)
 
-	// gocounter('signup'), or <button data-gocounter-event="signup">.
-	window.gocounter = name => {
-		if (state !== 'waiting' && name) send({k: 'event', n: String(name), p: location.pathname, t: document.title, w: innerWidth})
+	// gocounter('signup', 'footer'), or
+	// <button data-gocounter-event="signup" data-gocounter-detail="footer">.
+	window.gocounter = (name, detail) => {
+		if (!view || !name) return
+		const same = here() === address
+		send({k: 'event', n: String(name), x: String(detail ?? ''), p: same ? page : here(), t: same ? title : document.title, w: innerWidth})
 	}
 	document.addEventListener('click', e => {
 		const el = e.target instanceof Element && e.target.closest('[data-gocounter-event]')
-		if (el) window.gocounter(el.dataset.gocounterEvent)
+		if (el) window.gocounter(el.dataset.gocounterEvent, el.dataset.gocounterDetail)
+		else follow(e)
+	}, true)
+
+	// data-track="links,downloads,forms" counts these by themselves. Addresses are
+	// sent without their parameters, and of a form only its name, never what is in it.
+	const track = (script.dataset.track || '').split(',').map(t => t.trim())
+	const file = /\.(pdf|epub|mobi|zip|gz|tar|tgz|7z|rar|dmg|exe|msi|pkg|deb|rpm|apk|csv|xlsx?|docx?|pptx?|key|txt|md|json|xml|mp3|m4a|wav|mp4|mov|iso|ics)$/i
+	const follow = e => {
+		const a = e.target instanceof Element && e.target.closest('a[href]')
+		let u
+		try { u = new URL(a.href) } catch { return }
+		if (!/^https?:$/.test(u.protocol)) return // Not mail addresses and phone numbers.
+		const away = u.hostname !== location.hostname
+		const address = (away ? u.hostname : '') + u.pathname
+		if (file.test(u.pathname) && track.includes('downloads')) window.gocounter('Download', address)
+		else if (away && track.includes('links')) window.gocounter('Outbound link', address)
+	}
+	// The middle button opens a link in a new tab.
+	document.addEventListener('auxclick', e => { if (e.button === 1) follow(e) }, true)
+	if (track.includes('forms')) document.addEventListener('submit', e => {
+		const f = e.target
+		if (f instanceof Element && !f.closest('[data-gocounter-event]'))
+			window.gocounter('Form', f.getAttribute('name') || f.id || page)
 	}, true)
 
 	const begin = () => {
 		start(document.referrer)
+		watch()
 		for (const type of ['scroll', 'pointermove', 'pointerdown', 'keydown'])
 			addEventListener(type, () => { lastInput = Date.now() }, {passive: true, capture: true})
 		setInterval(measure, 1000)

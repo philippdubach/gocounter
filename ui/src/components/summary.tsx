@@ -1,11 +1,12 @@
 import type { ReactNode } from "react"
 import { ArrowUpRightIcon, XIcon } from "lucide-react"
+import { PageMenu } from "@/components/page-menu"
 import { Button } from "@/components/ui/button"
 import {
   count,
   dayMonth,
-  dimensions,
-  display,
+  filterLabel,
+  nameOf,
   parseDay,
   type Stats,
 } from "@/lib/stats"
@@ -50,7 +51,15 @@ function compare(now: number, before: number, than: string) {
   return `, ${Math.abs(p)}% ${p > 0 ? "more" : "fewer"} than ${than}`
 }
 
-export function Summary({ stats, view }: { stats: Stats; view: View }) {
+export function Summary({
+  stats,
+  view,
+  owner,
+}: {
+  stats: Stats
+  view: View
+  owner: boolean
+}) {
   const { totals, previous, breakdowns, series, unit } = stats
   const filter = new Map(view.filters)
   const page = filter.get("page")
@@ -70,19 +79,19 @@ export function Summary({ stats, view }: { stats: Stats; view: View }) {
     <div>
       {view.filters.length > 0 && (
         <ul aria-label="Filters" className="mb-5 flex flex-wrap gap-1.5">
-          {view.filters.map(([dim, value]) => {
-            const text = display(dim, value)
+          {view.filters.map(([key, value]) => {
+            const text = nameOf(key, value, view.filters, breakdowns.region)
             return (
-              <li key={dim} className="max-w-full">
+              <li key={key} className="max-w-full">
                 <Button
                   variant="secondary"
                   size="sm"
                   className="max-w-full font-normal"
-                  aria-label={`Remove filter: ${dimensions[dim].label} is ${text}`}
-                  onClick={() => view.removeFilter(dim)}
+                  aria-label={`Remove filter: ${filterLabel(key)} ${text}`}
+                  onClick={() => view.removeFilter(key)}
                 >
                   <span className="text-muted-foreground">
-                    {dimensions[dim].label}
+                    {filterLabel(key)}
                   </span>
                   <span className="truncate font-medium">{text}</span>
                   <XIcon className="text-muted-foreground" />
@@ -106,20 +115,23 @@ export function Summary({ stats, view }: { stats: Stats; view: View }) {
       )}
 
       {page !== undefined ? (
-        <h1 className="mb-2 text-2xl leading-tight font-semibold tracking-tight text-balance sm:text-3xl">
-          <a
-            href={`https://${view.site}${page}`}
-            target="_blank"
-            rel="noreferrer"
-            className="rounded-sm outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
-          >
-            {pageTitle || page}
-            <ArrowUpRightIcon
-              aria-label="Opens the page"
-              className="ml-1 inline size-5 text-muted-foreground"
-            />
-          </a>
-        </h1>
+        <div className="mb-2 flex items-start gap-1">
+          <h1 className="min-w-0 text-2xl leading-tight font-semibold tracking-tight text-balance wrap-anywhere sm:text-3xl">
+            <a
+              href={`https://${view.site}${page}`}
+              target="_blank"
+              rel="noreferrer"
+              className="rounded-sm outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+            >
+              {pageTitle || page}
+              <ArrowUpRightIcon
+                aria-label="Opens the page"
+                className="ml-1 inline size-5 text-muted-foreground"
+              />
+            </a>
+          </h1>
+          {owner && <PageMenu key={page} page={page} view={view} />}
+        </div>
       ) : (
         <h1 className="sr-only">Statistics for {view.site}</h1>
       )}

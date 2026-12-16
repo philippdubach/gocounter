@@ -7,13 +7,42 @@ const file =
 const source = readFileSync(file, "utf8")
 
 type Listener = (e: object) => void
+type Entry = { startTime?: number; [key: string]: unknown }
+
+class FakeElement {
+  attributes: Record<string, string>
+  dataset: Record<string, string>
+  constructor(
+    attributes: Record<string, string> = {},
+    dataset: Record<string, string> = {}
+  ) {
+    this.attributes = attributes
+    this.dataset = dataset
+  }
+  get href() {
+    return this.attributes.href
+  }
+  get id() {
+    return this.attributes.id ?? ""
+  }
+  getAttribute = (name: string) => this.attributes[name] ?? null
+  closest(selector: string) {
+    if (selector === "a[href]") return this.attributes.href ? this : null
+    return this.dataset.gocounterEvent ? this : null
+  }
+}
 type Sent = {
-  k: "view" | "event" | "engage"
+  k: "view" | "event" | "engage" | "speed"
   v: string
   p?: string
   r?: string
   t?: string
   n?: string
+  x?: string
+  lcp?: number
+  inp?: number
+  cls?: number
+  ttfb?: number
   d?: number
   y?: number
 }
@@ -35,12 +64,30 @@ export class Browser {
   window = new Target()
   document: Target & { title: string; hidden: boolean }
   location = { href: "", hostname: "example.com", pathname: "/a", search: "" }
+  canonical = ""
   articleHeight = 2000
   articleTop = 0
+  observers = new Map<string, (e: Entry[]) => void>()
+  canMeasure: string[]
   private context: vm.Context
 
-  constructor({ prerendering = false, skip = false, hostname = "" } = {}) {
+  constructor({
+    prerendering = false,
+    skip = false,
+    hostname = "",
+    address = "/a",
+    canonical = "",
+    params = "",
+    before = "",
+    track = "",
+    hidden = false,
+    canMeasure = [] as string[],
+    navigation = {} as Entry,
+  } = {}) {
+    this.canMeasure = canMeasure
     if (hostname) this.location.hostname = hostname
+    this.canonical = canonical
+    this.visit(address)
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     const browser = this
     const article = {
@@ -52,13 +99,19 @@ export class Browser {
     this.document = Object.assign(new Target(), {
       currentScript: {
         src: "https://stats.example.com/script.js",
-        dataset: { site: "example.com" },
+        dataset: {
+          site: "example.com",
+          ...(params && { params }),
+          ...(track && { track }),
+        },
       },
       documentElement: article,
       querySelectorAll: () => [article],
+      querySelector: () =>
+        this.canonical ? { getAttribute: () => this.canonical } : null,
       title: "A",
       referrer: "https://news.ycombinator.com/",
-      hidden: false,
+      hidden,
       prerendering,
     })
     let id = 0
@@ -66,9 +119,7 @@ export class Browser {
       this.timers.set(++id, { at: this.now + ms, every, fn })
       return id
     }
-    const visit = (_: unknown, __: string, path: string) => {
-      this.location.pathname = path.split(/[?#]/)[0]
-    }
+    const visit = (_: unknown, __: string, path: string) => this.visit(path)
     const sandbox: Record<string, unknown> = {
       document: this.document,
       location: this.location,
@@ -88,14 +139,34 @@ export class Browser {
       setInterval: (fn: () => void, ms: number) => add(fn, ms, ms),
       clearTimeout: (n: number) => this.timers.delete(n),
       Date: { now: () => this.now },
-      Element: class {},
+      Element: FakeElement,
+      performance: { getEntriesByType: () => [navigation] },
+      PerformanceObserver: class {
+        static supportedEntryTypes = canMeasure
+        fn: (list: object) => void
+        constructor(fn: (list: object) => void) {
+          this.fn = fn
+        }
+        observe({ type }: { type: string }) {
+          if (!canMeasure.includes(type)) throw new TypeError(type)
+          browser.observers.set(type, (e) => this.fn({ getEntries: () => e }))
+        }
+        takeRecords = () => []
+      },
       URL,
       URLSearchParams,
       crypto,
     }
     sandbox.window = sandbox
     this.context = vm.createContext(sandbox)
+    vm.runInContext(before, this.context)
     vm.runInContext(source, this.context)
+  }
+
+  private visit(address: string) {
+    const url = new URL(address, `https://${this.location.hostname}`)
+    const { href, pathname, search } = url
+    Object.assign(this.location, { href, pathname, search })
   }
 
   run(code: string) {
@@ -132,6 +203,20 @@ export class Browser {
     this.document.fire("visibilitychange")
   }
 
+  // The browser reports measurements.
+  measure(type: string, ...entries: Entry[]) {
+    this.observers.get(type)?.(entries)
+  }
+
+  click(
+    attributes: Record<string, string>,
+    dataset: Record<string, string> = {},
+    type = "click"
+  ) {
+    const target = new FakeElement(attributes, dataset)
+    this.document.fire(type, { target, button: type === "auxclick" ? 1 : 0 })
+  }
+
   input() {
     this.window.fire("scroll")
   }
@@ -141,7 +226,9 @@ export class Browser {
     return this.sent.map((s) =>
       s.k === "engage"
         ? `engage ${s.d}s ${s.y}%`
-        : `${s.k} ${s.n ? s.n + " " : ""}${s.p}`
+        : s.k === "speed"
+          ? "speed"
+          : `${s.k} ${s.n ? s.n + " " : ""}${s.p}`
     )
   }
 }

@@ -151,3 +151,204 @@ test("the next page's layout does not change the last page's scroll depth", () =
   b.hide()
   assert.equal(b.sent.at(-1)!.y, 50)
 })
+
+const pages = (b: Browser) =>
+  b.sent.filter((s) => s.k === "view").map((s) => s.p)
+
+test("the canonical link names the page", () => {
+  for (const [canonical, want] of [
+    ["https://example.com/post/", "/post/"],
+    ["https://www.example.com/post/", "/post/"],
+    ["/post/", "/post/"],
+    ["https://example.com/?p=12", "/?p=12"],
+    ["https://elsewhere.org/post/", "/a"], // Another site's page is not ours.
+    ["https://[broken", "/a"],
+  ]) {
+    const b = new Browser({ canonical })
+    b.run(`gocounter("signup")`)
+    assert.deepEqual(
+      b.sent.map((s) => s.p),
+      [want, want],
+      canonical
+    )
+  }
+})
+
+test("a canonical link that never changes does not swallow other pages", () => {
+  const b = new Browser({ canonical: "https://example.com/" })
+  b.go("/b")
+  b.wait(200)
+  b.go("/c")
+  b.wait(200)
+  assert.deepEqual(pages(b), ["/", "/b", "/c"])
+})
+
+test("a canonical link that changes with the page is followed", () => {
+  const b = new Browser({ canonical: "/a/" })
+  b.go("/b?from=menu")
+  b.canonical = "/b/"
+  b.wait(200)
+  assert.deepEqual(pages(b), ["/a/", "/b/"])
+})
+
+test("only the chosen query parameters are part of the page", () => {
+  const address = "/post?utm_source=x&page=2&token=secret&id=7"
+  assert.deepEqual(pages(new Browser({ address })), ["/post"])
+  // In the order of data-params, so that the order in a link does not matter.
+  const b = new Browser({ address, params: "id, page" })
+  b.go("/post?id=7&page=2#comments")
+  b.wait(200)
+  b.go("/post?id=8")
+  b.wait(200)
+  assert.deepEqual(pages(b), ["/post?id=7&page=2", "/post?id=8"])
+})
+
+test("chosen parameters are added to the canonical link", () => {
+  const b = new Browser({
+    address: "/post?id=7&page=2",
+    canonical: "/post/?id=7",
+    params: "page",
+  })
+  assert.deepEqual(pages(b), ["/post/?id=7&page=2"])
+})
+
+test("a page brought back by the browser keeps its canonical name", () => {
+  const b = new Browser({ canonical: "/a/" })
+  b.window.fire("pagehide", { persisted: true })
+  b.window.fire("pageshow", { persisted: true })
+  assert.deepEqual(pages(b), ["/a/", "/a/"])
+})
+
+test("gocounterPage changes the path and the title", () => {
+  const b = new Browser({
+    before: `gocounterPage = ({ path, title }) =>
+      path === "/a" ? { path: "/404" } : { title: title + "!" }`,
+  })
+  b.run(`gocounter("signup")`)
+  b.go("/b", "B")
+  b.wait(200)
+  assert.deepEqual(
+    b.sent.filter((s) => s.k !== "engage").map((s) => [s.p, s.t]),
+    [
+      ["/404", "A"],
+      ["/404", "A"],
+      ["/b", "B!"],
+    ]
+  )
+})
+
+test("gocounterPage can leave pages out", () => {
+  const b = new Browser({
+    before: `gocounterPage = ({ path }) => !path.startsWith("/a") && {}`,
+  })
+  b.wait(5000)
+  b.run(`gocounter("signup")`)
+  b.hide()
+  b.show()
+  assert.deepEqual(b.log(), [])
+  b.go("/b")
+  b.wait(20)
+  b.go("/a") // Straight back: still not counted.
+  b.wait(5000)
+  b.hide()
+  assert.deepEqual(b.log(), [])
+  b.show()
+  b.go("/b")
+  b.wait(5000)
+  b.go("/a")
+  b.wait(5000)
+  b.hide()
+  assert.deepEqual(b.log(), ["view /b", "engage 5s 50%"])
+})
+
+test("a broken gocounterPage does not stop the counting", () => {
+  const b = new Browser({ before: `gocounterPage = () => { throw 1 }` })
+  assert.deepEqual(b.log(), ["view /a"])
+})
+
+const all = ["largest-contentful-paint", "layout-shift", "event", "first-input"]
+
+test("measures the speed of the page that was loaded", () => {
+  const b = new Browser({
+    canMeasure: all,
+    navigation: { responseStart: 120 },
+  })
+  b.measure("largest-contentful-paint", { startTime: 400 }, { startTime: 900 })
+  // Two groups of jumps: the worse one counts, not their sum.
+  b.measure(
+    "layout-shift",
+    { startTime: 1500, value: 0.1 },
+    { startTime: 2000, value: 0.05 },
+    { startTime: 2100, value: 9, hadRecentInput: true },
+    { startTime: 9000, value: 0.1 }
+  )
+  b.measure(
+    "event",
+    { interactionId: 1, duration: 80 },
+    { interactionId: 1, duration: 120 },
+    { interactionId: 0, duration: 900 }
+  )
+  b.go("/b")
+  b.wait(200)
+  const speed = b.sent.filter((s) => s.k === "speed")
+  assert.equal(speed.length, 1)
+  assert.equal(speed[0].v, b.sent[0].v, "it belongs to the first page")
+  assert.equal(speed[0].lcp, 900)
+  assert.equal(speed[0].inp, 120)
+  assert.equal(speed[0].ttfb, 120)
+  assert.ok(Math.abs(speed[0].cls! - 0.15) < 1e-9)
+
+  b.hide()
+  assert.equal(b.sent.filter((s) => s.k === "speed").length, 1, "unchanged")
+  b.show()
+  b.measure("event", { interactionId: 2, duration: 300 })
+  b.hide()
+  const last = b.sent.filter((s) => s.k === "speed").at(-1)!
+  assert.equal(last.inp, 300)
+  assert.equal(last.v, b.sent[0].v)
+})
+
+test("leaves out one slow reaction in fifty", () => {
+  const b = new Browser({ canMeasure: all })
+  for (let i = 1; i <= 50; i++)
+    b.measure("event", { interactionId: i, duration: i === 7 ? 999 : 50 + i })
+  b.hide()
+  assert.equal(b.sent.find((s) => s.k === "speed")!.inp, 100)
+})
+
+test("does not measure pages opened in the background or by old browsers", () => {
+  const hidden = new Browser({ canMeasure: all, hidden: true })
+  hidden.show()
+  hidden.hide()
+  assert.ok(!hidden.log().includes("speed"))
+  const old = new Browser()
+  old.hide()
+  assert.ok(!old.log().includes("speed"))
+})
+
+test("counts links, downloads and forms only when asked", () => {
+  const quiet = new Browser()
+  quiet.click({ href: "https://other.org/x" })
+  quiet.document.fire("submit", { target: null })
+  assert.deepEqual(quiet.log(), ["view /a"])
+
+  const b = new Browser({ track: "links, downloads,forms" })
+  const events = () =>
+    b.sent.filter((s) => s.k === "event").map((s) => `${s.n}: ${s.x}`)
+  b.click({ href: "https://other.org/x?token=secret#y" })
+  b.click({ href: "https://example.com/about" })
+  b.click({ href: "https://example.com/files/Paper.PDF?v=2" })
+  b.click({ href: "https://cdn.org/a.zip" }, {}, "auxclick")
+  b.click({ href: "mailto:someone@other.org" })
+  b.click({})
+  b.click(
+    { href: "https://other.org/buy" },
+    { gocounterEvent: "buy", gocounterDetail: "top" }
+  )
+  assert.deepEqual(events(), [
+    "Outbound link: other.org/x",
+    "Download: /files/Paper.PDF",
+    "Download: cdn.org/a.zip",
+    "buy: top",
+  ])
+})

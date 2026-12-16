@@ -19,7 +19,7 @@ export function Setup({ site }: { site: string }) {
     const timer = setTimeout(() => setCopy("idle"), 2000)
     return () => clearTimeout(timer)
   }, [copy])
-  const code = `<script defer src="${location.origin}/script.js" data-site="${site}"></script>`
+  const code = `<script defer src="${location.origin}/script.js" data-site="${site}" data-track="links,downloads,forms"></script>`
   async function copyCode() {
     try {
       // Browsers only offer this over HTTPS and on localhost.
@@ -56,9 +56,9 @@ export function Setup({ site }: { site: string }) {
           "The browser blocked copying. The line is selected; copy it with your keyboard or the context menu."}
       </p>
       <p className="mt-5 text-sm text-muted-foreground">
-        Moving from GoatCounter? Stop GoCounter and run{" "}
+        Have an export from GoatCounter or GoCounter? Stop GoCounter and run{" "}
         <code className="rounded bg-muted px-1 py-0.5 font-mono text-[0.8125rem]">
-          gocounter import -site {site} export.csv.gz
+          gocounter import -site {site} export.zip
         </code>
       </p>
     </div>
