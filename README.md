@@ -1,3 +1,5 @@
+![The GoCounter dashboard on a computer and, in dark mode, on a phone](docs/images/hero.png)
+
 # GoCounter
 
 A modern, privacy-friendly rebuild of [GoatCounter](https://github.com/arp242/goatcounter) in Go. It shows what visitors read, whether they finished, and where they came from.
@@ -6,6 +8,24 @@ A modern, privacy-friendly rebuild of [GoatCounter](https://github.com/arp242/go
 - You host it yourself: one program and one [DuckDB](https://duckdb.org) file.
 - It counts page views, reading time, events, goals and page speed.
 - It imports your GoatCounter history.
+
+## Screenshots
+
+Click a page to see where its readers came from and how far they got.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/article-dark.png">
+  <img src="docs/images/article-light.png" alt="One article: visitors per day, and the share of readers who reached each part">
+</picture>
+
+The map shows where visitors live, and the grid when they read.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/when-where-dark.png">
+  <img src="docs/images/when-where-light.png" alt="A world map of visitors, and views by weekday and hour">
+</picture>
+
+The numbers in the pictures are made up.
 
 ## Run
 
