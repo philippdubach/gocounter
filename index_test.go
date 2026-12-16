@@ -83,6 +83,7 @@ func TestIndexAgrees(t *testing.T) {
 	visitor := func(at time.Time) (events, reading, speed [][]driver.Value) {
 		id, where := r.Int64(), pick("CH", "DE", "US", "")
 		browser := pick("Firefox", "Chrome", "Safari")
+		onPage := ""
 		source := pick("", "Google", "Hacker News", "news.example.net", "spring sale", "ChatGPT")
 		for range 1 + r.IntN(4) {
 			at = at.Add(time.Duration(1 + r.Int64N(int64(40*time.Minute)))).Truncate(time.Microsecond)
@@ -100,8 +101,14 @@ func TestIndexAgrees(t *testing.T) {
 			switch r.IntN(12) {
 			case 0, 1:
 				e.Name, e.Detail = pick("signup", "sign-out", "Download"), pick("", "footer", "/x.pdf")
+				if onPage != "" && r.IntN(4) > 0 { // The script sends the id of the page it happened on.
+					e.ViewID = onPage
+				}
 			case 2:
 				e.ViewID = "" // From totals.
+			}
+			if e.Name == "" {
+				onPage = e.ViewID
 			}
 			events = append(events, e.row())
 			if e.ViewID == "" {

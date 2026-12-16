@@ -511,7 +511,7 @@ func (x *siteIndex) readEarly(ctx context.Context, tx *sql.Tx) error {
 	for _, table := range measurements {
 		cols := map[string]string{"engagement": "seconds, scroll", "speed": "lcp, inp, cls, ttfb"}[table]
 		rows, err := tx.QueryContext(ctx, `select ts, site, view_id, `+cols+` from `+table+` where site = ? and ts >= ?
-			and view_id not in (select view_id from events where site = ? and ts >= ?)`, x.site, recent, x.site, recent.Add(-24*time.Hour))
+			and view_id not in (select view_id from events where site = ? and ts >= ? and name = '')`, x.site, recent, x.site, recent.Add(-24*time.Hour))
 		if err != nil {
 			return err
 		}
@@ -604,6 +604,10 @@ func keep(all map[uint64]measurement, view uint64, m measurement) {
 	all[view] = m
 }
 
+// measurable tells views apart from events, which have the id of the page they
+// happened on.
+func (h *indexHit) measurable() bool { return h.view != 0 && h.event == 0 }
+
 func (h *indexHit) measure(m measurement) {
 	m = m.with(measurement{h.seconds, h.scroll, h.speed})
 	h.seconds, h.scroll, h.speed = m.seconds, m.scroll, m.speed
@@ -641,7 +645,7 @@ func (x *siteIndex) catchUp() bool {
 	if x.liveView == nil {
 		x.liveView = make(map[uint64]int, len(x.live))
 		for i, h := range x.live {
-			if h.view != 0 {
+			if h.measurable() {
 				x.liveView[h.view] = i
 			}
 		}
@@ -664,13 +668,13 @@ func (x *siteIndex) catchUp() bool {
 			break
 		}
 		for _, from := range []map[uint64]measurement{late, x.early} {
-			if m, ok := from[h.view]; ok && h.view != 0 {
+			if m, ok := from[h.view]; ok && h.measurable() {
 				h.measure(m)
 				delete(from, h.view)
 			}
 		}
 		h.seq = math.MaxInt64 - maxIndexed*100 + int64(x.rows) // After all from the database.
-		if h.view != 0 {
+		if h.measurable() {
 			x.liveView[h.view] = len(x.live)
 		}
 		x.live = append(x.live, h)
@@ -707,7 +711,7 @@ func (x *siteIndex) measureLate(late map[uint64]measurement) {
 	}
 	for _, g := range x.segments {
 		for i, k := range g.view {
-			if maybe[k>>6&1023]&(1<<(k&63)) == 0 {
+			if maybe[k>>6&1023]&(1<<(k&63)) == 0 || g.event[i] != 0 {
 				continue
 			}
 			m, ok := late[k]
