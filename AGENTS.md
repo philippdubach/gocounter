@@ -1,6 +1,6 @@
 # Working on GoCounter
 
-Web analytics in one Go program with a DuckDB file. The README says how to run it and what the numbers mean.
+Web analytics in one Go program with a DuckDB file. `docs/guide.md` says how to run it and what the numbers mean; the README is only a short introduction.
 
 ## Where things are
 

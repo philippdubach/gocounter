@@ -48,7 +48,7 @@ const contentOf = ({ connected, terms }: Found): Content =>
 
 const says: Record<Exclude<Content, "terms">, string> = {
   notConnected:
-    "Connect Google Search Console to see what people searched for. The README says how, under “Search terms”.",
+    "Connect Google Search Console to see what people searched for. The guide (docs/guide.md) says how, under “Search terms”.",
   nothing:
     "Google has no search terms for this. Its numbers are two to three days behind.",
 }

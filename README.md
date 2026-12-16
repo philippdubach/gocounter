@@ -1,205 +1,30 @@
 # GoCounter
 
-Self-hosted web analytics for people who write: what visitors read, whether they finished, and where they came from. One program, one database file, no cookies.
+A modern, privacy-friendly rebuild of [GoatCounter](https://github.com/arp242/goatcounter) in Go. It shows what visitors read, whether they finished, and where they came from.
+
+- No cookies. IP addresses and full user agents are never stored, and visitor ids change every day.
+- You host it yourself: one program and one [DuckDB](https://duckdb.org) file.
+- It counts page views, reading time, events, goals and page speed.
+- It imports your GoatCounter history.
 
 ## Run
 
-Needs Go 1.27 and a C compiler to build. The built dashboard is in `web`, so Node is only needed to change it.
+You need Go 1.27 and a C compiler.
 
 ```bash
-go build
+git clone https://github.com/philippdubach/gocounter && cd gocounter && go build
 ```
 
 ```bash
-GOCOUNTER_PASSWORD='choose one' ./gocounter serve -sites example.com,blog.example.org
+GOCOUNTER_PASSWORD='choose one' ./gocounter serve -sites example.com
 ```
 
-The dashboard is at http://127.0.0.1:8080. Put a proxy with HTTPS in front, and tell GoCounter which header carries the visitor's address: `-ip-header X-Forwarded-For` for Caddy or nginx, `-ip-header CF-Connecting-IP` behind Cloudflare. Without the right header, all visitors look like one.
-
-For countries, pass a location database in MaxMind's format: `-geoip country.mmdb`. A city database also gives regions, which the dashboard lists once you filter by a country.
-
-## Add to a site
+Open http://127.0.0.1:8080, then add the script to your site:
 
 ```html
 <script defer src="https://stats.example.com/script.js" data-site="example.com"></script>
 ```
 
-- Single-page apps need nothing extra.
-- A page with a canonical link on the same site counts under that address.
-- Query parameters are left out, because they can hold private data. If some of them make a different page, name them: `data-params="id,page"`.
-- Count an event with `<button data-gocounter-event="signup">` or `gocounter('signup')`. An event can have one detail, such as which plan: `data-gocounter-detail="yearly"` or `gocounter('signup', 'yearly')`. To see the details, click the event in the dashboard.
-- Let the script count clicks by itself: `data-track="links,downloads,forms"`, or only some of them. They appear as the events "Outbound link", "Download" and "Form". Addresses come without their query parameters, and of a form only its name (or id, or the page it is on) is sent, never what someone typed.
-- Change what a page is called, or leave it out, with a function that is there before the script loads:
+The [guide](docs/guide.md) covers HTTPS, countries, goals, mail reports, imports, backups and what each number means.
 
-  ```html
-  <script>
-    gocounterPage = ({ path, title }) => {
-      if (path.startsWith('/drafts/')) return false // Not counted.
-      return { path: path.toLowerCase(), title } // What you leave out stays as it is.
-    }
-  </script>
-  ```
-
-  On a page for missing addresses, `gocounterPage = () => ({ path: '/404' })` puts them all together.
-- Leave yourself out: start the server with `-ignore-ip` and your address, or run `localStorage.setItem('gocounter-skip', '1')` in the browser console on your site.
-- Local addresses are ignored unless the script tag has `data-allow-local`.
-
-Bots are not counted, nor are visits from the addresses in `spammers.txt`, a [public list](https://github.com/matomo-org/referrer-spam-list) of sites that send fake visits. To update the list, replace the file and build again.
-
-## Count without the script
-
-**A picture**, for readers without JavaScript. It cannot measure reading time. `path` is required; `title`, `ref`, `source` and `campaign` are optional. Inside `noscript`, nobody counts twice:
-
-```html
-<noscript><img src="https://stats.example.com/pixel.gif?site=example.com&path=/about" alt=""></noscript>
-```
-
-**From your server**, with a key of at least 16 characters in `GOCOUNTER_API_KEY`:
-
-```bash
-curl https://stats.example.com/api/hits \
-  -H "Authorization: Bearer $GOCOUNTER_API_KEY" \
-  -d '{"site": "example.com", "hits": [{"path": "/buy", "event": "paid", "ip": "192.0.2.7", "userAgent": "Mozilla/5.0 …"}]}'
-```
-
-Up to 1000 hits per request; if one is wrong, none is counted. Each needs a `path`. Optional are `title`, `event` (without it, the hit is a page view), `detail` of the event, `ref`, `source`, `campaign`, `language`, `width` and `time` (such as `2026-12-15T10:00:00Z`). To tell visitors apart, send `ip` and `userAgent`, which also joins the hit to what the script counted that day, or a `visitor` id of your own. With none of them, every hit is a new visitor.
-
-**From log files** of nginx and Apache (common and combined format) or Caddy (JSON), also gzipped. Stop the server, then:
-
-```bash
-./gocounter import -site example.com access.log
-```
-
-This counts pages that were delivered, not files, errors or bots. You can import overlapping files or the same one again: lines added before are left out. Add `-params id` if a query parameter makes a different page, and the same `-geoip`, `-omit` and `-ignore-ip` as for `serve`. Visits that the script also counted count twice.
-
-## Choose what to collect
-
-- `-omit country,language` leaves things out for good. It knows `visitor`, `referrer`, `country`, `region`, `language`, `browser`, `system`, `device`, `reading` and `speed`. Without `visitor`, every view counts as a visitor of its own.
-- `-ignore-ip 192.0.2.7,2001:db8:1:2::/64` does not count these addresses and networks. For IPv6, use the network (`/64`), because the rest of the address changes.
-- `-keep-days 400` deletes older hits of all sites, imported ones too, when the server starts and every hour. They cannot be brought back, except from an export. To compare with the year before, keep at least 730 days.
-
-## Goals, notes and comparisons
-
-- **Goals**: under Goals, choose Add goal and name an event or a page, such as `/thank-you` or `subscribe*`, where `*` stands for anything. A goal covers the past too. Every list then shows how many of its visitors reached the goal; click another goal to switch. Up to 20 for each site.
-- **Notes** mark a day in the chart, such as "Moved to a new host". Guests of a public site don't see them.
-- **First days**, next to Pages, shows how many visitors up to five posts had gathered after the same number of days. It begins with the newest posts.
-- **How far people read** appears when you click a page: the share of readers who reached each part of it.
-
-Goals and notes are in the database but not in the CSV export.
-
-## Search terms
-
-Google tells only the owner of a site what people searched for. To see it in the dashboard:
-
-1. In the [Google Cloud console](https://console.cloud.google.com), create a project, turn on the "Google Search Console API", create a service account, and download a key for it (JSON).
-2. In [Search Console](https://search.google.com/search-console), open Settings, then Users and permissions, and add the service account's email address with restricted access.
-3. Start the server with `-search-console key.json`, and keep that file as safe as a password.
-
-GoCounter asks Google when you look, and stores nothing. Google learns which days, page and country you looked at, and nothing about your visitors. Its numbers are two to three days behind, leave out rare searches, and follow only the filters for page and country. Guests don't see them.
-
-## Mail
-
-```bash
-GOCOUNTER_SMTP='smtp://user:password@mail.example.com:587' ./gocounter serve -sites example.com \
-  -mail-to you@example.com -mail-link https://stats.example.com -mail-tz Europe/Zurich
-```
-
-- A **weekly report** for each site comes on Monday after 8:00. If the server was off, it comes later. The first one comes as soon as you turn mail on.
-- An **alert** comes when a site had at least 20 visitors within an hour and five times as many as usual at that time of day, at most every twelve hours.
-
-`-mail weekly` or `-mail alerts` sends only one of them. `-mail-from` sets the sender. For port 465, write `smtps://`. If the password has characters such as `@` or `/`, write them percent-encoded.
-
-## Show statistics to everyone
-
-Add `-public example.com` to let anyone read that site's dashboard without signing in. They can filter but not export or change anything, and they don't see the names of your other sites. Filters can narrow a small site down to a single visit, so think twice about sites with few visitors.
-
-## Delete or merge pages
-
-Click a page in the dashboard, then open the menu next to its title. Merging moves all its visits to another address, for example after you renamed the page. Both change the whole history, not only the period shown, and cannot be undone, so export first.
-
-## Import from GoatCounter
-
-GoatCounter has two exports:
-
-- **JSON** (a zip file) has your whole history, as totals. Use this one first.
-- **CSV** has every single visit, but only from the time "Individual pageviews" was on in GoatCounter's settings. It is off by default. GoatCounter 2.7 and older only have this one.
-
-Stop GoCounter, then run:
-
-```bash
-./gocounter import -site example.com goatcounter-export.zip
-```
-
-If you also have a CSV, import it afterwards. It takes the place of the totals from the same time:
-
-```bash
-./gocounter import -site example.com goatcounter-export.csv.gz
-```
-
-You can import a file again, or a history in several parts: each file replaces only what an earlier import added for the same time. Hits from after GoCounter itself began to count are left out, so you can run both for a while; `-overlap` imports them too. If your browser unpacked the zip file, give the folder. If you use `-keep-days`, older hits are deleted again when the server starts.
-
-What is different about imported hits:
-
-- **From JSON**, someone who reads three pages counts as three visitors, as in GoatCounter. Visitors therefore drop where GoCounter's own count begins. Bounce rate and entry pages are unknown.
-- **From JSON**, the numbers for each page, browser, country and so on are exact, but GoatCounter does not say which belong together. If you filter by two of them, such as Firefox and Germany, the result is an estimate.
-- **From CSV**, languages are missing.
-- **From both**, reading times, page speed and the names in `utm_campaign` are missing; `utm_source` is there as the source.
-
-## What the numbers mean
-
-- **Visitors**: distinct people per day. Someone who returns the next day counts again, because the key behind visitor ids changes daily (at midnight UTC) and the old one is discarded.
-- **Reading time**: seconds the page was visible, not counting time after a minute without input. The dashboard shows the median.
-- **Finished**: 90% of the article was on screen and the reader stayed at least 10 seconds. The script measures the page's only `<article>`, or the whole page if there are none or several.
-- **Goal**: visitors who reached it, each counted once a day. The share beside a source or page means those of its visitors who reached the goal the same day. If someone returns on another day to sign up, GoCounter cannot connect the two visits.
-- **Channel**: sources in groups, such as Search, Social, Newsletters and AI assistants. The list is in `channels.go`. Many apps and some assistants don't say where a click came from; those visits are under "Direct or unknown".
-- **Page speed**: three of four views were this fast or faster. The green, yellow and red marks follow Google's limits. Browsers differ in what they measure, and only the first page of a visit is measured.
-- **Busiest times**: views in an average week, in your browser's time zone.
-- **Source**: how the visit began. A filter on "Hacker News" includes every page those visitors read that day.
-
-IP addresses and full user agents are used to make the visitor id and are not stored. Of versions, only the first number (browser) or two (system) are kept.
-
-## Speed and memory
-
-GoCounter keeps each site's newest hits in memory too, five million across all sites. A view of 30 days takes about 18 ms on a laptop if the site has four million hits, and 2 ms if it has 60,000. With five million hits the program uses about 1.8 GB; with 60,000, about 50 MB.
-
-After a start, a large site needs some seconds to be read into memory (four million hits: 13 seconds). Until then, and for hits older than the newest five million, the database answers, which takes up to a second.
-
-## Back up
-
-Stop the server and copy `gocounter.duckdb`. Or use Export CSV in the dashboard, which saves one site. To restore it, stop the server and run:
-
-```bash
-./gocounter import -site example.com example.com.csv
-```
-
-Hits from before or after the time in the file stay. If the database already has hits from that time, nothing changes unless you add `-replace`.
-
-## Change the dashboard
-
-The dashboard is a React app in `ui`, made with [shadcn/ui](https://ui.shadcn.com) (Base UI and Tailwind CSS). The tracking script is `ui/public/script.js`. Build both into `web`, then rebuild the program:
-
-```bash
-npm --prefix ui ci
-```
-
-```bash
-npm --prefix ui run build && go build
-```
-
-Never edit `web` by hand; each build replaces it. For live reload, start GoCounter on port 8080 and run `npm --prefix ui run dev`. Add components with `npx shadcn@latest add <name>` inside `ui`.
-
-## Test
-
-```bash
-go test -race ./...
-```
-
-```bash
-npm --prefix ui test
-```
-
-```bash
-npm --prefix ui run lint
-```
-
-[docs/state-machines.md](docs/state-machines.md) lists every state the program can be in and what moves it on.
+GoCounter is a separate project, not affiliated with GoatCounter.

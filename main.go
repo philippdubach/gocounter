@@ -25,7 +25,7 @@ import (
 	"github.com/oschwald/maxminddb-golang/v2"
 )
 
-// web is built from ui; see the README.
+// web is built from ui; see docs/guide.md.
 //
 //go:embed web
 var webFiles embed.FS
