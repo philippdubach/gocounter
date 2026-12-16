@@ -28,3 +28,7 @@ Open http://127.0.0.1:8080, then add the script to your site:
 The [guide](docs/guide.md) covers HTTPS, countries, goals, mail reports, imports, backups and what each number means.
 
 GoCounter is a separate project, not affiliated with GoatCounter.
+
+## License
+
+[MIT](LICENSE)
