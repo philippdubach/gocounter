@@ -35,7 +35,7 @@ func (a *App) handleViewer(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	v := a.viewer(r)
 	if len(v.Sites) == 0 {
-		http.Error(w, "sign in first", http.StatusUnauthorized)
+		http.Error(w, signInFirst, http.StatusUnauthorized)
 		return
 	}
 	writeJSON(w, v)

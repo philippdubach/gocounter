@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { PlusIcon, XIcon } from "lucide-react"
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts"
+import { AnswerPanel } from "@/components/answer-panel"
 import { Button } from "@/components/ui/button"
 import {
   ChartContainer,
@@ -44,20 +45,38 @@ export function Compare({ stats, view }: { stats: Stats; view: View }) {
   const [chosen, setChosen] = useState<Places>()
   const q = new URLSearchParams({ site: view.site, days: String(span) })
   for (const path of chosen ?? []) if (path) q.append("page", path)
-  const answer = useAnswer<Run[]>("/api/compare?" + q)
+  const { answer, retry } = useAnswer<Run[]>("/api/compare?" + q)
+  return (
+    <AnswerPanel
+      answer={answer}
+      retry={retry}
+      loading="Loading…"
+      className="grid h-80 place-items-center"
+    >
+      {(runs) => (
+        <Runs {...{ runs, stats, span, setSpan, chosen, setChosen }} />
+      )}
+    </AnswerPanel>
+  )
+}
 
-  if (answer.state !== "shown") {
-    return (
-      <p
-        role="status"
-        data-state={answer.state}
-        className="grid h-80 place-items-center text-sm text-muted-foreground"
-      >
-        {answer.state === "loading" ? "Loading…" : answer.message}
-      </p>
-    )
-  }
-  const runs = answer.data
+// While switching, runs still answers the last question: a page just added has
+// no line yet, and one just removed is gone already.
+function Runs({
+  runs,
+  stats,
+  span,
+  setSpan,
+  chosen,
+  setChosen,
+}: {
+  runs: Run[]
+  stats: Stats
+  span: number
+  setSpan: (days: number) => void
+  chosen?: Places
+  setChosen: (places: Places) => void
+}) {
   const places: Places = chosen ?? colors.map((_, i) => runs[i]?.path ?? null)
   const lines = places.flatMap((path, i) => {
     const run = runs.find((r) => r.path === path)

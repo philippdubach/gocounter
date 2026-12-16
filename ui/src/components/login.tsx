@@ -7,9 +7,11 @@ import type { Session } from "@/machines/session"
 export function Login({
   session,
   onSubmit,
+  onBack,
 }: {
   session: Extract<Session, { state: "signedOut" | "signingIn" | "rejected" }>
   onSubmit: (password: string) => void
+  onBack: () => void
 }) {
   const busy = session.state === "signingIn"
   const error = session.state === "rejected" ? session.message : ""
@@ -44,6 +46,17 @@ export function Login({
         <Button type="submit" size="lg" disabled={busy} className="mt-2">
           {busy ? "Signing in…" : "Sign in"}
         </Button>
+        {session.guest && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="lg"
+            disabled={busy}
+            onClick={onBack}
+          >
+            Back to the statistics
+          </Button>
+        )}
         <p
           id="login-error"
           role="alert"

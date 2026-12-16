@@ -308,6 +308,19 @@ test("measures the speed of the page that was loaded", () => {
   assert.equal(last.v, b.sent[0].v)
 })
 
+test("what appears after leaving is not part of loading", () => {
+  const b = new Browser({ canMeasure: all })
+  b.measure("largest-contentful-paint", { startTime: 400 })
+  b.hide()
+  b.show()
+  b.measure("largest-contentful-paint", { startTime: 60_000 })
+  b.measure("event", { interactionId: 1, duration: 90 })
+  b.hide()
+  const last = b.sent.filter((s) => s.k === "speed").at(-1)!
+  assert.equal(last.lcp, 400)
+  assert.equal(last.inp, 90)
+})
+
 test("leaves out one slow reaction in fifty", () => {
   const b = new Browser({ canMeasure: all })
   for (let i = 1; i <= 50; i++)

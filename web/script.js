@@ -81,6 +81,12 @@
 	// largest part was on screen (lcp), the slowest reaction to an input (inp), how
 	// far things jumped about (cls), and the server's first answer (ttfb). Only for
 	// the page that was loaded, not for moves within an app.
+	//
+	// off      not measured: opened in the background, or not begun.
+	// loading  the largest part may still appear.
+	// left     the page was left once. What appears now no longer says how fast it
+	//          loaded; only reactions and jumps still count.
+	let timing = 'off'
 	let loaded, speedSent
 	const speed = {}, shown = () => performance.getEntriesByType('navigation')[0]?.activationStart || 0
 	const watch = () => {
@@ -93,8 +99,8 @@
 			} catch {} // This browser cannot measure it.
 		}
 		loaded = view
-		// What appears after the page was left once no longer says how fast it loaded.
-		on('largest-contentful-paint', e => { if (!speedSent) speed.lcp = Math.max(0, e.startTime - shown()) })
+		timing = 'loading'
+		on('largest-contentful-paint', e => { if (timing === 'loading') speed.lcp = Math.max(0, e.startTime - shown()) })
 		// Jumps within a second of each other, for five seconds at most, count as one.
 		let sum = 0, first = 0, last = 0
 		on('layout-shift', e => {
@@ -119,8 +125,9 @@
 	}
 	const readers = []
 	const sendSpeed = () => {
-		if (!loaded) return
+		if (timing === 'off' || !loaded) return // Nor for a page that is not counted.
 		readers.forEach(read => read())
+		timing = 'left'
 		const now = JSON.stringify(speed)
 		if (now === speedSent || now === '{}') return
 		speedSent = now

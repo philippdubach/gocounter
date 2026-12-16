@@ -17,6 +17,7 @@ import (
 	"os/signal"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	_ "time/tzdata"
@@ -140,7 +141,8 @@ const drainTime = 8 * time.Second
 //
 //	starting   flags, database and address; any error ends the program here
 //	listening  until a signal or a network error
-//	stopping   no new requests; running ones get drainTime to finish
+//	stopping   no new requests; running ones get drainTime to finish, and the
+//	           background jobs (mail, deleting old hits) end
 //	stopped    all acknowledged hits are on disk
 //
 // A second signal while stopping ends the program at once.
@@ -217,11 +219,12 @@ func serve(args []string) error {
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	var jobs sync.WaitGroup // They use the database, so it closes after them.
 	if *keepDays > 0 {
-		go store.keepOnly(ctx, *keepDays)
+		jobs.Go(func() { store.keepOnly(ctx, *keepDays) })
 	}
 	if mailer != nil {
-		go mailer.run(ctx, store, sites)
+		jobs.Go(func() { mailer.run(ctx, store, sites) })
 	}
 	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve(ln) }()
@@ -239,6 +242,8 @@ func serve(args []string) error {
 			err = srv.Close()
 		}
 	}
+	stop()
+	jobs.Wait()
 	if err = errors.Join(err, store.Close()); err == nil {
 		slog.Info("stopped")
 	}

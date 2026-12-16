@@ -35,7 +35,8 @@ export function Goals({
   owner: boolean
   reload: () => void
 }) {
-  const { edit, kept, open, close, run } = useEdit<Draft>(fresh)
+  const { edit, open, close, run } = useEdit<Draft>(fresh)
+  const draft = edit.subject
   const site = "?" + new URLSearchParams({ site: view.site })
 
   return (
@@ -120,25 +121,25 @@ export function Goals({
           </Button>
           <EditDialog
             edit={edit}
-            title={kept.id ? "Edit goal" : "Add goal"}
+            title={draft.id ? "Edit goal" : "Add goal"}
             description="A visitor who reaches it counts once a day."
             onClose={close}
             onSave={async (form) => {
-              const goal = { id: kept.id ?? "", ...Object.fromEntries(form) }
+              const goal = { id: draft.id ?? "", ...Object.fromEntries(form) }
               const save = () => post("/api/goal" + site, JSON.stringify(goal))
-              if (await run(save)) reload()
+              if (await run("save", save)) reload()
             }}
             onDelete={
-              kept.id
+              draft.id
                 ? async () => {
-                    const body = JSON.stringify({ id: kept.id })
+                    const body = JSON.stringify({ id: draft.id })
                     const save = () => post("/api/goal/delete" + site, body)
-                    if (await run(save)) reload()
+                    if (await run("delete", save)) reload()
                   }
                 : undefined
             }
           >
-            <Fields key={kept.id ?? edit.state} draft={kept} stats={stats} />
+            <Fields draft={draft} stats={stats} />
           </EditDialog>
         </>
       )}

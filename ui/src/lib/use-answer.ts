@@ -1,25 +1,39 @@
-import { useEffect, useState } from "react"
+import { useEffect, useReducer, useState } from "react"
+import { nextAnswer, type Answer, type AnswerEvent } from "@/machines/answer"
 import { get, reason } from "./stats"
 
-// What one request brought. A new address starts again; an answer for an older
-// one is dropped.
-export type Answer<T> =
-  | { state: "loading" }
-  | { state: "shown"; data: T }
-  | { state: "failed"; message: string }
+// Asks for one address, or for nothing while it is null. wait holds the request
+// back for so many milliseconds, for a pause in typing.
+export function useAnswer<T>(url: string | null, wait = 0) {
+  const [answer, dispatch] = useReducer(
+    nextAnswer as (now: Answer<T>, event: AnswerEvent<T>) => Answer<T>,
+    url === null ? { state: "idle", url } : { state: "loading", url }
+  )
+  const [attempt, setAttempt] = useState(0)
+  if (answer.url !== url) dispatch({ type: "ask", url })
 
-export function useAnswer<T>(url: string): Answer<T> {
-  const [last, setLast] = useState<{ url: string; answer: Answer<T> }>()
   useEffect(() => {
+    if (url === null) return
     const abort = new AbortController()
-    get<T>(url, abort.signal).then(
-      (data) => setLast({ url, answer: { state: "shown", data } }),
-      (e) => {
-        if (abort.signal.aborted) return
-        setLast({ url, answer: { state: "failed", message: reason(e) } })
+    const { signal } = abort
+    const timer = setTimeout(async () => {
+      try {
+        const data = await get<T>(url, signal)
+        if (!signal.aborted) dispatch({ type: "loaded", url, data })
+      } catch (e) {
+        if (signal.aborted) return
+        dispatch({ type: "failed", url, message: reason(e) })
       }
-    )
-    return () => abort.abort()
-  }, [url])
-  return last?.url === url ? last.answer : { state: "loading" }
+    }, wait)
+    return () => {
+      clearTimeout(timer)
+      abort.abort()
+    }
+  }, [url, wait, attempt])
+
+  const retry = () => {
+    dispatch({ type: "retry" })
+    setAttempt((n) => n + 1)
+  }
+  return { answer, retry }
 }

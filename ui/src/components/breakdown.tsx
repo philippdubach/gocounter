@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState, type ReactNode } from "react"
 import { Compare } from "@/components/compare"
+import { Boundary } from "@/components/failure"
 import { Goals } from "@/components/goals"
 import { Hours } from "@/components/hours"
 import { SearchTerms } from "@/components/search-terms"
@@ -242,7 +243,7 @@ export function Pages({ stats, view }: Props) {
         },
         {
           label: "First days",
-          content: <Compare stats={stats} view={view} />,
+          content: <Compare key={view.site} stats={stats} view={view} />,
         },
       ]}
     />
@@ -276,6 +277,7 @@ export function Panels({ stats, view, owner, reload }: Props) {
               label: "Goals",
               content: (
                 <Goals
+                  key={view.site}
                   stats={stats}
                   view={view}
                   owner={owner}
@@ -297,9 +299,11 @@ export function Panels({ stats, view, owner, reload }: Props) {
             {
               label: "Map",
               content: (
-                <Suspense fallback={<div className="aspect-[2/1]" />}>
-                  <WorldMap rows={stats.breakdowns.country} view={view} />
-                </Suspense>
+                <Boundary what="The map">
+                  <Suspense fallback={<div className="aspect-[2/1]" />}>
+                    <WorldMap rows={stats.breakdowns.country} view={view} />
+                  </Suspense>
+                </Boundary>
               ),
             },
             list("country"),

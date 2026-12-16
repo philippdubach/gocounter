@@ -49,6 +49,7 @@ export function useSession() {
       }
     },
     askSignIn: () => dispatch({ type: "signIn" }),
+    back: () => dispatch({ type: "back" }),
     expired: () => dispatch({ type: "refused" }),
   }
 }

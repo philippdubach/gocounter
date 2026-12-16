@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import { Pages, Panels } from "@/components/breakdown"
+import { Failure } from "@/components/failure"
 import { Login } from "@/components/login"
 import { MetricsChart } from "@/components/metrics-chart"
 import { NoMatch, NoVisits, Setup } from "@/components/no-data"
@@ -7,7 +8,6 @@ import { Palette, type PaletteState } from "@/components/palette"
 import { ReadingCurve } from "@/components/reading-curve"
 import { Summary } from "@/components/summary"
 import { Topbar } from "@/components/topbar"
-import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { locale } from "@/lib/stats"
 import { useReport } from "@/lib/use-report"
@@ -17,7 +17,8 @@ import { contentOf, type Loaded, type Report } from "@/machines/report"
 import type { Viewer } from "@/machines/session"
 
 export default function App() {
-  const { session, retry, signIn, signOut, askSignIn, expired } = useSession()
+  const { session, retry, signIn, signOut, askSignIn, back, expired } =
+    useSession()
   switch (session.state) {
     case "checking":
       return (
@@ -48,7 +49,7 @@ export default function App() {
     case "signedOut":
     case "signingIn":
     case "rejected":
-      return <Login session={session} onSubmit={signIn} />
+      return <Login session={session} onSubmit={signIn} onBack={back} />
     case "ready":
       return (
         <Dashboard
@@ -192,28 +193,6 @@ function Content({
         </div>
       )
   }
-}
-
-function Failure({
-  message,
-  retry,
-  busy = false,
-}: {
-  message: string
-  retry: () => void
-  busy?: boolean
-}) {
-  return (
-    <div
-      role="alert"
-      className="mx-auto flex max-w-5xl items-center gap-3 py-4 text-sm text-destructive"
-    >
-      {message}
-      <Button variant="outline" size="sm" onClick={retry} disabled={busy}>
-        {busy ? "Trying again…" : "Try again"}
-      </Button>
-    </div>
-  )
 }
 
 function Loading() {

@@ -15,6 +15,9 @@ import (
 
 const sessionLength = 30 * 24 * time.Hour
 
+// Shown in a dialog or panel when the sign-in ended while the dashboard was open.
+const signInFirst = "You are not signed in any more. Sign in again in a new tab, or reload this page."
+
 type Auth struct {
 	key      []byte // Signs session cookies.
 	password [32]byte
@@ -64,7 +67,7 @@ func (a *Auth) Require(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if !a.valid(r) {
-			http.Error(w, "sign in first", http.StatusUnauthorized)
+			http.Error(w, signInFirst, http.StatusUnauthorized)
 			return
 		}
 		next(w, r)

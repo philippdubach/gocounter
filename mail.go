@@ -30,14 +30,14 @@ import (
 // week, on Monday morning, and an alert when far more people come than usual.
 
 type Mailer struct {
-	server   *url.URL // smtp://user:password@host:587, or smtps:// for port 465.
-	from     *mail.Address
-	to       []*mail.Address
-	link     string // Address of the dashboard; may be empty.
-	loc      *time.Location
-	weekly   bool
-	alerts   bool
-	lastWarn map[string]time.Time // So that a broken mail server is tried again only every hour.
+	server  *url.URL // smtp://user:password@host:587, or smtps:// for port 465.
+	from    *mail.Address
+	to      []*mail.Address
+	link    string // Address of the dashboard; may be empty.
+	loc     *time.Location
+	weekly  bool
+	alerts  bool
+	retryAt map[string]time.Time // Mails that failed, and when to try them again.
 }
 
 const (
@@ -60,7 +60,7 @@ func mailFlags(fl *flag.FlagSet) func(server string) (*Mailer, error) {
 		if *to == "" {
 			return nil, nil
 		}
-		m := &Mailer{link: strings.TrimSuffix(*link, "/"), lastWarn: map[string]time.Time{}}
+		m := &Mailer{link: strings.TrimSuffix(*link, "/"), retryAt: map[string]time.Time{}}
 		var err error
 		if m.to, err = mail.ParseAddressList(*to); err != nil {
 			return nil, fmt.Errorf("-mail-to: %w", err)
@@ -92,6 +92,39 @@ func mailFlags(fl *flag.FlagSet) func(server string) (*Mailer, error) {
 	}
 }
 
+// mailState is where one kind of mail about one site stands. After a failure it
+// stays due, and try waits an hour.
+type mailState string
+
+const (
+	mailWaiting mailState = "waiting" // Nothing to tell yet.
+	mailDue     mailState = "due"
+	mailSent    mailState = "sent" // Until the next week, or for alertPause.
+)
+
+// weeklyState also returns the Monday after the week to report. sent is the last
+// one a report went out for. now is in the zone of -mail-tz.
+func weeklyState(now time.Time, sent string) (mailState, time.Time) {
+	monday := time.Date(now.Year(), now.Month(), now.Day()-(int(now.Weekday())+6)%7, 0, 0, 0, 0, now.Location())
+	switch {
+	case now.Before(time.Date(monday.Year(), monday.Month(), monday.Day(), reportHour, 0, 0, 0, now.Location())):
+		return mailWaiting, monday
+	case sent >= monday.Format(time.DateOnly):
+		return mailSent, monday
+	}
+	return mailDue, monday
+}
+
+func alertState(now, sent time.Time, came, usual int) mailState {
+	switch {
+	case now.Sub(sent) < alertPause:
+		return mailSent
+	case came < max(alertLeast, alertTimes*usual):
+		return mailWaiting
+	}
+	return mailDue
+}
+
 func (m *Mailer) run(ctx context.Context, s *Store, sites []string) {
 	for {
 		for _, site := range sites {
@@ -111,26 +144,26 @@ func (m *Mailer) run(ctx context.Context, s *Store, sites []string) {
 }
 
 func (m *Mailer) try(ctx context.Context, what string, fn func() error) {
-	if time.Since(m.lastWarn[what]) < time.Hour {
+	if time.Now().Before(m.retryAt[what]) {
 		return
 	}
 	if err := fn(); err != nil && ctx.Err() == nil {
 		slog.Error("mail", "what", what, "err", err, "again", "in an hour")
-		m.lastWarn[what] = time.Now()
+		m.retryAt[what] = time.Now().Add(time.Hour)
 	}
 }
 
 // report sends the report of the last whole week, unless it was sent before. A
 // server that was off on Monday sends it later.
 func (m *Mailer) report(ctx context.Context, s *Store, site string, now time.Time) error {
-	now = now.In(m.loc)
-	monday := time.Date(now.Year(), now.Month(), now.Day()-(int(now.Weekday())+6)%7, 0, 0, 0, 0, m.loc)
-	if now.Before(time.Date(monday.Year(), monday.Month(), monday.Day(), reportHour, 0, 0, 0, m.loc)) {
-		return nil
-	}
-	key, week := "mailed weekly "+site, monday.Format(time.DateOnly)
-	if sent, err := s.Meta(key); err != nil || sent >= week {
+	key := "mailed weekly " + site
+	sent, err := s.Meta(key)
+	if err != nil {
 		return err
+	}
+	state, monday := weeklyState(now.In(m.loc), sent)
+	if state != mailDue {
+		return nil
 	}
 	start := monday.AddDate(0, 0, -7)
 	st, err := s.Stats(ctx, Query{Site: site, Loc: m.loc, PrevStart: start.AddDate(0, 0, -7), PrevEnd: start, Start: start, End: monday, FullEnd: monday})
@@ -149,7 +182,7 @@ func (m *Mailer) report(ctx context.Context, s *Store, site string, now time.Tim
 		}
 		slog.Info("mailed the weekly report", "site", site, "week", start.Format(time.DateOnly))
 	}
-	return s.SetMeta(key, week)
+	return s.SetMeta(key, monday.Format(time.DateOnly))
 }
 
 // alert sends a mail if many more people came within the last hour than usually
@@ -157,15 +190,13 @@ func (m *Mailer) report(ctx context.Context, s *Store, site string, now time.Tim
 func (m *Mailer) alert(ctx context.Context, s *Store, site string, now time.Time) error {
 	now = now.UTC()
 	key := "mailed alert " + site
-	sent, err := s.Meta(key)
+	last, err := s.Meta(key)
 	if err != nil {
 		return err
 	}
-	if t, err := time.Parse(time.RFC3339, sent); err == nil && now.Sub(t) < alertPause {
-		return nil
-	}
+	sent, _ := time.Parse(time.RFC3339, last) // Long ago, if there was none.
 	came, usual, err := s.LastHour(ctx, site, now)
-	if err != nil || came < max(alertLeast, alertTimes*usual) {
+	if err != nil || alertState(now, sent, came, usual) != mailDue {
 		return err
 	}
 	st, err := s.Stats(ctx, Query{Site: site, Loc: m.loc, PrevStart: now.Add(-2 * time.Hour), PrevEnd: now.Add(-time.Hour),
@@ -360,6 +391,7 @@ func (m *Mailer) send(ctx context.Context, l letter) (err error) {
 	defer conn.Close()
 	deadline, _ := ctx.Deadline()
 	conn.SetDeadline(deadline)
+	defer context.AfterFunc(ctx, func() { conn.SetDeadline(time.Now()) })() // Stop waiting when the program stops.
 	if m.server.Scheme == "smtps" {
 		conn = tls.Client(conn, secure)
 	}

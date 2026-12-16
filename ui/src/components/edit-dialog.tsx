@@ -29,6 +29,7 @@ export function EditDialog({
   children: ReactNode
 }) {
   const busy = edit.state === "working"
+  const task = edit.state === "working" ? edit.task : undefined
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     onSave(new FormData(e.currentTarget))
@@ -41,7 +42,11 @@ export function EditDialog({
       }}
     >
       <DialogContent data-state={edit.state} showCloseButton={false}>
-        <form onSubmit={submit} className="grid min-w-0 gap-4">
+        <form
+          key={edit.opened}
+          onSubmit={submit}
+          className="grid min-w-0 gap-4"
+        >
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
             <DialogDescription>{description}</DialogDescription>
@@ -59,7 +64,7 @@ export function EditDialog({
                 disabled={busy}
                 onClick={onDelete}
               >
-                Delete
+                {task === "delete" ? "Deleting…" : "Delete"}
               </Button>
             )}
             <Button
@@ -71,7 +76,7 @@ export function EditDialog({
               Cancel
             </Button>
             <Button type="submit" disabled={busy}>
-              {busy ? "Saving…" : "Save"}
+              {task === "save" ? "Saving…" : "Save"}
             </Button>
           </DialogFooter>
         </form>

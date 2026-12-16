@@ -345,6 +345,8 @@ func google(t *testing.T) (c *SearchConsole, asked *[]string) {
 		switch {
 		case r.Header.Get("Authorization") != "Bearer tok":
 			http.Error(w, "no", 401)
+		case strings.Contains(r.URL.Path, "gone.org"):
+			http.Error(w, "no", 403)
 		case r.Method == "GET":
 			io.WriteString(w, `{"siteEntry":[{"siteUrl":"https://www.example.com/","permissionLevel":"siteRestrictedUser"},{"siteUrl":"sc-domain:open.org","permissionLevel":"siteUnverifiedUser"}]}`)
 		default:
@@ -381,6 +383,18 @@ func TestSearchConsole(t *testing.T) {
 		if !strings.Contains((*asked)[1], part) {
 			t.Errorf("%s is not in %s", part, (*asked)[1])
 		}
+	}
+	// Google ends the sign-in early: the next question signs in again by itself.
+	c.token = "ended"
+	q.Page = "/other/"
+	if _, err := c.Terms(context.Background(), q); err != nil || !c.signedIn() {
+		t.Error("did not sign in again:", err)
+	}
+	// Google no longer shows the property: the list is asked for again next time.
+	c.properties = []string{"sc-domain:gone.org"}
+	q.Site = "gone.org"
+	if _, err := c.Terms(context.Background(), q); err == nil || c.properties != nil {
+		t.Error("kept a property Google refused:", err, c.properties)
 	}
 	// A site Google does not let this account see.
 	q.Site = "open.org"
@@ -580,6 +594,55 @@ func TestAlertMail(t *testing.T) {
 	subject, text, _ := read(t, all[0])
 	if subject != "example.com: 30 visitors in the last hour" || !strings.Contains(text, "usually 6") || !strings.Contains(text, "30  Hot") {
 		t.Error(subject, text)
+	}
+}
+
+func TestMailStates(t *testing.T) {
+	monday := time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		now  time.Time
+		sent string
+		want mailState
+	}{
+		{monday.Add(7 * time.Hour), "", mailWaiting},
+		{monday.Add(8 * time.Hour), "", mailDue},
+		{monday.AddDate(0, 0, 6), "2026-12-07", mailDue}, // The server was off until Sunday.
+		{monday.Add(9 * time.Hour), "2026-12-14", mailSent},
+		{monday.AddDate(0, 0, 7), "2026-12-14", mailWaiting},
+	} {
+		if got, of := weeklyState(c.now, c.sent); got != c.want || of.Weekday() != time.Monday {
+			t.Error("weekly", c, got, of)
+		}
+	}
+	for _, c := range []struct {
+		sent        time.Time
+		came, usual int
+		want        mailState
+	}{
+		{time.Time{}, 19, 0, mailWaiting},
+		{time.Time{}, 20, 0, mailDue},
+		{time.Time{}, 49, 10, mailWaiting},
+		{monday.Add(-time.Hour), 500, 1, mailSent},
+		{monday.Add(-alertPause), 500, 1, mailDue},
+	} {
+		if got := alertState(monday, c.sent, c.came, c.usual); got != c.want {
+			t.Error("alert", c, got)
+		}
+	}
+}
+
+// A mail server that never answers must not hold up the end of the program.
+func TestMailStops(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(50*time.Millisecond, cancel)
+	begun := time.Now()
+	if err := testMailer(t, ln.Addr().String()).send(ctx, letter{Subject: "x"}); err == nil || time.Since(begun) > 5*time.Second {
+		t.Error(err, time.Since(begun))
 	}
 }
 

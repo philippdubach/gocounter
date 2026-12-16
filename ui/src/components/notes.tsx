@@ -23,7 +23,8 @@ export function Notes({
     day: view.period.to < today ? view.period.to : today,
     text: "",
   }
-  const { edit, kept, open, close, run } = useEdit<Draft>(fresh)
+  const { edit, open, close, run } = useEdit<Draft>(fresh)
+  const draft = edit.subject
   const site = "?" + new URLSearchParams({ site: view.site })
 
   return (
@@ -54,20 +55,20 @@ export function Notes({
       </Button>
       <EditDialog
         edit={edit}
-        title={kept.id ? "Edit note" : "Add note"}
+        title={draft.id ? "Edit note" : "Add note"}
         description="Marks a day in the chart. Only you see it, also if the site is public."
         onClose={close}
         onSave={async (form) => {
-          const note = { id: kept.id ?? "", ...Object.fromEntries(form) }
+          const note = { id: draft.id ?? "", ...Object.fromEntries(form) }
           const save = () => post("/api/note" + site, JSON.stringify(note))
-          if (await run(save)) reload()
+          if (await run("save", save)) reload()
         }}
         onDelete={
-          kept.id
+          draft.id
             ? async () => {
-                const body = JSON.stringify({ id: kept.id })
+                const body = JSON.stringify({ id: draft.id })
                 const save = () => post("/api/note/delete" + site, body)
-                if (await run(save)) reload()
+                if (await run("delete", save)) reload()
               }
             : undefined
         }
@@ -77,7 +78,7 @@ export function Notes({
           <Input
             id="note-text"
             name="text"
-            defaultValue={kept.text}
+            defaultValue={draft.text}
             placeholder="On the front page of Hacker News"
             maxLength={200}
             required
@@ -91,7 +92,7 @@ export function Notes({
             id="note-day"
             name="day"
             type="date"
-            defaultValue={kept.day}
+            defaultValue={draft.day}
             required
             className="w-44"
           />

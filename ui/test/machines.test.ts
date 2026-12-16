@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { readdirSync, readFileSync } from "node:fs"
 import test from "node:test"
 import {
   nameOf,
@@ -24,6 +25,11 @@ import {
   type Session,
   type SessionEvent,
 } from "../src/machines/session.ts"
+import {
+  nextAnswer,
+  type Answer,
+  type AnswerEvent,
+} from "../src/machines/answer.ts"
 import { nextEdit, type Edit, type EditEvent } from "../src/machines/edit.ts"
 
 // The states passed through, starting from the first one.
@@ -187,25 +193,31 @@ test("session: still a guest after signing in means the cookie was dropped", () 
 })
 
 const pageEdit = (...events: EditEvent<string>[]) =>
-  walk(nextEdit, { state: "closed" } as Edit<string>, events)
+  walk(
+    nextEdit,
+    { state: "closed", subject: "", opened: 0 } as Edit<string>,
+    events
+  )
 
 test("edit: asks, fails, tries again", () => {
   const { names, last } = pageEdit(
-    { type: "submit" }, // Nothing was asked yet.
+    { type: "submit", task: "delete" }, // Nothing was asked yet.
     { type: "open", subject: "delete" },
-    { type: "submit" },
+    { type: "submit", task: "delete" },
     { type: "failed", message: "No answer." },
-    { type: "submit" }
+    { type: "submit", task: "delete" }
   )
   assert.deepEqual(names, ["closed", "asking", "working", "failed", "working"])
-  assert.equal("subject" in last && last.subject, "delete")
+  assert.equal(last.subject, "delete")
+  assert.equal(last.opened, 1, "a failed form is not made anew")
+  assert.equal(last.state === "working" && last.task, "delete")
   assert.equal(nextEdit(last, { type: "done" }).state, "closed")
 })
 
 test("edit: cannot be closed while it runs", () => {
   const { names } = pageEdit(
     { type: "open", subject: "merge" },
-    { type: "submit" },
+    { type: "submit", task: "delete" },
     { type: "close" },
     { type: "failed", message: "No answer." },
     { type: "close" }
@@ -231,4 +243,99 @@ test("a version is named with its browser, a region by its name", () => {
   assert.equal(nameOf("browserVersion", "", filters), "Unknown")
   assert.equal(nameOf("region", "CH-ZH", filters, rows), "Zurich")
   assert.equal(nameOf("region", "CH-BE", filters, rows), "CH-BE")
+})
+
+test("edit: every opening has its own form and the words stay while closing", () => {
+  const { last } = pageEdit(
+    { type: "open", subject: "first" },
+    { type: "close" },
+    { type: "open", subject: "second" },
+    { type: "close" }
+  )
+  assert.deepEqual(last, { state: "closed", subject: "second", opened: 2 })
+})
+
+const panel = (...events: AnswerEvent<string>[]) =>
+  walk(nextAnswer, { state: "idle", url: null } as Answer<string>, events)
+
+test("answer: the last one stays while another question loads", () => {
+  const { names, last } = panel(
+    { type: "ask", url: "a" },
+    { type: "loaded", url: "a", data: "A" },
+    { type: "ask", url: "b" },
+    { type: "loaded", url: "a", data: "late" },
+    { type: "ask", url: "c" }
+  )
+  assert.deepEqual(names, [
+    "loading",
+    "shown",
+    "switching",
+    "switching",
+    "switching",
+  ])
+  assert.deepEqual(last, { state: "switching", url: "c", data: "A" })
+})
+
+test("answer: fails, is asked again, and can ask nothing", () => {
+  const { names } = panel(
+    { type: "retry" }, // Nothing failed.
+    { type: "ask", url: "a" },
+    { type: "failed", url: "a", message: "No answer." },
+    { type: "retry" },
+    { type: "failed", url: "b", message: "late" },
+    { type: "loaded", url: "a", data: "A" },
+    { type: "ask", url: null }
+  )
+  assert.deepEqual(names, [
+    "idle",
+    "loading",
+    "failed",
+    "loading",
+    "loading",
+    "shown",
+    "idle",
+  ])
+})
+
+test("session: a guest can go back from the sign-in form", () => {
+  const { names, last } = session(
+    { state: "checking" },
+    asGuest,
+    { type: "signIn" },
+    submit,
+    { type: "back" }, // Not while the password is checked.
+    { type: "failed", message: "That password is not right." },
+    { type: "back" }
+  )
+  assert.deepEqual(names, [
+    "ready",
+    "signedOut",
+    "signingIn",
+    "signingIn",
+    "rejected",
+    "ready",
+  ])
+  assert.ok(last.state === "ready" && !last.viewer.owner)
+  const owner = session({ state: "signedOut" }, { type: "back" })
+  assert.equal(owner.last.state, "signedOut", "nobody to go back to")
+})
+
+// Adding a state without describing it fails here.
+test("docs/state-machines.md has every state of every machine", () => {
+  const root = new URL("../../", import.meta.url)
+  const docs = readFileSync(new URL("docs/state-machines.md", root), "utf8")
+  const folder = new URL("ui/src/machines/", root)
+  for (const file of readdirSync(folder)) {
+    const section = docs
+      .split(/^###? /m)
+      .find((s) => s.split("\n")[0].includes(`ui/src/machines/${file}`))
+    assert.ok(section, `${file} has no section`)
+    const code = readFileSync(new URL(file, folder), "utf8")
+    const states = new Set(
+      [...code.matchAll(/\| \{ state: "(\w+)"/g)].map((m) => m[1])
+    )
+    assert.ok(states.size > 1, `no states found in ${file}`)
+    for (const s of states)
+      assert.match(section, new RegExp(`\\b${s}\\b`), `${file}: ${s}`)
+  }
 })

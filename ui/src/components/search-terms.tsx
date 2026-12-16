@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { AnswerPanel } from "@/components/answer-panel"
 import { Button } from "@/components/ui/button"
 import {
   Table,
@@ -27,34 +28,44 @@ const initial = 7
 // What people typed into Google, from Search Console. Google can narrow it to a
 // page or a country, not to the other filters.
 export function SearchTerms({ view }: { view: View }) {
-  const [all, setAll] = useState(false)
   const { site, period, filters } = view
   const q = new URLSearchParams({ site, from: period.from, to: period.to })
   for (const [key, value] of filters)
     if (key === "page" || key === "country") q.set(key, value)
   const ignored = filters.some(([k]) => k !== "page" && k !== "country")
-  const answer = useAnswer<Found>("/api/search?" + q)
-
-  const say = (text: string) => (
-    <p
-      role="status"
-      data-state={answer.state}
-      className="py-6 text-sm text-pretty text-muted-foreground"
-    >
-      {text}
-    </p>
+  const { answer, retry } = useAnswer<Found>("/api/search?" + q)
+  return (
+    <AnswerPanel answer={answer} retry={retry} loading="Asking Google…">
+      {(found) => <Terms found={found} ignored={ignored} />}
+    </AnswerPanel>
   )
-  if (answer.state === "loading") return say("Asking Google…")
-  if (answer.state === "failed") return say(answer.message)
-  const { connected, terms } = answer.data
-  if (!connected)
-    return say(
-      "Connect Google Search Console to see what people searched for. The README says how, under “Search terms”."
+}
+
+type Content = "notConnected" | "nothing" | "terms"
+
+const contentOf = ({ connected, terms }: Found): Content =>
+  !connected ? "notConnected" : terms.length ? "terms" : "nothing"
+
+const says: Record<Exclude<Content, "terms">, string> = {
+  notConnected:
+    "Connect Google Search Console to see what people searched for. The README says how, under “Search terms”.",
+  nothing:
+    "Google has no search terms for this. Its numbers are two to three days behind.",
+}
+
+function Terms({ found, ignored }: { found: Found; ignored: boolean }) {
+  const [all, setAll] = useState(false)
+  const content = contentOf(found)
+  if (content !== "terms")
+    return (
+      <p
+        data-state={content}
+        className="py-6 text-sm text-pretty text-muted-foreground"
+      >
+        {says[content]}
+      </p>
     )
-  if (!terms.length)
-    return say(
-      "Google has no search terms for this. Its numbers are two to three days behind."
-    )
+  const { terms } = found
   return (
     <>
       <Table>

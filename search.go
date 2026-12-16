@@ -43,9 +43,9 @@ type SearchConsole struct {
 	client                      *http.Client
 
 	mu         sync.Mutex
-	token      string
+	token      string // Signed in while this is set and not expired.
 	expires    time.Time
-	properties []string
+	properties []string // Forgotten when Google refuses one of them.
 	answers    map[string]searchAnswer
 }
 
@@ -189,8 +189,43 @@ func (c *SearchConsole) property(ctx context.Context, site string) (string, erro
 	return "", badInput(fmt.Sprintf("Search Console does not show %s to this account. Add %s as a user of the site there.", site, c.email))
 }
 
+// googleError is an answer of Google's other than 200.
+type googleError struct {
+	status int
+	text   string
+}
+
+func (e googleError) Error() string { return e.text }
+
+// call asks Google. It moves between two states:
+//
+//	signed out -> signed in   signIn, before the next question
+//	signed in  -> signed out  the token expired, or Google refused it early
+//
+// After an early refusal it signs in and asks once more.
 func (c *SearchConsole) call(ctx context.Context, method, path string, ask, answer any) error {
-	if time.Now().After(c.expires) {
+	wasSignedIn := c.signedIn()
+	err := c.askOnce(ctx, method, path, ask, answer)
+	var refused googleError
+	if !errors.As(err, &refused) {
+		return err
+	}
+	switch refused.status {
+	case http.StatusUnauthorized:
+		c.token = ""
+		if wasSignedIn {
+			return c.askOnce(ctx, method, path, ask, answer)
+		}
+	case http.StatusForbidden, http.StatusNotFound:
+		c.properties = nil // The site may have moved to another property.
+	}
+	return err
+}
+
+func (c *SearchConsole) signedIn() bool { return c.token != "" && time.Now().Before(c.expires) }
+
+func (c *SearchConsole) askOnce(ctx context.Context, method, path string, ask, answer any) error {
+	if !c.signedIn() {
 		if err := c.signIn(ctx); err != nil {
 			return fmt.Errorf("sign in to Google: %w", err)
 		}
@@ -258,10 +293,7 @@ func (c *SearchConsole) do(r *http.Request, answer any) error {
 		return err
 	}
 	if resp.StatusCode != http.StatusOK {
-		if resp.StatusCode == http.StatusUnauthorized {
-			c.expires = time.Time{} // Sign in again next time.
-		}
-		return fmt.Errorf("%s answered %s: %s", r.URL.Host, resp.Status, clip(string(b), 300))
+		return googleError{resp.StatusCode, fmt.Sprintf("%s answered %s: %s", r.URL.Host, resp.Status, clip(string(b), 300))}
 	}
 	return json.Unmarshal(b, answer)
 }

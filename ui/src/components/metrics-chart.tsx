@@ -297,7 +297,14 @@ export function MetricsChart({
             </AreaChart>
           </ChartContainer>
         )}
-        {owner && <Notes notes={stats.notes} view={view} reload={reload} />}
+        {owner && (
+          <Notes
+            key={view.site}
+            notes={stats.notes}
+            view={view}
+            reload={reload}
+          />
+        )}
       </TabsContent>
     </Tabs>
   )

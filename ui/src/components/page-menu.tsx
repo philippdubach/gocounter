@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react"
+import { useState, type FormEvent } from "react"
 import { EllipsisIcon, MergeIcon, Trash2Icon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
@@ -17,7 +17,8 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { count, get, locale, post } from "@/lib/stats"
+import { count, locale, post } from "@/lib/stats"
+import { useAnswer } from "@/lib/use-answer"
 import { useEdit } from "@/lib/use-edit"
 import type { View } from "@/lib/view"
 
@@ -39,13 +40,14 @@ const words: Record<PageAction, { title: string; run: string; busy: string }> =
   }
 
 export function PageMenu({ page, view }: { page: string; view: View }) {
-  const { edit, kept: action, open, close, run } = useEdit<PageAction>("merge")
+  const { edit, open, close, run } = useEdit<PageAction>("merge")
+  const action = edit.subject
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const into = String(new FormData(e.currentTarget).get("into") ?? "").trim()
     const body = JSON.stringify({ site: view.site, path: page, into })
-    if (!(await run(() => post(`/api/page/${action}`, body)))) return
+    if (!(await run(action, () => post(`/api/page/${action}`, body)))) return
     if (action === "merge") view.setFilter("page", into)
     else view.removeFilter("page")
   }
@@ -83,7 +85,11 @@ export function PageMenu({ page, view }: { page: string; view: View }) {
         }}
       >
         <DialogContent data-state={edit.state} showCloseButton={false}>
-          <form onSubmit={submit} className="grid min-w-0 gap-4">
+          <form
+            key={edit.opened}
+            onSubmit={submit}
+            className="grid min-w-0 gap-4"
+          >
             <DialogHeader>
               <DialogTitle>{words[action].title}</DialogTitle>
               <DialogDescription render={<div />} className="grid gap-2">
@@ -125,24 +131,10 @@ export function PageMenu({ page, view }: { page: string; view: View }) {
 // What was ever counted on a page: the dashboard shows one period, but an edit
 // changes all of them. Undefined until known; the dialog works without it.
 function useHits(site: string, page: string) {
-  const [known, setKnown] = useState<{ key: string; hits: Hits }>()
-  const key = new URLSearchParams({ site, path: page }).toString()
-  useEffect(() => {
-    if (!page.startsWith("/")) return
-    const abort = new AbortController()
-    // Wait for a pause in typing.
-    const timer = setTimeout(() => {
-      get<Hits>("/api/page?" + key, abort.signal).then(
-        (hits) => setKnown({ key, hits }),
-        () => {}
-      )
-    }, 150)
-    return () => {
-      clearTimeout(timer)
-      abort.abort()
-    }
-  }, [key, page])
-  return known?.key === key ? known.hits : undefined
+  const q = new URLSearchParams({ site, path: page })
+  const url = page.startsWith("/") ? "/api/page?" + q : null
+  const { answer } = useAnswer<Hits>(url, 150)
+  return answer.state === "shown" ? answer.data : undefined
 }
 
 function Affected({

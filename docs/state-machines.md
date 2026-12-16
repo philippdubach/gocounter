@@ -25,9 +25,13 @@ stateDiagram-v2
   ready --> signedOut: refused (signed out or expired)
   ready --> failed: failed (signing out did not work)
   ready --> signedOut: signIn (a guest of a public site)
+  signedOut --> ready: back (that guest)
+  rejected --> ready: back (that guest)
 ```
 
-`ready` holds the viewer: the owner, or a guest who can read the public sites. A guest answer while `signingIn` means the browser dropped the cookie, so it leads to `rejected`.
+`ready` holds the viewer: the owner, or a guest who can read the public sites. A guest answer while `signingIn` means the browser dropped the cookie, so it leads to `rejected`. The form remembers the guest who opened it, so that they can go back.
+
+If the sign-in ends while a dialog or panel is open, its message says so and the typed text stays. The next refresh opens the sign-in form.
 
 ### Report: `ui/src/machines/report.ts`
 
@@ -82,22 +86,29 @@ stateDiagram-v2
   failed --> closed: close
 ```
 
-While `working`, the dialog cannot be closed, because the change may already be made.
+While `working`, the dialog cannot be closed, because the change may already be made; `task` says which button was pressed. `opened` counts the openings and is the form's key: each opening starts with a fresh form, and a failed one keeps what was typed.
 
-### Answer: `ui/src/lib/use-answer.ts`
+### Answer: `ui/src/machines/answer.ts`
 
-One request of a single panel: the comparison of first days and the search terms.
+One request of a single panel: the comparison of first days, the search terms, and how many hits a page has. `ui/src/lib/use-answer.ts` sends it; `components/answer-panel.tsx` draws the states.
 
 ```mermaid
 stateDiagram-v2
-  [*] --> loading
+  [*] --> idle
+  idle --> loading: ask
   loading --> shown: loaded
   loading --> failed: failed
-  shown --> loading: another address
-  failed --> loading: another address
+  shown --> switching: ask something else
+  switching --> shown: loaded
+  switching --> failed: failed
+  failed --> loading: retry, or ask something else
 ```
 
-An answer for an earlier address changes nothing.
+Asking nothing leads back to `idle` from anywhere. An answer to an earlier question changes nothing.
+
+### Broken parts: `Boundary` in `ui/src/components/failure.tsx`
+
+`fine` until a part throws while it is drawn, then `broken`, with a button that loads the page again. The map has its own, because its code loads separately; another one holds the whole dashboard.
 
 ### Choices without rules
 
@@ -106,6 +117,8 @@ An answer for an earlier address changes nothing.
 | Search | `closed`, `open` with its text | `palette.tsx` |
 | Copy button | `idle`, `copied` for two seconds, `failed` | `no-data.tsx` |
 | Chart | `empty`, `chart`, `table` | `metrics-chart.tsx` |
+| Search terms | `notConnected`, `nothing`, `terms` | `search-terms.tsx` |
+| First days | the newest pages, or those `chosen`; forgotten with the site | `compare.tsx` |
 | Period | `preset` (moves with today), `range` (fixed days) | `lib/stats.ts` |
 
 The address bar holds the site, period and filters, so the back button undoes a filter. Plain on/off switches, such as "show more", stay booleans.
@@ -128,6 +141,19 @@ stateDiagram-v2
 
 In `skipped`, nothing is sent. After `moving`, a different address starts a new view; the same one continues the old one. Reading time and scroll depth count only in `reading`, while the page is visible and the last input was less than a minute ago. The browser already tracks visibility, so the script does not keep a copy of it.
 
+### Page speed
+
+The speed of the page that was loaded, held in `timing`.
+
+```mermaid
+stateDiagram-v2
+  [*] --> off
+  off --> loading: begun in the foreground
+  loading --> left: hidden, or moved to another address
+```
+
+In `loading`, the largest part may still appear. In `left`, only reactions and jumps still count. A page opened in the background stays `off`.
+
 ## Server
 
 ### Program: `serve` in `main.go`
@@ -138,12 +164,13 @@ stateDiagram-v2
   starting --> listening: address is bound
   starting --> [*]: error
   listening --> stopping: first Ctrl-C or SIGTERM
+  listening --> stopping: network error
   stopping --> stopped: requests finished, or 8 seconds passed
   stopping --> [*]: second signal
   stopped --> [*]
 ```
 
-`listening`, `stopping` and `stopped` are log lines. After `stopped`, every acknowledged hit is on disk.
+`listening`, `stopping` and `stopped` are log lines. After `stopped`, every acknowledged hit is on disk. The background jobs (mail, deleting old hits) end before the database closes, so a mail that went out is always marked as sent.
 
 ### Store: `store.go`
 
@@ -156,10 +183,35 @@ stateDiagram-v2
 
 `Save` returns `errClosed` once closing has begun, and the tracking endpoint answers 503.
 
+### Mail: `mailState` in `mail.go`
+
+One per site, for the weekly report and for alerts. The database keeps when each was last sent, so a restart changes nothing.
+
+```mermaid
+stateDiagram-v2
+  [*] --> waiting
+  waiting --> due: Monday at eight, or a rush of visitors
+  due --> sent: the mail server took it
+  due --> due: an error, tried again an hour later
+  sent --> waiting: the next week, or 12 hours after an alert
+```
+
+A week without a server is not lost: its report is `due` until the next Monday.
+
+### Google: `SearchConsole` in `search.go`
+
+```mermaid
+stateDiagram-v2
+  [*] --> signedOut
+  signedOut --> signedIn: signIn, before a question
+  signedIn --> signedOut: the token expired, or Google refused it
+```
+
+After an early refusal, GoCounter signs in and asks once more. If Google refuses a property, its list of properties is forgotten and read again with the next question.
+
 ### Single steps
 
 - Restoring an export, deleting a page and merging one are each a single transaction too.
 - An import replaces the earlier one from the same time in one transaction: either all rows change or none.
 - A hit is a `view`, an `event`, an `engage` or a `speed` (`hitKind` in `ingest.go`).
 - A goal is reached by an `event` or a `page` (`goalKind` in `goals.go`).
-- A weekly report counts as sent only after the mail server has taken it. After an error, GoCounter tries again an hour later.
