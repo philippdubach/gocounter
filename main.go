@@ -2,6 +2,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"embed"
@@ -45,12 +46,13 @@ Run "gocounter serve -h" or "gocounter import -h" for all flags.
 `
 
 type App struct {
-	store  *Store
-	auth   *Auth
-	sites  []string
-	public []string // Those of sites that need no sign-in to read.
-	guests guestLimits
-	search *SearchConsole // Nil if not connected.
+	store    *Store
+	auth     *Auth
+	sites    []string
+	public   []string // Those of sites that need no sign-in to read.
+	guests   guestLimits
+	search   *SearchConsole // Nil if not connected.
+	counters counters
 }
 
 func main() {
@@ -149,9 +151,10 @@ const drainTime = 8 * time.Second
 func serve(args []string) error {
 	fl := flag.NewFlagSet("serve", flag.ExitOnError)
 	dbPath := fl.String("db", "gocounter.duckdb", "database file")
-	listen := fl.String("listen", "127.0.0.1:8080", "address to listen on")
+	listen := fl.String("listen", cmp.Or(os.Getenv("GOCOUNTER_LISTEN"), "127.0.0.1:8080"), "address to listen on, also from GOCOUNTER_LISTEN")
 	siteList := fl.String("sites", "", "comma-separated domains to collect for")
 	publicList := fl.String("public", "", "comma-separated domains, also listed in -sites, whose statistics anyone may read")
+	counterList := fl.String("counter", "", "comma-separated domains, also listed in -sites, that may show how many visitors a page had")
 	keepDays := fl.Int("keep-days", 0, "delete hits older than this many days, for good; 0 keeps everything")
 	searchKey := fl.String("search-console", "", "key file (.json) of a Google service account that may read your sites in Search Console")
 	mailFrom := mailFlags(fl)
@@ -159,7 +162,7 @@ func serve(args []string) error {
 	ipHeader := fl.String("ip-header", "", "header in which your proxy puts the visitor's address, such as X-Forwarded-For; leave empty without a proxy")
 	fl.Parse(args)
 
-	sites, public := splitHosts(*siteList), splitHosts(*publicList)
+	sites, public, counted := splitHosts(*siteList), splitHosts(*publicList), splitHosts(*counterList)
 	if len(sites) == 0 {
 		return errors.New("serve needs -sites, for example -sites example.com")
 	}
@@ -167,9 +170,11 @@ func serve(args []string) error {
 	for _, s := range sites {
 		siteSet[s] = true
 	}
-	for _, s := range public {
-		if !siteSet[s] {
-			return fmt.Errorf("-public has %s, which is not in -sites", s)
+	for name, list := range map[string][]string{"public": public, "counter": counted} {
+		for _, s := range list {
+			if !siteSet[s] {
+				return fmt.Errorf("-%s has %s, which is not in -sites", name, s)
+			}
 		}
 	}
 	if *keepDays < 0 {
@@ -215,7 +220,7 @@ func serve(args []string) error {
 	if err != nil {
 		return errors.Join(err, store.Close())
 	}
-	srv := &http.Server{Handler: (&App{store: store, auth: auth, sites: sites, public: public, guests: newGuestLimits(), search: search}).routes(ingest),
+	srv := &http.Server{Handler: (&App{store: store, auth: auth, sites: sites, public: public, guests: newGuestLimits(), search: search, counters: counters{sites: counted}}).routes(ingest),
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -279,6 +284,8 @@ func (a *App) routes(ingest *Ingest) http.Handler {
 	mux.Handle("POST /api/event", ingest)
 	mux.HandleFunc("GET /pixel.gif", ingest.Pixel)
 	mux.HandleFunc("POST /api/hits", ingest.API)
+	mux.HandleFunc("GET /counter.svg", a.handleCounter)
+	mux.HandleFunc("GET /counter.json", a.handleCounter)
 	mux.HandleFunc("POST /api/login", a.auth.Login)
 	mux.HandleFunc("POST /api/logout", a.auth.Logout)
 	mux.HandleFunc("GET /api/viewer", a.handleViewer)

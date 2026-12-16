@@ -16,6 +16,24 @@ The dashboard is at http://127.0.0.1:8080. Put a proxy with HTTPS in front, and 
 
 For countries, pass a location database in MaxMind's format: `-geoip country.mmdb`. A city database also gives regions, which the dashboard lists once you filter by a country.
 
+### With Docker
+
+The image is `ghcr.io/philippdubach/gocounter`, for Intel, AMD and ARM processors. [compose.yaml](../compose.yaml) is a start: put your sites in it, then run:
+
+```bash
+GOCOUNTER_PASSWORD='choose one' docker compose up -d
+```
+
+Flags go after `serve`, as without Docker. The database is in the volume at `/data`. GoCounter runs as user 65532, so if you mount a folder of your own there, let that user write to it. Give other files, such as a location database, a mount too: `-v ./country.mmdb:/country.mmdb:ro`, then `-geoip /country.mmdb`.
+
+To import, stop the server first:
+
+```bash
+docker run --rm -v gocounter_data:/data -v ./access.log:/access.log:ro ghcr.io/philippdubach/gocounter import -site example.com /access.log
+```
+
+`docker volume ls` shows the volume's name if yours is another one.
+
 ## Add to a site
 
 ```html
@@ -110,6 +128,27 @@ GOCOUNTER_SMTP='smtp://user:password@mail.example.com:587' ./gocounter serve -si
 ## Show statistics to everyone
 
 Add `-public example.com` to let anyone read that site's dashboard without signing in. They can filter but not export or change anything, and they don't see the names of your other sites. Filters can narrow a small site down to a single visit, so think twice about sites with few visitors.
+
+## Show a visitor counter
+
+Start the server with `-counter example.com`, then show on a page how many visitors it had:
+
+```html
+<img src="https://stats.example.com/counter.svg?site=example.com&path=/about" alt="">
+```
+
+Without `path`, the number is for the whole site. For your own words and style, get it as JSON:
+
+```html
+<span id="visitors"></span>
+<script>
+  fetch('https://stats.example.com/counter.json?site=example.com&path=' + encodeURIComponent(location.pathname))
+    .then(r => r.json())
+    .then(n => { document.getElementById('visitors').textContent = n.visitors.toLocaleString() + ' readers' })
+</script>
+```
+
+The answer has `visitors` and `views`, both since GoCounter began to count, and is up to a minute old. Anyone can ask for the numbers of any page of that site. Sites in `-public` have a counter too.
 
 ## Delete or merge pages
 

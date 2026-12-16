@@ -602,6 +602,9 @@ func TestPublicSite(t *testing.T) {
 		{"POST", "/api/goal/delete", 401},
 		{"POST", "/api/note", 401},
 		{"POST", "/api/note/delete", 401},
+		{"GET", "/counter.json?site=open.org", 200},
+		{"GET", "/counter.json?site=example.com", 404},
+		{"GET", "/counter.svg?site=example.com", 404},
 	} {
 		if code, _ := call(t, srv, c.method, c.path, `{"site":"open.org","path":"/","into":"/b"}`); code != c.want {
 			t.Errorf("guest: %s %s: %d, want %d", c.method, c.path, code, c.want)

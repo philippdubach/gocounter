@@ -25,6 +25,7 @@ Web analytics in one Go program with a DuckDB file. `docs/guide.md` says how to 
 | `mail.go`, `mail.html` | Weekly report and alerts |
 | `pages.go` | Deleting and merging pages |
 | `public.go` | What guests may read |
+| `counter.go` | Visitor counter to show on a site |
 | `spam.go` | Referrer spam; the list is `spammers.txt` |
 | `auth.go`, `static.go` | Sign-in; files in `web` |
 | `ui/src/machines` | Dashboard states, without React |
@@ -32,6 +33,8 @@ Web analytics in one Go program with a DuckDB file. `docs/guide.md` says how to 
 | `ui/src/components` | What is drawn; `components/ui` comes from shadcn |
 | `ui/public/script.js` | Tracking script |
 | `ui/scripts/world.mjs` | Makes the map's outlines, `ui/src/assets/world.json` |
+| `Dockerfile`, `compose.yaml` | Docker image; `.dockerignore` names every file it needs |
+| `.github/workflows/image.yml` | Publishes the image from GitHub, the mirror of Forgejo |
 | `web` | Build output. Never edit it |
 
 ## Check a change
@@ -69,7 +72,7 @@ Read `docs/state-machines.md` before changing how something loads, fails, opens 
 
 ## Other rules
 
-- A new route needs `auth.Require`, unless guests of a public site may use it: then `readable`. Add it to `TestPublicSite`.
+- A new route needs `auth.Require`, unless guests of a public site may use it: then `readable`. Only the counter is open to every site in `-counter`. Add new routes to `TestPublicSite`.
 - Every way to count goes through `Ingest.event`, so that `-omit` always holds. Addresses and user agents are used there and stored nowhere, not even as a hash that could be guessed.
 - A new column in `events` goes at the end of the table, with an `alter table` for older databases. It also goes into `exportColumns`, and old exports must still restore.
 - In `stats.go`, keep text out of temporary tables. DuckDB stores it compressed, and unpacking it made the dashboard three times slower. Copy hashes and look the text up at the end.

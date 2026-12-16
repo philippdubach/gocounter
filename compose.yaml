@@ -1,0 +1,14 @@
+services:
+  gocounter:
+    image: ghcr.io/philippdubach/gocounter
+    command: serve -sites example.com
+    environment:
+      GOCOUNTER_PASSWORD: ${GOCOUNTER_PASSWORD:?choose one}
+    ports:
+      - 127.0.0.1:8080:8080
+    volumes:
+      - data:/data
+    restart: unless-stopped
+
+volumes:
+  data:

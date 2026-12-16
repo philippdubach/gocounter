@@ -29,7 +29,12 @@ The numbers in the pictures are made up.
 
 ## Run
 
-You need Go 1.27 and a C compiler.
+```bash
+docker run -d --name gocounter -p 127.0.0.1:8080:8080 -v gocounter:/data -e GOCOUNTER_PASSWORD='choose one' \
+  ghcr.io/philippdubach/gocounter serve -sites example.com
+```
+
+Or build it yourself, with Go 1.27 and a C compiler:
 
 ```bash
 git clone https://github.com/philippdubach/gocounter && cd gocounter && go build
