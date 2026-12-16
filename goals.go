@@ -108,7 +108,7 @@ func (s *Store) SaveGoal(ctx context.Context, site string, g Goal) error {
 	case g.Kind == goalPage && g.Pattern[0] != '/' && g.Pattern[0] != '*':
 		return badInput("The address of a page starts with /.")
 	}
-	return s.change(ctx, func(tx *sql.Tx, _ *sql.Conn) error {
+	return s.commit(ctx, func(tx *sql.Tx, _ *sql.Conn) error {
 		if g.ID != "" {
 			return changed(tx.Exec(`update goals set name = ?, kind = ?, pattern = ? where site = ? and id = ?`, g.Name, string(g.Kind), g.Pattern, site, g.ID))
 		}

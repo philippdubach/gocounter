@@ -6,9 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"iter"
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -223,7 +226,50 @@ func (q Query) Buckets() (unit string, starts []time.Time) {
 	return unit, starts
 }
 
-// Stats answers one dashboard view. Text is stored compressed, and DuckDB reads
+// Stats answers one dashboard view: from the index if it is ready, and from the
+// database if not. Both give the same numbers.
+func (s *Store) Stats(ctx context.Context, q Query) (*Stats, error) {
+	x := s.indexOf(ctx, q.Site)
+	if x == nil || !x.covers(q) {
+		return s.statsSQL(ctx, q)
+	}
+	st := &Stats{Breakdowns: map[string][]Row{}}
+	if err := s.own(ctx, q, st); err != nil {
+		return nil, err
+	}
+	if err := x.stats(ctx, q, st); err != nil {
+		return nil, fmt.Errorf("index: %w", err)
+	}
+	return st, s.nameRegions(ctx, st)
+}
+
+// own adds what the owner made: notes, and goals without their numbers.
+func (s *Store) own(ctx context.Context, q Query, st *Stats) (err error) {
+	if st.Notes, err = s.Notes(ctx, q.Site, q.Start.Format(time.DateOnly), q.FullEnd.AddDate(0, 0, -1).Format(time.DateOnly)); err != nil {
+		return fmt.Errorf("notes: %w", err)
+	}
+	if st.Goals, err = s.Goals(ctx, q.Site); err != nil {
+		return fmt.Errorf("goals: %w", err)
+	}
+	for i, g := range st.Goals {
+		if i == 0 || g.ID == q.Goal {
+			st.Goal = g.ID
+		}
+	}
+	return nil
+}
+
+func (s *Store) nameRegions(ctx context.Context, st *Stats) error {
+	for i, r := range st.Breakdowns["region"] {
+		err := s.db.QueryRowContext(ctx, `select name from regions where code = ?`, r.Value).Scan(&st.Breakdowns["region"][i].Title)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("region names: %w", err)
+		}
+	}
+	return nil
+}
+
+// statsSQL answers while there is no index, and for hits older than it. Text is stored compressed, and DuckDB reads
 // it fast that way, but copying it into a temporary table unpacks it: that once
 // took longer than everything else together. So the temporary tables hold
 // numbers, with hashes in place of text, and the text is looked up at the end:
@@ -239,7 +285,7 @@ func (q Query) Buckets() (unit string, starts []time.Time) {
 //	reached who reached which goal, and when first, whatever the filters
 //	won     the hits that pass the filters, of visitors who reached the open goal;
 //	        these are few, so it may hold text
-func (s *Store) Stats(ctx context.Context, q Query) (*Stats, error) {
+func (s *Store) statsSQL(ctx context.Context, q Query) (*Stats, error) {
 	// Temporary tables belong to one connection.
 	conn, err := s.db.Conn(ctx)
 	if err != nil {
@@ -382,11 +428,8 @@ func (s *Store) Stats(ctx context.Context, q Query) (*Stats, error) {
 	}
 
 	st := &Stats{Breakdowns: map[string][]Row{}}
-	if st.Notes, err = s.Notes(ctx, q.Site, q.Start.Format(time.DateOnly), q.FullEnd.AddDate(0, 0, -1).Format(time.DateOnly)); err != nil {
-		return nil, fmt.Errorf("notes: %w", err)
-	}
-	if st.Goals, err = s.Goals(ctx, q.Site); err != nil {
-		return nil, fmt.Errorf("goals: %w", err)
+	if err := s.own(ctx, q, st); err != nil {
+		return nil, err
 	}
 	converted, err := reachGoals(ctx, conn, st, q, hits, hitArgs, where.String(), args[len(hitArgs):])
 	if err != nil {
@@ -474,13 +517,7 @@ func (s *Store) Stats(ctx context.Context, q Query) (*Stats, error) {
 			st.Breakdowns[name][i].Converted = converted[[2]string{name, r.Value}]
 		}
 	}
-	for i, r := range st.Breakdowns["region"] {
-		err := conn.QueryRowContext(ctx, `select name from regions where code = ?`, r.Value).Scan(&st.Breakdowns["region"][i].Title)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return nil, fmt.Errorf("region names: %w", err)
-		}
-	}
-	return st, nil
+	return st, s.nameRegions(ctx, st)
 }
 
 // For rows that name each visitor once per value and period.
@@ -526,13 +563,9 @@ func reachGoals(ctx context.Context, conn *sql.Conn, st *Stats, q Query, hits st
 	if len(st.Goals) == 0 {
 		return nil, nil
 	}
-	st.Goal = st.Goals[0].ID
 	var reached []string
 	var args []any
 	for _, g := range st.Goals {
-		if g.ID == q.Goal {
-			st.Goal = g.ID
-		}
 		cond, pattern := g.match()
 		reached = append(reached, `select ? as goal, visitor, cur, min(ts) as ts from `+hits+` where `+cond+` group by visitor, cur`)
 		args = append(append(append(args, g.ID), hitArgs...), pattern)
@@ -606,14 +639,8 @@ func reachGoals(ctx context.Context, conn *sql.Conn, st *Stats, q Query, hits st
 
 // hours averages the views of each hour of the week.
 func hours(ctx context.Context, conn *sql.Conn, q Query) ([][]float64, error) {
-	if q.End.Sub(q.Start) < 6*24*time.Hour+time.Hour { // Also the week that ends today.
+	if !q.hasHours() {
 		return nil, nil
-	}
-	var sum, times [7][24]float64
-	at := func(t time.Time) (day, hour int) { return (int(t.Weekday()) + 6) % 7, t.Hour() }
-	for t := q.Start; t.Before(q.End); t = t.Add(time.Hour) {
-		day, hour := at(t.In(q.Loc))
-		times[day][hour]++
 	}
 	// Every time zone is a whole number of quarter hours away from UTC.
 	rows, err := conn.QueryContext(ctx, `
@@ -622,12 +649,28 @@ func hours(ctx context.Context, conn *sql.Conn, q Query) ([][]float64, error) {
 		return nil, err
 	}
 	defer rows.Close()
+	views := map[int64]float64{}
 	for rows.Next() {
 		var quarter int64
 		var n float64
 		if err := rows.Scan(&quarter, &n); err != nil {
 			return nil, err
 		}
+		views[quarter] = n
+	}
+	return hoursOf(q, maps.All(views)), rows.Err()
+}
+
+func (q Query) hasHours() bool { return q.End.Sub(q.Start) >= 6*24*time.Hour+time.Hour } // Also the week that ends today.
+
+func hoursOf(q Query, views iter.Seq2[int64, float64]) [][]float64 {
+	var sum, times [7][24]float64
+	at := func(t time.Time) (day, hour int) { return (int(t.Weekday()) + 6) % 7, t.Hour() }
+	for t := q.Start; t.Before(q.End); t = t.Add(time.Hour) {
+		day, hour := at(t.In(q.Loc))
+		times[day][hour]++
+	}
+	for quarter, n := range views {
 		day, hour := at(time.Unix(quarter*900, 0).In(q.Loc))
 		sum[day][hour] += n
 	}
@@ -638,7 +681,7 @@ func hours(ctx context.Context, conn *sql.Conn, q Query) ([][]float64, error) {
 			out[day][hour] = sum[day][hour] / max(times[day][hour], 1)
 		}
 	}
-	return out, rows.Err()
+	return out
 }
 
 func paces(ctx context.Context, conn *sql.Conn, st *Stats, every int) error {
@@ -673,17 +716,23 @@ func depth(ctx context.Context, conn *sql.Conn) ([]Depth, error) {
 	}
 	defer rows.Close()
 	var views [21]int
-	all := 0
 	for rows.Next() {
 		var step, n int
 		if err := rows.Scan(&step, &n); err != nil {
 			return nil, err
 		}
 		views[step] += n
+	}
+	return depthOf(views), rows.Err()
+}
+
+func depthOf(views [21]int) []Depth {
+	all := 0
+	for _, n := range views {
 		all += n
 	}
 	if all == 0 {
-		return nil, rows.Err()
+		return nil
 	}
 	out := make([]Depth, len(views))
 	left := all
@@ -691,7 +740,7 @@ func depth(ctx context.Context, conn *sql.Conn) ([]Depth, error) {
 		out[step] = Depth{step * 5, float64(left) / float64(all)}
 		left -= n
 	}
-	return out, rows.Err()
+	return out
 }
 
 func series(ctx context.Context, conn *sql.Conn, q Query, goal string) ([]Point, string, error) {
@@ -746,16 +795,19 @@ func series(ctx context.Context, conn *sql.Conn, q Query, goal string) ([]Point,
 	return points, unit, rows.Err()
 }
 
+func rowLimit(name string) int {
+	if name == "country" {
+		return 300 // All there are, for the map.
+	}
+	return 100
+}
+
 // breakdown runs a query that returns value, visitors and previous; for pages
 // and where visits came from also seconds and finished; and for pages also
 // title, views and lcp.
 func breakdown(ctx context.Context, conn *sql.Conn, name string, query string, args []any) ([]Row, error) {
-	limit := "100"
-	if name == "country" {
-		limit = "300" // All there are, for the map.
-	}
 	rows, err := conn.QueryContext(ctx, `select * from (`+query+`) where visitors > 0
-		order by visitors desc, value limit `+limit, args...)
+		order by visitors desc, value limit `+strconv.Itoa(rowLimit(name)), args...)
 	if err != nil {
 		return nil, err
 	}

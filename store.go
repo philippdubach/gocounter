@@ -146,6 +146,10 @@ type Store struct {
 
 	mu   sync.RWMutex // Keeps Save from sending on writes after Close closed it.
 	open bool
+
+	index indexes
+	ctx   context.Context // Ends when Close begins; for building indexes.
+	stop  context.CancelFunc
 }
 
 var (
@@ -154,15 +158,22 @@ var (
 )
 
 func OpenStore(path string) (*Store, error) {
-	db, err := sql.Open("duckdb", path+"?enable_external_access=false&memory_limit=1GB")
+	// Times are stored in UTC. DuckDB reads some of them in the time zone of the
+	// machine when it compares them with a time from Go, so that is UTC as well.
+	connector, err := duckdb.NewConnector(path+"?enable_external_access=false&memory_limit=1GB", func(conn driver.ExecerContext) error {
+		_, err := conn.ExecContext(context.Background(), `set TimeZone = 'UTC'`, nil)
+		return err
+	})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
+	db := sql.OpenDB(connector)
 	if _, err := db.Exec(schema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
-	s := &Store{db: db, writes: make(chan write, 4096), drained: make(chan struct{}), open: true}
+	s := &Store{db: db, writes: make(chan write, 4096), drained: make(chan struct{}), open: true, index: indexes{sites: map[string]*siteSlot{}}}
+	s.ctx, s.stop = context.WithCancel(context.Background())
 	go s.writer()
 	return s, nil
 }
@@ -180,6 +191,11 @@ func (s *Store) Close() error {
 	if !wasOpen {
 		return nil
 	}
+	s.stop()
+	s.index.feed.Lock()
+	s.index.sites = nil // No more builds.
+	s.index.feed.Unlock()
+	s.index.jobs.Wait()
 	return s.db.Close()
 }
 
@@ -239,7 +255,13 @@ func (s *Store) writer() {
 
 // Append adds all rows in one transaction.
 func (s *Store) Append(table string, rows [][]driver.Value) error {
-	return s.replace(table, rows, "")
+	s.index.feed.Lock()
+	defer s.index.feed.Unlock()
+	err := s.commit(context.Background(), addRows(table, rows))
+	if err == nil {
+		s.index.fed(table, rows)
+	}
+	return err
 }
 
 // replace runs a statement that removes old rows, if there is one, and adds the
@@ -251,6 +273,12 @@ func (s *Store) replace(table string, rows [][]driver.Value, remove string, args
 				return err
 			}
 		}
+		return addRows(table, rows)(tx, conn)
+	})
+}
+
+func addRows(table string, rows [][]driver.Value) func(*sql.Tx, *sql.Conn) error {
+	return func(_ *sql.Tx, conn *sql.Conn) error {
 		return appendTo(conn, []string{table}, func(to ...*duckdb.Appender) error {
 			for _, r := range rows {
 				if err := to[0].AppendRow(r...); err != nil {
@@ -259,12 +287,24 @@ func (s *Store) replace(table string, rows [][]driver.Value, remove string, args
 			}
 			return nil
 		})
-	})
+	}
 }
 
-// change runs fn in a transaction: all it does happens, or nothing. conn is the
-// connection of tx, for appendTo.
+// change is for all that deletes or alters hits, or adds old ones: it makes the
+// indexes start again.
 func (s *Store) change(ctx context.Context, fn func(tx *sql.Tx, conn *sql.Conn) error) error {
+	err := s.commit(ctx, fn)
+	if err == nil {
+		s.index.feed.Lock()
+		s.index.forget()
+		s.index.feed.Unlock()
+	}
+	return err
+}
+
+// commit runs fn in a transaction: all it does happens, or nothing. conn is the
+// connection of tx, for appendTo.
+func (s *Store) commit(ctx context.Context, fn func(tx *sql.Tx, conn *sql.Conn) error) error {
 	conn, err := s.db.Conn(ctx)
 	if err != nil {
 		return err

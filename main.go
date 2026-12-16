@@ -223,6 +223,7 @@ func serve(args []string) error {
 	if *keepDays > 0 {
 		jobs.Go(func() { store.keepOnly(ctx, *keepDays) })
 	}
+	jobs.Go(func() { store.Warm(ctx, sites) })
 	if mailer != nil {
 		jobs.Go(func() { mailer.run(ctx, store, sites) })
 	}

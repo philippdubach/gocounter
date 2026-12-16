@@ -12,7 +12,9 @@ Web analytics in one Go program with a DuckDB file. The README says how to run i
 | `api.go` | Tracking pixel, and the API for servers |
 | `logs.go` | Log file import |
 | `retention.go` | Deletes old hits |
-| `stats.go` | Queries behind the dashboard |
+| `stats.go` | The dashboard's numbers, by SQL |
+| `index.go` | Hits in memory, kept up to date |
+| `scan.go` | The dashboard's numbers, from memory |
 | `import.go` | Tells what kind of file an import is |
 | `goatcounter.go` | Import of GoatCounter's CSV and JSON exports |
 | `export.go` | CSV export, and restoring it |
@@ -71,6 +73,9 @@ Read `docs/state-machines.md` before changing how something loads, fails, opens 
 - Every way to count goes through `Ingest.event`, so that `-omit` always holds. Addresses and user agents are used there and stored nowhere, not even as a hash that could be guessed.
 - A new column in `events` goes at the end of the table, with an `alter table` for older databases. It also goes into `exportColumns`, and old exports must still restore.
 - In `stats.go`, keep text out of temporary tables. DuckDB stores it compressed, and unpacking it made the dashboard three times slower. Copy hashes and look the text up at the end.
+- The dashboard is counted twice: in `scan.go`, which is fast, and in `statsSQL`, which answers when the index cannot. A new number goes into both, and into `TestIndexAgrees`, which asks both at random.
+- New hits are saved with `Append`. Whatever changes or deletes hits goes through `change`, which drops the index.
+- Every connection to DuckDB runs in UTC. Open the database only with `OpenStore`.
 - `script.js` runs on other people's pages: no dependencies, nothing stored, no errors thrown, and small. Do not format it with Prettier.
 - The server answers a hit only after it is on disk. Keep it that way, and never add a wait to collect a batch: hits that arrive during one commit share the next.
 - The program is called GoCounter in text and `gocounter` in commands and code.

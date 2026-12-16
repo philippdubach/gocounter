@@ -158,6 +158,12 @@ What is different about imported hits:
 
 IP addresses and full user agents are used to make the visitor id and are not stored. Of versions, only the first number (browser) or two (system) are kept.
 
+## Speed and memory
+
+GoCounter keeps each site's newest hits in memory too, five million across all sites. A view of 30 days takes about 18 ms on a laptop if the site has four million hits, and 2 ms if it has 60,000. With five million hits the program uses about 1.8 GB; with 60,000, about 50 MB.
+
+After a start, a large site needs some seconds to be read into memory (four million hits: 13 seconds). Until then, and for hits older than the newest five million, the database answers, which takes up to a second.
+
 ## Back up
 
 Stop the server and copy `gocounter.duckdb`. Or use Export CSV in the dashboard, which saves one site. To restore it, stop the server and run:

@@ -183,6 +183,24 @@ stateDiagram-v2
 
 `Save` returns `errClosed` once closing has begun, and the tracking endpoint answers 503.
 
+### Index: `index.go`
+
+One per site, in memory. The dashboard is counted from it; in any state but `ready`, SQL gives the same numbers, only slower.
+
+```mermaid
+stateDiagram-v2
+  [*] --> none
+  none --> building: the server started, or someone opens the dashboard
+  building --> ready: all hits are read
+  building --> none: the database failed, or hits were changed
+  ready --> ready: new hits are added
+  ready --> stale: a hit came too late, or too many wait to be added
+  stale --> building: the next view
+  ready --> none: hits were deleted, merged, imported or restored
+```
+
+With up to 200,000 hits, a view waits for `building` to end.
+
 ### Mail: `mailState` in `mail.go`
 
 One per site, for the weekly report and for alerts. The database keeps when each was last sent, so a restart changes nothing.

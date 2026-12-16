@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -74,29 +75,49 @@ func benchQuery(days int, filters map[string]string) Query {
 
 func BenchmarkStats(b *testing.B) {
 	s := benchStore(b)
-	for _, days := range []int{1, 30, 180} {
-		b.Run(fmt.Sprintf("%ddays", days), func(b *testing.B) {
-			for b.Loop() {
-				if _, err := s.Stats(context.Background(), benchQuery(days, nil)); err != nil {
-					b.Fatal(err)
-				}
-			}
-		})
+	heap := func() float64 {
+		var m runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&m)
+		return float64(m.HeapAlloc) / (1 << 20)
 	}
-	for _, f := range []struct{ name, key, value string }{
-		{"page", "page", "/posts/7/"}, {"browser", "browser", "Browser 3"}, {"search", "search", "title for post 7"},
-	} {
-		b.Run("180days-"+f.name, func(b *testing.B) {
-			q := benchQuery(180, map[string]string{f.key: f.value})
-			if f.key == "search" {
-				q.Filters, q.Search = nil, f.value
+	before, start := heap(), time.Now()
+	s.Warm(context.Background(), []string{"example.com"})
+	took := time.Since(start)
+	b.Logf("index: built in %s, %.0f MB", took.Round(time.Millisecond), heap()-before)
+	x := s.indexOf(context.Background(), "example.com")
+
+	ask := map[string]func(Query) error{
+		"index": func(q Query) error {
+			if x == nil || !x.covers(q) {
+				b.Skip("the index does not reach this far")
 			}
-			for b.Loop() {
-				if _, err := s.Stats(context.Background(), q); err != nil {
-					b.Fatal(err)
+			_, err := s.Stats(context.Background(), q)
+			return err
+		},
+		"sql": func(q Query) error {
+			_, err := s.statsSQL(context.Background(), q)
+			return err
+		},
+	}
+	for _, how := range []string{"index", "sql"} {
+		run := func(name string, q Query) {
+			b.Run(how+"/"+name, func(b *testing.B) {
+				for b.Loop() {
+					if err := ask[how](q); err != nil {
+						b.Fatal(err)
+					}
 				}
-			}
-		})
+			})
+		}
+		for _, days := range []int{1, 30, 180} {
+			run(fmt.Sprintf("%ddays", days), benchQuery(days, nil))
+		}
+		run("180days-page", benchQuery(180, map[string]string{"page": "/posts/7/"}))
+		run("180days-browser", benchQuery(180, map[string]string{"browser": "Browser 3"}))
+		q := benchQuery(180, nil)
+		q.Search = "title for post 7"
+		run("180days-search", q)
 	}
 }
 
