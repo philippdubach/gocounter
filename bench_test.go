@@ -116,6 +116,7 @@ func BenchmarkStats(b *testing.B) {
 		}
 		run("180days-page", benchQuery(180, map[string]string{"page": "/posts/7/"}))
 		run("180days-browser", benchQuery(180, map[string]string{"browser": "Browser 3"}))
+		run("180days-country", benchQuery(180, map[string]string{"country": "BB"})) // With its regions.
 		q := benchQuery(180, nil)
 		q.Search = "title for post 7"
 		run("180days-search", q)

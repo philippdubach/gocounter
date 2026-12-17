@@ -15,6 +15,8 @@ Web analytics in one Go program with a DuckDB file. `docs/guide.md` says how to 
 | `stats.go` | The dashboard's numbers, by SQL |
 | `index.go` | Hits in memory, kept up to date |
 | `scan.go` | The dashboard's numbers, from memory |
+| `spread.go` | Medians and other quantiles of many numbers |
+| `kept.go` | Goals, notes, settings and region names in memory |
 | `import.go` | Tells what kind of file an import is |
 | `goatcounter.go` | Import of GoatCounter's CSV and JSON exports |
 | `export.go` | CSV export, and restoring it |
@@ -95,6 +97,7 @@ The dashboard speaks seven languages, English in two forms: English (US and UK),
 - A new column in `events` goes at the end of the table, with an `alter table` for older databases. It also goes into `exportColumns`, and old exports must still restore.
 - In `stats.go`, keep text out of temporary tables. DuckDB stores it compressed, and unpacking it made the dashboard three times slower. Copy hashes and look the text up at the end.
 - The dashboard is counted twice: in `scan.go`, which is fast, and in `statsSQL`, which answers when the index cannot. A new number goes into both, and into `TestIndexAgrees`, which asks both at random.
+- Whatever writes to `goals`, `notes`, `regions` or `meta` calls `kept.forget` afterwards.
 - New hits are saved with `Append`. Whatever changes or deletes hits goes through `change`, which drops the index.
 - Every connection to DuckDB runs in UTC. Open the database only with `OpenStore`.
 - `script.js` runs on other people's pages: no dependencies, no errors thrown, and small. It stores nothing, except `gocounter-skip` when someone opens the page with `#gocounter-skip`. Do not format it with Prettier.

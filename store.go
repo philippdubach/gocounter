@@ -153,6 +153,7 @@ type Store struct {
 	open bool
 
 	index indexes
+	kept  kept
 	ctx   context.Context // Ends when Close begins; for building indexes.
 	stop  context.CancelFunc
 }
@@ -303,6 +304,7 @@ func (s *Store) change(ctx context.Context, fn func(tx *sql.Tx, conn *sql.Conn) 
 		s.index.feed.Lock()
 		s.index.forget()
 		s.index.feed.Unlock()
+		s.kept.forget() // An import brings names of regions.
 	}
 	return err
 }
@@ -347,11 +349,12 @@ func appendTo(conn *sql.Conn, tables []string, fn func(to ...*duckdb.Appender) e
 }
 
 func (s *Store) NameRegion(code, name string) error {
+	defer s.kept.forget()
 	_, err := s.db.Exec(`insert or replace into regions values (?, ?)`, code, name)
 	return err
 }
 
-func (s *Store) Meta(key string) (string, error) {
+func (s *Store) readMeta(key string) (string, error) {
 	var v string
 	err := s.db.QueryRow(`select value from meta where key = ?`, key).Scan(&v)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -362,6 +365,7 @@ func (s *Store) Meta(key string) (string, error) {
 
 // SetMeta saves a value, and any further keys and values in the same step.
 func (s *Store) SetMeta(key, value string, more ...string) error {
+	defer s.kept.forget()
 	args := []any{key, value}
 	for _, m := range more {
 		args = append(args, m)

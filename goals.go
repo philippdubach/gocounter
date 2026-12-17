@@ -55,7 +55,7 @@ func (g Goal) match() (where, arg string) {
 	return is + col + ` like ? escape '\'`, p
 }
 
-func (s *Store) Goals(ctx context.Context, site string) ([]Goal, error) {
+func (s *Store) readGoals(ctx context.Context, site string) ([]Goal, error) {
 	rows, err := s.db.QueryContext(ctx, `select id, name, kind, pattern from goals where site = ? order by made, id`, site)
 	if err != nil {
 		return nil, err
@@ -72,9 +72,8 @@ func (s *Store) Goals(ctx context.Context, site string) ([]Goal, error) {
 	return out, rows.Err()
 }
 
-// Notes returns those between two days, both included.
-func (s *Store) Notes(ctx context.Context, site, from, to string) ([]Note, error) {
-	rows, err := s.db.QueryContext(ctx, `select id, day, text from notes where site = ? and day between ? and ? order by day, id`, site, from, to)
+func (s *Store) readNotes(ctx context.Context, site string) ([]Note, error) {
+	rows, err := s.db.QueryContext(ctx, `select id, day, text from notes where site = ? order by day, id`, site)
 	if err != nil {
 		return nil, err
 	}
@@ -111,6 +110,7 @@ func (s *Store) SaveGoal(ctx context.Context, site string, g Goal) error {
 	case g.Kind == goalPage && g.Pattern[0] != '/' && g.Pattern[0] != '*':
 		return badInput("The address of a page starts with /.")
 	}
+	defer s.kept.forget()
 	return s.commit(ctx, func(tx *sql.Tx, _ *sql.Conn) error {
 		if g.ID != "" {
 			return changed(tx.Exec(`update goals set name = ?, kind = ?, pattern = ? where site = ? and id = ?`, g.Name, string(g.Kind), g.Pattern, site, g.ID))
@@ -136,6 +136,7 @@ func (s *Store) SaveNote(ctx context.Context, site string, n Note) error {
 	if n.Text == "" || n.Text != clip(n.Text, 200) {
 		return badInput("Write a note of at most 200 characters.")
 	}
+	defer s.kept.forget()
 	if n.ID != "" {
 		return changed(s.db.ExecContext(ctx, `update notes set day = ?, text = ? where site = ? and id = ?`, n.Day, n.Text, site, n.ID))
 	}
@@ -165,12 +166,14 @@ func (a *App) handleNote(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleDeleteGoal(w http.ResponseWriter, r *http.Request) {
 	own(a, w, r, func(site string, g Goal) error {
+		defer a.store.kept.forget()
 		return changed(a.store.db.ExecContext(r.Context(), `delete from goals where site = ? and id = ?`, site, g.ID))
 	})
 }
 
 func (a *App) handleDeleteNote(w http.ResponseWriter, r *http.Request) {
 	own(a, w, r, func(site string, n Note) error {
+		defer a.store.kept.forget()
 		return changed(a.store.db.ExecContext(r.Context(), `delete from notes where site = ? and id = ?`, site, n.ID))
 	})
 }

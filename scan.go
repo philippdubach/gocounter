@@ -25,7 +25,7 @@ const (
 type group struct {
 	visitors [3][]int32 // By cur, prev and won.
 	seen     []int32    // The last visitor counted, to count each once.
-	seconds  [][]int32  // Of measured views in the current period; nil if not asked.
+	seconds  []spread   // Of measured views in the current period; nil if not asked.
 	finished []int32
 }
 
@@ -35,7 +35,7 @@ func newGroup(n int, reading bool) *group {
 		g.visitors[i] = make([]int32, n)
 	}
 	if reading {
-		g.seconds, g.finished = make([][]int32, n), make([]int32, n)
+		g.seconds, g.finished = make([]spread, n), make([]int32, n)
 	}
 	return g
 }
@@ -52,7 +52,7 @@ func (g *group) count(v int32, visitor int32, period int, hasWon bool) {
 }
 
 func (g *group) read(v, seconds int32, finished bool) {
-	g.seconds[v] = append(g.seconds[v], seconds)
+	g.seconds[v].add(seconds)
 	if finished {
 		g.finished[v]++
 	}
@@ -69,26 +69,26 @@ func (g *group) add(o *group) {
 		addTo(g.visitors[i], o.visitors[i])
 	}
 	addTo(g.finished, o.finished)
-	for i, s := range o.seconds {
-		g.seconds[i] = append(g.seconds[i], s...)
+	for i := range o.seconds {
+		g.seconds[i].merge(&o.seconds[i])
 	}
 }
 
 // sums are what Totals is made from.
 type sums struct {
 	visitors, views, left, could int // could: visitors who could have left after one page.
-	seconds                      []int32
+	seconds                      spread
 	finished                     int
 }
 
 func (a *sums) add(b *sums) {
 	a.visitors, a.views, a.left, a.could, a.finished = a.visitors+b.visitors, a.views+b.views, a.left+b.left, a.could+b.could, a.finished+b.finished
-	a.seconds = append(a.seconds, b.seconds...)
+	a.seconds.merge(&b.seconds)
 }
 
 func (a *sums) totals() Totals {
 	return Totals{Visitors: a.visitors, Views: a.views, Bounce: ratio(a.left, a.could),
-		Seconds: quantile(a.seconds, 0.5), Finished: ratio(a.finished, len(a.seconds))}
+		Seconds: a.seconds.quantile(0.5), Finished: ratio(a.finished, a.seconds.n)}
 }
 
 func ratio(a, b int) *float64 {
@@ -96,41 +96,6 @@ func ratio(a, b int) *float64 {
 		return nil
 	}
 	return new(float64(a) / float64(b))
-}
-
-// quantile is quantile_cont. It changes the order of list.
-func quantile(list []int32, q float64) *float64 {
-	n := len(list)
-	if n == 0 {
-		return nil
-	}
-	pos := float64(n-1) * q
-	at, frac := int(pos), pos-math.Floor(pos)
-	next := min(at+1, n-1)
-	var a, b int32
-	if top := slices.Max(list); n > 1000 && int(top) < 4*n {
-		// Few different numbers: count them instead of sorting.
-		times := make([]int32, top+1)
-		for _, v := range list {
-			times[v]++
-		}
-		a, b = -1, -1
-		before := 0
-		for v, c := range times {
-			before += int(c)
-			if a < 0 && before > at {
-				a = int32(v)
-			}
-			if before > next {
-				b = int32(v)
-				break
-			}
-		}
-	} else {
-		slices.Sort(list)
-		a, b = list[at], list[next]
-	}
-	return new(float64(a) + float64(b-a)*frac)
 }
 
 // scan is one query, prepared: what each number in the index means for it.
@@ -166,7 +131,7 @@ type tally struct {
 	page, ref, event, detail, entry, channel, source, campaign *group
 	pair                                                       *group // Of fields.
 	pageViews                                                  []int32
-	pageLCP                                                    [][]int32
+	pageLCP                                                    []spread
 	title                                                      []int32 // By path, with its time.
 	titleAt                                                    []int64
 	// Nearly all visitors have one profile. They are counted by it, and only the
@@ -174,7 +139,7 @@ type tally struct {
 	profile *group
 	facets  []*group
 
-	pace   [2][len(speeds{})][]int32
+	pace   [2][len(speeds{})]spread
 	paced  [2]int
 	goals  [][2]int
 	passed []int32 // Hits of the current visitor that pass.
@@ -187,7 +152,7 @@ func (c *scan) newTally() *tally {
 		page: newGroup(n, true), ref: newGroup(len(x.refs.text), false), event: newGroup(len(x.names.text), false),
 		entry: newGroup(n, false), channel: newGroup(len(x.channels.text), true), source: newGroup(len(x.sources.text), true),
 		campaign: newGroup(len(x.campaigns.text), true), pair: newGroup(len(x.pairs.text), true), profile: newGroup(len(x.profiles.list), false),
-		pageViews: make([]int32, n), pageLCP: make([][]int32, n), title: make([]int32, n), titleAt: make([]int64, n), goals: make([][2]int, len(c.goals))}
+		pageViews: make([]int32, n), pageLCP: make([]spread, n), title: make([]int32, n), titleAt: make([]int64, n), goals: make([][2]int, len(c.goals))}
 	if c.byDetail {
 		t.detail = newGroup(len(x.details.text), false)
 	}
@@ -213,7 +178,7 @@ func (t *tally) add(o *tally) {
 		t.totals[p].add(&o.totals[p])
 		t.paced[p] += o.paced[p]
 		for i := range t.pace[p] {
-			t.pace[p][i] = append(t.pace[p][i], o.pace[p][i]...)
+			t.pace[p][i].merge(&o.pace[p][i])
 		}
 	}
 	for i := range t.points {
@@ -230,7 +195,7 @@ func (t *tally) add(o *tally) {
 		g.add(other[i])
 	}
 	for i := range t.pageLCP {
-		t.pageLCP[i] = append(t.pageLCP[i], o.pageLCP[i]...)
+		t.pageLCP[i].merge(&o.pageLCP[i])
 		if o.titleAt[i] > t.titleAt[i] {
 			t.title[i], t.titleAt[i] = o.title[i], o.titleAt[i]
 		}
@@ -350,7 +315,7 @@ func (c *scan) visit(t *tally, g *segment, i, j int32, period int) {
 		seconds, scroll := g.seconds[k], g.scroll[k]
 		finished := scroll >= 90 && seconds >= 10 // As finishedSQL.
 		if seconds != absent {
-			total.seconds = append(total.seconds, seconds)
+			total.seconds.add(seconds)
 			if finished {
 				total.finished++
 			}
@@ -360,7 +325,7 @@ func (c *scan) visit(t *tally, g *segment, i, j int32, period int) {
 			t.paced[period]++
 			for i, v := range g.speeds[speed] {
 				if v != absent {
-					t.pace[period][i] = append(t.pace[period][i], v)
+					t.pace[period][i].add(v)
 				}
 			}
 		}
@@ -374,11 +339,11 @@ func (c *scan) visit(t *tally, g *segment, i, j int32, period int) {
 		}
 		if speed != absent {
 			if lcp := g.speeds[speed][0]; lcp != absent {
-				t.pageLCP[path] = append(t.pageLCP[path], lcp)
+				t.pageLCP[path].add(lcp)
 			}
 		}
 		if seconds != absent {
-			at.seconds = append(at.seconds, seconds)
+			at.seconds.add(seconds)
 			if finished {
 				at.finished++
 			}
@@ -626,7 +591,7 @@ func (x *siteIndex) stats(ctx context.Context, q Query, st *Stats) error {
 	}
 	for p, to := range []*Pace{cur: &st.Pace, prev: &st.PrevPace} {
 		of := &t.pace[p]
-		*to = Pace{Views: t.paced[p], LCP: quantile(of[0], 0.75), INP: quantile(of[1], 0.75), CLS: quantile(of[2], 0.75), TTFB: quantile(of[3], 0.75), Load: quantile(of[4], 0.75)}
+		*to = Pace{Views: t.paced[p], LCP: of[0].quantile(0.75), INP: of[1].quantile(0.75), CLS: of[2].quantile(0.75), TTFB: of[3].quantile(0.75), Load: of[4].quantile(0.75)}
 		if to.CLS != nil {
 			*to.CLS /= 1000
 		}
@@ -645,7 +610,7 @@ func (x *siteIndex) stats(ctx context.Context, q Query, st *Stats) error {
 	for i := range st.Breakdowns["page"] {
 		r := &st.Breakdowns["page"][i]
 		id := x.paths.id[r.Value]
-		r.Title, r.Views, r.LCP = x.titles.text[t.title[id]], int(t.pageViews[id]), quantile(t.pageLCP[id], 0.75)
+		r.Title, r.Views, r.LCP = x.titles.text[t.title[id]], int(t.pageViews[id]), t.pageLCP[id].quantile(0.75)
 	}
 	put("ref", t.ref, x.refs, false)
 	put("event", t.event, x.names, false)
@@ -678,8 +643,8 @@ func (g *group) rows(w *words, withEmpty bool, limit int) []Row {
 	for _, id := range ids[:min(limit, len(ids))] {
 		r := Row{Value: w.text[id], Visitors: int(g.visitors[cur][id]), Previous: int(g.visitors[prev][id]), Converted: int(g.visitors[won][id])}
 		if g.seconds != nil {
-			r.Finished = ratio(int(g.finished[id]), len(g.seconds[id]))
-			r.Seconds = quantile(g.seconds[id], 0.5)
+			r.Finished = ratio(int(g.finished[id]), g.seconds[id].n)
+			r.Seconds = g.seconds[id].quantile(0.5)
 		}
 		out = append(out, r)
 	}

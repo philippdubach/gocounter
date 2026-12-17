@@ -279,11 +279,16 @@ func (s *Store) own(ctx context.Context, q Query, st *Stats) (err error) {
 }
 
 func (s *Store) nameRegions(ctx context.Context, st *Stats) error {
-	for i, r := range st.Breakdowns["region"] {
-		err := s.db.QueryRowContext(ctx, `select name from regions where code = ?`, r.Value).Scan(&st.Breakdowns["region"][i].Title)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("region names: %w", err)
-		}
+	rows := st.Breakdowns["region"]
+	if len(rows) == 0 {
+		return nil
+	}
+	names, err := s.regionNames(ctx)
+	if err != nil {
+		return fmt.Errorf("region names: %w", err)
+	}
+	for i, r := range rows {
+		rows[i].Title = names[r.Value]
 	}
 	return nil
 }
