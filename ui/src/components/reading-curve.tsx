@@ -1,9 +1,11 @@
+import type { ReactNode } from "react"
 import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts"
 import {
   ChartContainer,
   ChartTooltip,
   ChartTooltipContent,
 } from "@/components/ui/chart"
+import { t } from "@/lib/i18n"
 import { percent, type Stats } from "@/lib/stats"
 
 const ticks = [0, 25, 50, 75, 100]
@@ -16,22 +18,63 @@ export function ReadingCurve({ depth }: { depth: Stats["depth"] }) {
   return (
     <section aria-labelledby="curve">
       <h2 id="curve" className="mb-1 text-base font-semibold">
-        How far people read
+        {t({
+          id: "readingCurve.heading",
+          defaultMessage: "How far people read",
+          description:
+            "Heading of a chart, shown for one page, of how far down the page its readers scrolled.",
+        })}
       </h2>
       <p className="mb-4 text-sm text-muted-foreground">
         {half.percent >= 100
-          ? "At least half of the readers reach the end."
-          : `Half of the readers get ${half.percent}% of the way.`}{" "}
-        {percent(end.share)} see nine tenths of it.
+          ? t({
+              id: "readingCurve.halfReachEnd",
+              defaultMessage: "At least half of the readers reach the end.",
+              description:
+                "First sentence below “How far people read”, about one page.",
+            })
+          : t(
+              {
+                id: "readingCurve.half",
+                defaultMessage: "Half of the readers get {percent} of the way.",
+                description:
+                  "First sentence below “How far people read”, about one page. percent is how far down the page, such as “60%”.",
+              },
+              { percent: percent(half.percent / 100) }
+            )}{" "}
+        {t(
+          {
+            id: "readingCurve.nineTenths",
+            defaultMessage: "{share} see nine tenths of it.",
+            description:
+              "Second sentence below “How far people read”. share is the share of readers who scrolled to 90% of the page, such as “35%”.",
+          },
+          { share: percent(end.share) }
+        )}
       </p>
       <ChartContainer
-        config={{ share: { label: "Readers", color: "var(--chart-1)" } }}
+        config={{
+          share: {
+            label: t({
+              id: "readingCurve.readers",
+              defaultMessage: "Readers",
+              description:
+                "Name of the line in the chart of how far people read.",
+            }),
+            color: "var(--chart-1)",
+          },
+        }}
         className="aspect-auto h-48 w-full"
       >
         <AreaChart
           data={depth}
           margin={{ top: 8, right: 16, bottom: 0, left: 0 }}
-          title="Share of readers by how far they got"
+          title={t({
+            id: "readingCurve.title",
+            defaultMessage: "Share of readers by how far they got",
+            description:
+              "Title of the chart of how far people read, for screen readers.",
+          })}
         >
           <CartesianGrid vertical={false} />
           <XAxis
@@ -43,7 +86,16 @@ export function ReadingCurve({ depth }: { depth: Stats["depth"] }) {
             tickLine={false}
             axisLine={false}
             tickMargin={10}
-            tickFormatter={(v: number) => (v === 0 ? "Top" : `${v}%`)}
+            tickFormatter={(v: number) =>
+              v === 0
+                ? t({
+                    id: "readingCurve.top",
+                    defaultMessage: "Top",
+                    description:
+                      "Label on the horizontal axis of the chart of how far people read, at 0%: the top of the page. The other labels are 25%, 50% and so on.",
+                  })
+                : percent(v / 100)
+            }
           />
           <YAxis
             width="auto"
@@ -62,14 +114,34 @@ export function ReadingCurve({ depth }: { depth: Stats["depth"] }) {
                 className="bg-popover"
                 formatter={(v) => (
                   <span className="text-sm font-semibold text-foreground tabular-nums">
-                    {percent(Number(v))}{" "}
-                    <span className="font-normal text-muted-foreground">
-                      of readers
-                    </span>
+                    {t(
+                      {
+                        id: "readingCurve.ofReaders",
+                        defaultMessage: "{share} <muted>of readers</muted>",
+                        description:
+                          "Tooltip in the chart of how far people read. share is a percentage such as “42%”; the part in <muted> is grey.",
+                      },
+                      {
+                        share: percent(Number(v)),
+                        muted: (chunks: ReactNode[]) => (
+                          <span className="font-normal text-muted-foreground">
+                            {chunks}
+                          </span>
+                        ),
+                      }
+                    )}
                   </span>
                 )}
                 labelFormatter={(_, p) =>
-                  `${p[0].payload.percent}% of the article or more`
+                  t(
+                    {
+                      id: "readingCurve.point",
+                      defaultMessage: "{percent} of the article or more",
+                      description:
+                        "Heading of the tooltip in the chart of how far people read. percent is how far down the page, such as “40%”.",
+                    },
+                    { percent: percent(p[0].payload.percent / 100) }
+                  )
                 }
               />
             }

@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { passkeyObstacle } from "@/lib/passkeys"
 import { useAnswer } from "@/lib/use-answer"
+import { t } from "@/lib/i18n"
 import { inCodeStep, type SigningIn } from "@/machines/session"
 
 const origin = new URLSearchParams({ origin: location.origin })
@@ -43,12 +44,26 @@ export function Login({
     >
       <img src="/icon.svg" alt="" className="mb-5 size-9" />
       <h1 className="mb-6 text-xl font-semibold tracking-tight">
-        Sign in to GoCounter
+        {t(
+          {
+            id: "login.title",
+            defaultMessage: "Sign in to {product}",
+            description:
+              "Heading of the sign-in form. product is the program's name, GoCounter.",
+          },
+          { product: "GoCounter" }
+        )}
       </h1>
       <form onSubmit={submit} className="grid gap-2">
         {/* Stays in the form in the second step, because both go together. */}
         <div className="grid gap-2" hidden={codeStep}>
-          <Label htmlFor="password">Password</Label>
+          <Label htmlFor="password">
+            {t({
+              id: "login.password",
+              defaultMessage: "Password",
+              description: "Label of the password field in the sign-in form.",
+            })}
+          </Label>
           <Input
             id="password"
             name="password"
@@ -63,7 +78,14 @@ export function Login({
         </div>
         {codeStep && (
           <>
-            <Label htmlFor="code">Code</Label>
+            <Label htmlFor="code">
+              {t({
+                id: "login.code",
+                defaultMessage: "Code",
+                description:
+                  "Label of the field for an authenticator or recovery code, the second step of signing in.",
+              })}
+            </Label>
             <Input
               id="code"
               name="code"
@@ -77,12 +99,29 @@ export function Login({
               className="h-9 tabular-nums"
             />
             <p id="code-hint" className="text-sm text-muted-foreground">
-              Six digits from your authenticator app, or a recovery code.
+              {t({
+                id: "login.codeHint",
+                defaultMessage:
+                  "Six digits from your authenticator app, or a recovery code.",
+                description:
+                  "Hint below the code field in the second step of signing in.",
+              })}
             </p>
           </>
         )}
         <Button type="submit" size="lg" disabled={busy} className="mt-2">
-          {busy ? "Signing in…" : "Sign in"}
+          {busy
+            ? t({
+                id: "login.signingIn",
+                defaultMessage: "Signing in…",
+                description:
+                  "Sign-in button while the server checks the password or code.",
+              })
+            : t({
+                id: "login.signIn",
+                defaultMessage: "Sign in",
+                description: "Button that sends the sign-in form.",
+              })}
         </Button>
         {passkey && (
           <Button
@@ -93,7 +132,12 @@ export function Login({
             onClick={onPasskey}
           >
             <KeyRoundIcon />
-            Use a passkey
+            {t({
+              id: "login.passkey",
+              defaultMessage: "Use a passkey",
+              description:
+                "Button in the sign-in form that signs in with a passkey instead of the password.",
+            })}
           </Button>
         )}
         {session.guest && (
@@ -104,7 +148,12 @@ export function Login({
             disabled={busy}
             onClick={onBack}
           >
-            Back to the statistics
+            {t({
+              id: "login.back",
+              defaultMessage: "Back to the dashboard",
+              description:
+                "Button in the sign-in form for guests of a public dashboard; closes the form.",
+            })}
           </Button>
         )}
         <p

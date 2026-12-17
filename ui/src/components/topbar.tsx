@@ -3,7 +3,7 @@ import {
   ChevronDownIcon,
   DownloadIcon,
   EllipsisIcon,
-  KeyRoundIcon,
+  LanguagesIcon,
   LogInIcon,
   LogOutIcon,
   SearchIcon,
@@ -21,10 +21,20 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Kbd } from "@/components/ui/kbd"
 import { exportSite } from "@/lib/actions"
+import {
+  chooseLanguage,
+  language,
+  languages,
+  t,
+  type LanguageCode,
+} from "@/lib/i18n"
 import { homeHref, type View } from "@/lib/view"
 import type { Viewer } from "@/machines/session"
 
@@ -35,7 +45,6 @@ export function Topbar({
   view,
   onSearch,
   onSettings,
-  onSecurity,
   onSignOut,
   onSignIn,
 }: {
@@ -43,18 +52,22 @@ export function Topbar({
   view: View
   onSearch: () => void
   onSettings: () => void
-  onSecurity: () => void
   onSignOut: () => void
   onSignIn: () => void
 }) {
   const { theme, setTheme } = useTheme()
   const { owner, sites } = viewer
   return (
-    <header className="sticky top-0 z-20 bg-background/90 backdrop-blur-sm">
+    <header className="sticky top-0 z-20 border-b border-topbar-border bg-topbar/90 backdrop-blur-sm">
       <div className="mx-auto flex h-12 max-w-5xl items-center gap-1 px-3 sm:px-6">
         <a
           href={homeHref()}
-          title="Back to the start, without filters"
+          title={t({
+            id: "topbar.home",
+            defaultMessage: "Back to the start, without filters",
+            description:
+              "Tooltip on the site name at the left of the top bar. Following it shows the dashboard without filters.",
+          })}
           onClick={(e) => {
             if (e.metaKey || e.ctrlKey || e.shiftKey) return
             e.preventDefault()
@@ -71,8 +84,13 @@ export function Topbar({
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  className="-ml-1 text-muted-foreground"
-                  aria-label="Choose another site"
+                  className="-ms-1 text-muted-foreground"
+                  aria-label={t({
+                    id: "topbar.chooseSite",
+                    defaultMessage: "Choose another site",
+                    description:
+                      "For screen readers, on an arrow button beside the site name that opens a list of sites.",
+                  })}
                 />
               }
             >
@@ -82,30 +100,55 @@ export function Topbar({
               {sites.map((s) => (
                 <DropdownMenuItem key={s} onClick={() => view.setSite(s)}>
                   {s}
-                  {s === view.site && <CheckIcon className="ml-auto" />}
+                  {s === view.site && <CheckIcon className="ms-auto" />}
                 </DropdownMenuItem>
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
         )}
 
-        <div className="ml-auto flex items-center gap-1">
-          <Button
-            variant="ghost"
-            className="text-muted-foreground max-sm:size-8 max-sm:p-0"
-            aria-label="Search and filter"
-            aria-keyshortcuts="Meta+K Control+K"
-            onClick={onSearch}
-          >
-            <SearchIcon />
-            <span className="max-sm:hidden">Search and filter</span>
-            <Kbd className="max-sm:hidden">{shortcut}</Kbd>
-          </Button>
-          <PeriodPicker view={view} />
+        <div className="ms-auto flex items-center gap-1">
+          {view.screen === "dashboard" && (
+            <>
+              <Button
+                variant="ghost"
+                className="text-muted-foreground max-sm:size-8 max-sm:p-0"
+                aria-label={t({
+                  id: "topbar.search",
+                  defaultMessage: "Search and filter",
+                  description:
+                    "Button in the top bar that opens a search box to filter the dashboard by any value.",
+                })}
+                aria-keyshortcuts="Meta+K Control+K"
+                onClick={onSearch}
+              >
+                <SearchIcon />
+                <span className="max-sm:hidden">
+                  {t({
+                    id: "topbar.search",
+                    defaultMessage: "Search and filter",
+                    description:
+                      "Button in the top bar that opens a search box to filter the dashboard by any value.",
+                  })}
+                </span>
+                <Kbd className="max-sm:hidden">{shortcut}</Kbd>
+              </Button>
+              <PeriodPicker view={view} />
+            </>
+          )}
           <DropdownMenu>
             <DropdownMenuTrigger
               render={
-                <Button variant="ghost" size="icon" aria-label="More options" />
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={t({
+                    id: "topbar.more",
+                    defaultMessage: "More options",
+                    description:
+                      "For screen readers, on the button with three dots at the right of the top bar that opens a menu.",
+                  })}
+                />
               }
             >
               <EllipsisIcon />
@@ -115,40 +158,108 @@ export function Topbar({
                 <>
                   <DropdownMenuItem onClick={() => exportSite(view.site)}>
                     <DownloadIcon />
-                    Export CSV
+                    {t({
+                      id: "topbar.export",
+                      defaultMessage: "Export CSV",
+                      description:
+                        "Menu item that downloads all hits of the site as a CSV file.",
+                    })}
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={onSettings}>
                     <SettingsIcon />
-                    Settings
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={onSecurity}>
-                    <KeyRoundIcon />
-                    Codes and passkeys
+                    {t({
+                      id: "topbar.settings",
+                      defaultMessage: "Settings",
+                      description: "Menu item that opens the settings page.",
+                    })}
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                 </>
               )}
               <DropdownMenuGroup>
-                <DropdownMenuLabel>Appearance</DropdownMenuLabel>
+                <DropdownMenuLabel>
+                  {t({
+                    id: "topbar.appearance",
+                    defaultMessage: "Appearance",
+                    description:
+                      "Heading in the menu above the choices Light, Dark and Same as system.",
+                  })}
+                </DropdownMenuLabel>
                 <DropdownMenuRadioGroup
                   value={theme}
-                  onValueChange={(t) => setTheme(t)}
+                  onValueChange={(next) => setTheme(next)}
                 >
                   <DropdownMenuRadioItem value="light">
-                    Light
+                    {t({
+                      id: "topbar.light",
+                      defaultMessage: "Light",
+                      description:
+                        "Menu choice under Appearance: dark text on a light background.",
+                    })}
                   </DropdownMenuRadioItem>
                   <DropdownMenuRadioItem value="dark">
-                    Dark
+                    {t({
+                      id: "topbar.dark",
+                      defaultMessage: "Dark",
+                      description:
+                        "Menu choice under Appearance: light text on a dark background.",
+                    })}
                   </DropdownMenuRadioItem>
                   <DropdownMenuRadioItem value="system">
-                    Same as system
+                    {t({
+                      id: "topbar.system",
+                      defaultMessage: "Same as system",
+                      description:
+                        "Menu choice under Appearance: follow the light or dark setting of the device.",
+                    })}
                   </DropdownMenuRadioItem>
                 </DropdownMenuRadioGroup>
               </DropdownMenuGroup>
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>
+                  <LanguagesIcon />
+                  {t({
+                    id: "topbar.language",
+                    defaultMessage: "Language",
+                    description:
+                      "Menu item that opens the list of languages of the dashboard.",
+                  })}
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent>
+                  <DropdownMenuRadioGroup
+                    value={language().code}
+                    onValueChange={(code) =>
+                      chooseLanguage(code as LanguageCode)
+                    }
+                  >
+                    {languages.map((l) => (
+                      <DropdownMenuRadioItem
+                        key={l.code}
+                        value={l.code}
+                        lang={l.code}
+                        dir={"rtl" in l ? "rtl" : "ltr"}
+                      >
+                        {l.name}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
               <DropdownMenuSeparator />
               <DropdownMenuItem onClick={owner ? onSignOut : onSignIn}>
                 {owner ? <LogOutIcon /> : <LogInIcon />}
-                {owner ? "Sign out" : "Sign in"}
+                {owner
+                  ? t({
+                      id: "topbar.signOut",
+                      defaultMessage: "Sign out",
+                      description: "Last item of the menu in the top bar.",
+                    })
+                  : t({
+                      id: "topbar.signIn",
+                      defaultMessage: "Sign in",
+                      description:
+                        "Last item of the menu in the top bar, shown to guests of a public dashboard.",
+                    })}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>

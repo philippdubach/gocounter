@@ -34,6 +34,7 @@ import {
   type AnswerEvent,
 } from "../src/machines/answer.ts"
 import { nextEdit, type Edit, type EditEvent } from "../src/machines/edit.ts"
+import { nextSaving, type Saving } from "../src/machines/saving.ts"
 
 // The states passed through, starting from the first one.
 function walk<S extends { state: string }, E>(
@@ -53,6 +54,7 @@ const settings = {
   chart: "line",
   summary: "shown",
   order: "",
+  theme: "stone",
 } as const
 const sites: SessionEvent = {
   type: "sites",
@@ -233,6 +235,78 @@ test("session: a guest can sign in, and the owner stays signed in", () => {
     { type: "signIn" }
   )
   assert.deepEqual(names, ["ready", "signedOut", "signingIn", "ready", "ready"])
+})
+
+test("session: a saved setting changes only that setting", () => {
+  const { last } = session({ state: "checking" }, sites, {
+    type: "settings",
+    settings: { chart: "bars" },
+  })
+  assert.equal(last.state, "ready")
+  assert.deepEqual(last.state === "ready" && last.viewer.settings, {
+    ...settings,
+    chart: "bars",
+  })
+  // Before the dashboard there is nothing to change.
+  const before = session(
+    { state: "signedOut" },
+    {
+      type: "settings",
+      settings: { chart: "bars" },
+    }
+  )
+  assert.equal(before.last.state, "signedOut")
+})
+
+type Choice = { a: string; b: string }
+
+test("saving: one request at a time, and the last change is sent last", () => {
+  const { names, last } = walk<
+    Saving<Choice>,
+    Parameters<typeof nextSaving<Choice>>[1]
+  >(nextSaving, { state: "saved" }, [
+    { type: "change", part: { a: "1" } },
+    { type: "change", part: { b: "1" } },
+    { type: "change", part: { b: "2" } },
+  ])
+  assert.deepEqual(names, ["saving", "saving", "saving"])
+  assert.deepEqual(last, {
+    state: "saving",
+    sending: { a: "1" },
+    waiting: { b: "2" },
+  })
+  const after = walk(nextSaving<Choice>, last, [
+    { type: "done" },
+    { type: "done" },
+  ])
+  assert.deepEqual(after.names, ["saving", "saved"])
+})
+
+test("saving: a failure keeps what was not saved, and tries it again", () => {
+  const from: Saving<Choice> = {
+    state: "saving",
+    sending: { a: "1" },
+    waiting: { b: "1" },
+  }
+  const failed = nextSaving(from, { type: "failed", message: "No answer." })
+  assert.deepEqual(failed, {
+    state: "failed",
+    message: "No answer.",
+    unsent: { a: "1", b: "1" },
+  })
+  assert.deepEqual(nextSaving(failed, { type: "retry" }), {
+    state: "saving",
+    sending: { a: "1", b: "1" },
+    waiting: null,
+  })
+  // A new change sends the old ones with it.
+  assert.deepEqual(nextSaving(failed, { type: "change", part: { a: "2" } }), {
+    state: "saving",
+    sending: { a: "2", b: "1" },
+    waiting: null,
+  })
+  // An answer that comes late changes nothing.
+  assert.equal(nextSaving({ state: "saved" }, { type: "done" }).state, "saved")
 })
 
 test("session: still a guest after signing in means the cookie was dropped", () => {

@@ -2,7 +2,7 @@
 
 ## Run
 
-Needs Go 1.27 and a C compiler to build. The built dashboard is in `web`, so Node is only needed to change it.
+To build GoCounter, you need Go 1.27 and a C compiler. The built dashboard is in `web`, so you need Node only to change it.
 
 ```bash
 go build
@@ -32,7 +32,7 @@ To import, stop the server first:
 docker run --rm -v gocounter_data:/data -v ./access.log:/access.log:ro ghcr.io/philippdubach/gocounter import -site example.com /access.log
 ```
 
-`docker volume ls` shows the volume's name if yours is another one.
+If your volume has another name, `docker volume ls` shows it.
 
 ## Add to a site
 
@@ -43,9 +43,9 @@ docker run --rm -v gocounter_data:/data -v ./access.log:/access.log:ro ghcr.io/p
 - Single-page apps need nothing extra.
 - A page with a canonical link on the same site counts under that address.
 - `/about` and `/about/` are one page, shown as `/about`.
-- Query parameters are left out, because they can hold private data. If some of them make a different page, name them: `data-params="id,page"`.
+- The script leaves out query parameters, because they can hold private data. If some of them make a different page, name them: `data-params="id,page"`.
 - Count an event with `<button data-gocounter-event="signup">` or `gocounter('signup')`. An event can have one detail, such as which plan: `data-gocounter-detail="yearly"` or `gocounter('signup', 'yearly')`. To see the details, click the event in the dashboard.
-- Let the script count clicks by itself: `data-track="links,downloads,forms"`, or only some of them. They appear as the events "Outbound link", "Download" and "Form". Addresses come without their query parameters, and of a form only its name (or id, or the page it is on) is sent, never what someone typed.
+- Let the script count clicks by itself: `data-track="links,downloads,forms"`, or only some of them. They appear as the events "Outbound link", "Download" and "Form". Addresses come without their query parameters. For a form, the script sends only its name (or id, or the page it is on), never what someone typed.
 - Change what a page is called, or leave it out, with a function that is there before the script loads:
 
   ```html
@@ -62,9 +62,9 @@ docker run --rm -v gocounter_data:/data -v ./access.log:/access.log:ro ghcr.io/p
 - Leave yourself out: start the server with `-ignore-ip` and your address, or run `localStorage.setItem('gocounter-skip', '1')` in the browser console on your site.
 - To serve a copy of the script from your own site, for example with an integrity hash, say where it sends to: `data-endpoint="https://stats.example.com/api/event"`. After an update of GoCounter, update the copy too.
 - `data-omit="reading,speed"` stops the script from measuring reading time, page speed or both. The server's `-omit` only throws away what arrives.
-- Local addresses are ignored unless the script tag has `data-allow-local`.
+- The script ignores local addresses unless its tag has `data-allow-local`.
 
-Bots are not counted, nor are visits from the addresses in `spammers.txt`, a [public list](https://github.com/matomo-org/referrer-spam-list) of sites that send fake visits. To update the list, replace the file and build again.
+GoCounter does not count bots, or visits sent by the sites in `spammers.txt`, a [public list](https://github.com/matomo-org/referrer-spam-list) of sites that send fake visits. To update the list, replace the file and build again.
 
 ### Custom fields
 
@@ -85,7 +85,7 @@ Say what you like about a page or its reader, and the dashboard shows visitors, 
   </script>
   ```
 
-- A page can have up to 20 values, and the dashboard shows the 12 fields with the most visitors. Fields begin to count when you add them, not for earlier visits.
+- A page can have up to 20 values, and the dashboard shows the 12 fields with the most visitors. Fields count only from the time you add them.
 - Don't send names, email addresses or customer numbers of your readers. GoCounter stores fields as they are, and guests of a public site see them.
 
 ## Count without the script
@@ -104,7 +104,7 @@ curl https://stats.example.com/api/hits \
   -d '{"site": "example.com", "hits": [{"path": "/buy", "event": "paid", "ip": "192.0.2.7", "userAgent": "Mozilla/5.0 …"}]}'
 ```
 
-Up to 1000 hits per request; if one is wrong, none is counted. Each needs a `path`. Optional are `title`, `event` (without it, the hit is a page view), `detail` of the event, `ref`, `source`, `campaign`, `fields` (such as `{"author": "Ann"}`), `language`, `width` and `time` (such as `2026-12-15T10:00:00Z`). To tell visitors apart, send `ip` and `userAgent`, which also joins the hit to what the script counted that day, or a `visitor` id of your own. With none of them, every hit is a new visitor.
+Send up to 1000 hits per request; if one is wrong, GoCounter counts none. Each needs a `path`. Optional are `title`, `event` (without it, the hit is a page view), `detail` of the event, `ref`, `source`, `campaign`, `fields` (such as `{"author": "Ann"}`), `language`, `width` and `time` (such as `2026-12-15T10:00:00Z`). To tell visitors apart, send `ip` and `userAgent`, which also joins the hit to what the script counted that day, or a `visitor` id of your own. With none of them, every hit is a new visitor.
 
 **From log files** of nginx and Apache (common and combined format) or Caddy (JSON), also gzipped. Stop the server, then:
 
@@ -112,34 +112,36 @@ Up to 1000 hits per request; if one is wrong, none is counted. Each needs a `pat
 ./gocounter import -site example.com access.log
 ```
 
-This counts pages that were delivered, not files, errors or bots. You can import overlapping files or the same one again: lines added before are left out. Add `-params id` if a query parameter makes a different page, and the same `-geoip`, `-omit` and `-ignore-ip` as for `serve`. Visits that the script also counted count twice.
+This counts pages that were delivered, not files, errors or bots. You can import overlapping files or the same one again: GoCounter skips lines it added before. Add `-params id` if a query parameter makes a different page, and the same `-geoip`, `-omit` and `-ignore-ip` as for `serve`. Visits that the script also counted count twice.
 
 ## Choose what to collect
 
 - `-omit country,language` leaves things out for good. It knows `visitor`, `referrer`, `country`, `region`, `language`, `browser`, `system`, `device`, `reading` and `speed`. Without `visitor`, every view counts as a visitor of its own.
 - `-ignore-ip 192.0.2.7,2001:db8:1:2::/64` does not count these addresses and networks. For IPv6, use the network (`/64`), because the rest of the address changes.
-- `-keep-days 400` deletes older hits of all sites, imported ones too, when the server starts and every hour. They cannot be brought back, except from an export. To compare with the year before, keep at least 730 days.
+- `-keep-days 400` deletes older hits of all sites, imported ones too, when the server starts and every hour. Only an export brings them back. To compare with the year before, keep at least 730 days.
 
 ## Choose how the dashboard looks
 
-In the menu at the top right, under Settings, choose the period that the dashboard opens with: today, the last 24 hours, 7, 30 or 90 days, or 12 months. It starts as 30 days, and holds for all sites, on every device and for guests of public sites. A link or bookmark with a period of its own keeps that one.
+Settings, in the menu at the top right, is a page of its own. Every choice there saves at once. Choose the period that the dashboard opens with: today, the last 24 hours, 7, 30 or 90 days, or 12 months. It starts as 30 days, and holds for all sites, on every device and for guests of public sites. A link or bookmark with a period of its own keeps that one.
 
-There you also choose whether the chart is a line or bars, and whether the dashboard begins with the summary in words. Without it, filters and the title of an open page still show. "Order of the page" moves the parts below the summary up and down.
+There you also pick one of eight colour themes. Classic has the colours and font of GoatCounter. Light or dark stays a choice of each device, in the menu. You also choose whether the chart is a line or bars, and whether the dashboard begins with the summary in words. Without it, filters and the title of an open page still show. "Order of the page" moves the parts below the summary up and down.
 
-The site's name at the top left leads back to this first view from anywhere, without filters.
+From anywhere, the site's name at the top left leads back to the view the dashboard opens with, without filters.
+
+The dashboard speaks English (American or British), German, Spanish, French, Brazilian Portuguese, Indonesian and simplified Chinese. It follows the browser's language until you pick another under Language in the menu; each device keeps its own choice. Dates and numbers follow the language too. Messages from the server, such as a wrong password, stay in English.
 
 "Today" begins at midnight. "Last 24 hours" is the hour in progress and the 23 before it; a visitor who was there before and after midnight counts twice in it, because visitors are counted by day.
 
 ## Sign in with codes or passkeys
 
-A password alone can leak. Under "Codes and passkeys" in the menu at the top right, add one or both of these. Each change asks for the password.
+A password alone can leak. Under "Sign-in" on the Settings page, add one or both of these. Each change asks for the password.
 
 - **Authenticator codes:** scan the QR code with an app such as 1Password, Google Authenticator or Aegis. From then on the password also needs the six digits that the app shows. You also get eight recovery codes, each of which works once in place of a code, for when you lose your phone.
 - **Passkeys:** sign in with a fingerprint, a face or a device PIN, without password or code. A passkey works only at the address where you added it, so add another one if your address changes. Passkeys need HTTPS, or `localhost` on your own computer: through an SSH tunnel, open http://localhost:8080 instead of http://127.0.0.1:8080.
 
 A passkey does not switch the password off. Turn on codes too, so that a leaked password is not enough.
 
-Turning on codes and removing a passkey sign out your other devices. The key for `GOCOUNTER_API_KEY` is not affected.
+Turning on codes and removing a passkey sign out your other devices. They do not change the key in `GOCOUNTER_API_KEY`.
 
 If you cannot sign in any more, stop the server and run this. It turns codes off, removes all passkeys and ends all sessions; the password stays:
 
@@ -151,10 +153,11 @@ The secret of the app is in the database, so keep copies of that file as safe as
 
 ## Goals, notes and comparisons
 
-- **Goals**: under Goals, choose Add goal and name an event or a page, such as `/thank-you` or `subscribe*`, where `*` stands for anything. A goal covers the past too. Every list then shows how many of its visitors reached the goal; click another goal to switch. Up to 20 for each site.
-- **Notes** mark a day in the chart, such as "Moved to a new host". Guests of a public site don't see them.
-- **First days**, next to Pages, shows how many visitors up to five posts had gathered after the same number of days. It begins with the newest posts.
-- **How far people read** appears when you click a page: the share of readers who reached each part of it.
+- To add a goal, choose Add goal under Goals and name an event or a page, such as `/thank-you` or `subscribe*`, where `*` stands for anything. A goal covers the past too. Every list then shows how many of its visitors reached the goal; click another goal to switch. Each site can have up to 20.
+- Notes mark a day in the chart, such as "Moved to a new host". Guests of a public site don't see them.
+- "First days", next to Pages, shows how many visitors up to five posts had gathered after the same number of days. It begins with the newest posts.
+- Click a page in the list of pages to see where its visitors came from. "Show only this page" below that shows the dashboard for the page alone.
+- The dashboard of one page shows how far people read: the share of readers who reached each part of it.
 
 Goals and notes are in the database but not in the CSV export.
 
@@ -164,9 +167,11 @@ Google tells only the owner of a site what people searched for. To see it in the
 
 1. In the [Google Cloud console](https://console.cloud.google.com), create a project, turn on the "Google Search Console API", create a service account, and download a key for it (JSON).
 2. In [Search Console](https://search.google.com/search-console), open Settings, then Users and permissions, and add the service account's email address with restricted access.
-3. Start the server with `-search-console key.json`, and keep that file as safe as a password.
+3. In GoCounter, open Settings, then Search terms, and add the key file. GoCounter checks the key with Google and says which of your sites the account may read. It can take a few minutes before Search Console accepts a new service account in step 2.
 
-GoCounter asks Google when you look, and stores nothing. Google learns which days, page and country you looked at, and nothing about your visitors. Its numbers are two to three days behind, leave out rare searches, and follow only the filters for page and country. Guests don't see them.
+The key stays in the database, so keep backups of it as safe as a password. Instead of Settings, you can start the server with `-search-console key.json`; the key then comes from that file, and Settings shows it without a way to change it.
+
+GoCounter asks Google when you look, and stores no answers. Google learns which days, page and country you looked at, and nothing about your visitors. Its numbers are two to three days behind, leave out rare searches, and follow only the filters for page and country. Guests don't see them.
 
 ## Mail
 
@@ -175,14 +180,14 @@ GOCOUNTER_SMTP='smtp://user:password@mail.example.com:587' ./gocounter serve -si
   -mail-to you@example.com -mail-link https://stats.example.com -mail-tz Europe/Zurich
 ```
 
-- A **weekly report** for each site comes on Monday after 8:00. If the server was off, it comes later. The first one comes as soon as you turn mail on.
-- An **alert** comes when a site had at least 20 visitors within an hour and five times as many as usual at that time of day, at most every twelve hours.
+- Each site gets a weekly report on Monday after 8:00, or later if the server was off. The first one arrives as soon as you turn mail on.
+- An alert comes when a site had at least 20 visitors within an hour and five times as many as usual at that time of day, at most every twelve hours.
 
 `-mail weekly` or `-mail alerts` sends only one of them. `-mail-from` sets the sender. For port 465, write `smtps://`. If the password has characters such as `@` or `/`, write them percent-encoded.
 
 ## Show statistics to everyone
 
-Add `-public example.com` to let anyone read that site's dashboard without signing in. They can filter but not export or change anything, and they don't see the names of your other sites. Filters can narrow a small site down to a single visit, so think twice about sites with few visitors.
+Add `-public example.com` to let anyone read that site's dashboard without signing in. They can filter but not export or change anything, and they don't see the names of your other sites. Filters can narrow a small site down to a single visit, so take care with sites that have few visitors.
 
 ## Show a visitor counter
 
@@ -207,7 +212,7 @@ The answer has `visitors` and `views`, both since GoCounter began to count, and 
 
 ## Delete or merge pages
 
-Click a page in the dashboard, then open the menu next to its title. Merging moves all its visits to another address, for example after you renamed the page. Both change the whole history, not only the period shown, and cannot be undone, so export first.
+Click a page in the dashboard, choose "Show only this page", then open the menu next to its title. Merging moves all its visits to another address, for example after you renamed the page. Both change the whole history, not only the period shown, and you cannot undo them, so export first.
 
 ## Import from GoatCounter
 
@@ -228,18 +233,18 @@ If you also have a CSV, import it afterwards. It takes the place of the totals f
 ./gocounter import -site example.com goatcounter-export.csv.gz
 ```
 
-You can import a file again, or a history in several parts: each file replaces only what an earlier import added for the same time. Hits from after GoCounter itself began to count are left out, so you can run both for a while; `-overlap` imports them too. If your browser unpacked the zip file, give the folder. If you use `-keep-days`, older hits are deleted again when the server starts.
+You can import a file again, or a history in several parts: each file replaces only what an earlier import added for the same time. The import leaves out hits from after GoCounter itself began to count, so you can run both for a while; `-overlap` imports them too. If your browser unpacked the zip file, give the folder. If you use `-keep-days`, the server deletes older hits again when it starts.
 
 What is different about imported hits:
 
-- **From JSON**, someone who reads three pages counts as three visitors, as in GoatCounter. Visitors therefore drop where GoCounter's own count begins. Bounce rate and entry pages are unknown.
-- **From JSON**, the numbers for each page, browser, country and so on are exact, but GoatCounter does not say which belong together. If you filter by two of them, such as Firefox and Germany, the result is an estimate.
-- **From CSV**, languages are missing.
-- **From both**, reading times, page speed, fields and the names in `utm_campaign` are missing; `utm_source` is there as the source.
+- From JSON, someone who reads three pages counts as three visitors, as in GoatCounter. Visitors therefore drop where GoCounter's own count begins. Bounce rate and entry pages are unknown.
+- From JSON, the numbers for each page, browser, country and so on are exact, but GoatCounter does not say which belong together. If you filter by two of them, such as Firefox and Germany, the result is an estimate.
+- From CSV, languages are missing.
+- From both, reading times, page speed, fields and the names in `utm_campaign` are missing; `utm_source` is there as the source.
 
 ## What the numbers mean
 
-- **Visitors**: distinct people per day. Someone who returns the next day counts again, because the key behind visitor ids changes daily (at midnight UTC) and the old one is discarded.
+- **Visitors**: distinct people per day. Someone who returns the next day counts again, because the key behind visitor ids changes daily (at midnight UTC) and GoCounter throws the old one away.
 - **Reading time**: seconds the page was visible, not counting time after a minute without input. The dashboard shows the median.
 - **Finished**: 90% of the article was on screen and the reader stayed at least 10 seconds. The script measures the page's only `<article>`, or the whole page if there are none or several.
 - **Goal**: visitors who reached it, each counted once a day. The share beside a source or page means those of its visitors who reached the goal the same day. If someone returns on another day to sign up, GoCounter cannot connect the two visits.
@@ -248,13 +253,13 @@ What is different about imported hits:
 - **Busiest times**: views in an average week, in your browser's time zone.
 - **Source**: how the visit began. A filter on "Hacker News" includes every page those visitors read that day.
 
-IP addresses and full user agents are used to make the visitor id and are not stored. Of versions, only the first number (browser) or two (system) are kept.
+GoCounter uses IP addresses and full user agents to make the visitor id, and does not store them. Of version numbers, it keeps only the first part for browsers and the first two parts for systems.
 
 ## Speed and memory
 
 GoCounter keeps each site's newest hits in memory too, five million across all sites. A view of 30 days takes about 18 ms on a laptop if the site has four million hits, and 2 ms if it has 60,000. With five million hits the program uses about 1.8 GB; with 60,000, about 50 MB.
 
-After a start, a large site needs some seconds to be read into memory (four million hits: 13 seconds). Until then, and for hits older than the newest five million, the database answers, which takes up to a second.
+After a start, GoCounter needs some seconds to read a large site into memory (four million hits: 13 seconds). Until then, and for hits older than the newest five million, the database answers, which takes up to a second.
 
 ## Back up
 
@@ -279,6 +284,18 @@ npm --prefix ui run build && go build
 ```
 
 Never edit `web` by hand; each build replaces it. For live reload, start GoCounter on port 8080 and run `npm --prefix ui run dev`. Add components with `npx shadcn@latest add <name>` inside `ui`.
+
+## Translate the dashboard
+
+Every text of the dashboard goes through `t()` in `ui/src/lib/i18n.ts`, and each language has a file in `ui/src/locales`. `npm --prefix ui run messages` lists all messages in `ui/i18n/messages.json`, each with its English text and a note on where it stands. `ui/i18n/glossary` holds the words each language uses for visitors, views and the like. After a change of text, run that command and add the new messages to every language.
+
+Translations into more languages are welcome. To add one:
+
+1. Add the language to `languages` in `ui/src/lib/i18n.ts`: its code, its name in that language, and `rtl: true` if it reads from right to left.
+2. Copy `ui/src/locales/en-US.json` to `ui/src/locales/<code>.json` and translate every message. Keep the names in braces, the tags such as `<strong>` and the `#` as they are, and give plurals the forms your language needs.
+3. Write `ui/i18n/glossary/<code>.md` with your words for the main terms, so that later texts use the same ones.
+4. Run `npm --prefix ui test`; it names any message that is missing or lost a value. Then build, pick the language in the menu and read through the dashboard.
+5. Open a pull request on [GitHub](https://github.com/philippdubach/gocounter). Corrections to an existing language are welcome the same way.
 
 ## Test
 

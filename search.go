@@ -28,11 +28,16 @@ import (
 )
 
 // Google keeps what people searched for to itself, except in Search Console.
-// GoCounter asks there when the owner looks and stores nothing. Google learns
+// GoCounter asks there when the owner looks and stores no answer. Google learns
 // which site, days, page and country were asked about, and nothing about visitors.
 
+// searchAPI is a variable so that tests can send its questions elsewhere.
+var searchAPI = "https://www.googleapis.com/webmasters/v3"
+
+// searchKeyMeta names the key file the owner gave in Settings, kept in meta.
+const searchKeyMeta = "search-console-key"
+
 const (
-	searchAPI   = "https://www.googleapis.com/webmasters/v3"
 	searchScope = "https://www.googleapis.com/auth/webmasters.readonly"
 	searchKept  = time.Hour // Google's numbers are days old anyway.
 )
@@ -73,6 +78,11 @@ func OpenSearchConsole(path string) (*SearchConsole, error) {
 	if err != nil {
 		return nil, err
 	}
+	return ParseSearchConsole(b)
+}
+
+// ParseSearchConsole reads the contents of such a key file.
+func ParseSearchConsole(b []byte) (*SearchConsole, error) {
 	var f struct {
 		Type     string `json:"type"`
 		Email    string `json:"client_email"`
@@ -311,11 +321,12 @@ func (a *App) handleSearch(w http.ResponseWriter, r *http.Request) {
 		Connected bool         `json:"connected"`
 		Terms     []SearchTerm `json:"terms"`
 	}
-	if a.search == nil {
+	c := a.search.get()
+	if c == nil {
 		writeJSON(w, answer{false, []SearchTerm{}})
 		return
 	}
-	terms, err := a.search.Terms(r.Context(), q)
+	terms, err := c.Terms(r.Context(), q)
 	var bad badInput
 	switch {
 	case errors.As(err, &bad):
@@ -328,4 +339,105 @@ func (a *App) handleSearch(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeJSON(w, answer{true, terms})
 	}
+}
+
+// searchLink is the connection to Search Console. The owner may change it in
+// Settings, unless the server was started with -search-console.
+type searchLink struct {
+	mu    sync.RWMutex
+	c     *SearchConsole // Nil if not connected.
+	fixed bool
+}
+
+func (l *searchLink) get() *SearchConsole {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	return l.c
+}
+
+// loadSearchKey connects with the key saved in Settings, if there is one.
+func (a *App) loadSearchKey() {
+	if a.search.fixed {
+		return
+	}
+	saved, err := a.store.Meta(searchKeyMeta)
+	if err != nil || saved == "" {
+		return
+	}
+	c, err := ParseSearchConsole([]byte(saved))
+	if err != nil {
+		slog.Error("search console key in settings", "err", err)
+		return
+	}
+	a.search.c = c
+}
+
+type searchState struct {
+	Account string   `json:"account"` // Empty if not connected.
+	Fixed   bool     `json:"fixed"`   // Set with -search-console.
+	Sites   []string `json:"sites"`   // Those Google shows to the account, after a change.
+}
+
+func (a *App) handleSearchConsole(w http.ResponseWriter, r *http.Request) {
+	s := searchState{Fixed: a.search.fixed, Sites: []string{}}
+	if c := a.search.get(); c != nil {
+		s.Account = c.email
+	}
+	writeJSON(w, s)
+}
+
+// handleSearchKey takes a key file from the owner. It keeps the key only if
+// Google accepts it, and says which sites the account may read.
+func (a *App) handleSearchKey(w http.ResponseWriter, r *http.Request) {
+	if a.search.fixed {
+		http.Error(w, "The server was started with -search-console. Change the key there.", http.StatusConflict)
+		return
+	}
+	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16<<10))
+	if err != nil {
+		http.Error(w, "This file is too big for a key file.", http.StatusBadRequest)
+		return
+	}
+	c, err := ParseSearchConsole(b)
+	if err != nil {
+		http.Error(w, "This is not the key file of a Google service account. Download a key in JSON from the service account's Keys tab.", http.StatusBadRequest)
+		return
+	}
+	sites := []string{}
+	for _, site := range a.sites {
+		_, err := c.property(r.Context(), site)
+		var bad badInput
+		switch {
+		case err == nil:
+			sites = append(sites, site)
+		case errors.As(err, &bad):
+		default:
+			slog.Warn("search console key", "err", err)
+			http.Error(w, "Google did not accept this key. Check that the Google Search Console API is on in the key's project.", http.StatusBadGateway)
+			return
+		}
+	}
+	if err := a.store.SetMeta(searchKeyMeta, string(b)); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	a.search.mu.Lock()
+	a.search.c = c
+	a.search.mu.Unlock()
+	writeJSON(w, searchState{Account: c.email, Sites: sites})
+}
+
+func (a *App) handleSearchKeyDelete(w http.ResponseWriter, r *http.Request) {
+	if a.search.fixed {
+		http.Error(w, "The server was started with -search-console. Change the key there.", http.StatusConflict)
+		return
+	}
+	if err := a.store.SetMeta(searchKeyMeta, ""); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	a.search.mu.Lock()
+	a.search.c = nil
+	a.search.mu.Unlock()
+	w.WriteHeader(http.StatusNoContent)
 }

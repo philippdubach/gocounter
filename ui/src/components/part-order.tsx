@@ -1,69 +1,142 @@
 import { useState } from "react"
 import { ArrowDownIcon, ArrowUpIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { moved, orderOf, parts, partsIn } from "@/lib/parts"
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemTitle,
+} from "@/components/ui/item"
+import { t } from "@/lib/i18n"
+import { moved, parts, type Part } from "@/lib/parts"
 
-// The order of the page's parts, as a field of a form.
-export function PartOrder({ name, order }: { name: string; order: string }) {
-  const [list, setList] = useState(() => partsIn(order))
+// The order of the page's parts.
+export function PartOrder({
+  list,
+  onChange,
+}: {
+  list: Part[]
+  onChange: (list: Part[]) => void
+}) {
   const [said, setSaid] = useState("")
-  const value = orderOf(list)
+  const usual = list.every((p, i) => p === parts[i])
 
   function move(from: number, to: number) {
     const next = moved(list, from, to)
     if (next === list) return
-    setList(next)
-    setSaid(`${list[from].label}: now ${to + 1} of ${list.length}`)
+    onChange(next)
+    setSaid(
+      t(
+        {
+          id: "partOrder.moved",
+          defaultMessage: "{part}: now {place} of {count}",
+          description:
+            "Read by screen readers after a part of the dashboard moved. part is its name, such as Pages; place is its new position, such as 3; count is how many parts there are, such as 10.",
+        },
+        { part: list[from].label, place: to + 1, count: list.length }
+      )
+    )
   }
 
   return (
-    <fieldset>
-      <legend className="mb-2 text-sm font-medium">Order of the page</legend>
-      <input type="hidden" name={name} value={value} />
-      <ol>
+    <div className="grid gap-3">
+      <ItemGroup className="gap-1">
         {list.map((p, i) => (
-          <li key={p.key} className="flex items-center gap-0.5 text-sm">
-            <span className="min-w-0 flex-1 truncate">{p.label}</span>
-            {/* Not disabled at the ends, because that would lose the focus. */}
-            {(
-              [
-                ["up", i - 1, i === 0],
-                ["down", i + 1, i === list.length - 1],
-              ] as const
-            ).map(([way, to, end]) => (
-              <Button
-                key={way}
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label={`Move ${way}: ${p.label}`}
-                aria-disabled={end}
-                className="text-muted-foreground aria-disabled:opacity-30"
-                onClick={() => move(i, to)}
-              >
-                {way === "up" ? <ArrowUpIcon /> : <ArrowDownIcon />}
-              </Button>
-            ))}
-          </li>
+          <Item key={p.key} variant="outline" size="xs">
+            <ItemContent>
+              <ItemTitle>{p.label}</ItemTitle>
+              <ItemDescription>
+                {p.wide
+                  ? t({
+                      id: "partOrder.fullWidth",
+                      defaultMessage: "Full width",
+                      description:
+                        "Below the name of a part of the dashboard in the list that orders them: it takes the whole width of the page.",
+                    })
+                  : t({
+                      id: "partOrder.halfWidth",
+                      defaultMessage: "Half width",
+                      description:
+                        "Below the name of a part of the dashboard in the list that orders them: it takes half the width of the page.",
+                    })}
+              </ItemDescription>
+            </ItemContent>
+            <ItemActions>
+              {/* Not disabled at the ends, because that would lose the focus. */}
+              {(
+                [
+                  ["up", i - 1, i === 0],
+                  ["down", i + 1, i === list.length - 1],
+                ] as const
+              ).map(([way, to, end]) => (
+                <Button
+                  key={way}
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={
+                    way === "up"
+                      ? t(
+                          {
+                            id: "partOrder.moveUp",
+                            defaultMessage: "Move up: {part}",
+                            description:
+                              "Screen-reader label of an arrow button that moves a part of the dashboard one place up. part is its name, such as Pages.",
+                          },
+                          { part: p.label }
+                        )
+                      : t(
+                          {
+                            id: "partOrder.moveDown",
+                            defaultMessage: "Move down: {part}",
+                            description:
+                              "Screen-reader label of an arrow button that moves a part of the dashboard one place down. part is its name, such as Pages.",
+                          },
+                          { part: p.label }
+                        )
+                  }
+                  aria-disabled={end}
+                  className="text-muted-foreground aria-disabled:opacity-30"
+                  onClick={() => move(i, to)}
+                >
+                  {way === "up" ? <ArrowUpIcon /> : <ArrowDownIcon />}
+                </Button>
+              ))}
+            </ItemActions>
+          </Item>
         ))}
-      </ol>
+      </ItemGroup>
       <p role="status" className="sr-only">
         {said}
       </p>
-      {value !== "" && (
+      {!usual && (
         <Button
           type="button"
-          variant="ghost"
+          variant="outline"
           size="sm"
-          className="mt-1 -ml-2.5 text-muted-foreground"
+          className="justify-self-start"
           onClick={() => {
-            setList([...parts])
-            setSaid("The usual order is back")
+            onChange([...parts])
+            setSaid(
+              t({
+                id: "partOrder.usualBack",
+                defaultMessage: "The usual order is back",
+                description:
+                  "Read by screen readers after the owner restored the usual order of the dashboard's parts.",
+              })
+            )
           }}
         >
-          Back to the usual order
+          {t({
+            id: "partOrder.useUsual",
+            defaultMessage: "Use the usual order",
+            description:
+              "Button below the list of the dashboard's parts that restores their usual order.",
+          })}
         </Button>
       )}
-    </fieldset>
+    </div>
   )
 }

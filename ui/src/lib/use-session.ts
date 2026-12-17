@@ -1,5 +1,12 @@
 import { useEffect, useReducer, type Dispatch } from "react"
-import { nextSession, type SessionEvent, type Viewer } from "@/machines/session"
+import {
+  nextSession,
+  type Session,
+  type SessionEvent,
+  type Settings,
+  type Viewer,
+} from "@/machines/session"
+import { t } from "./i18n.ts"
 import { passkeySignIn } from "./passkeys"
 import { get, HTTPError, post, reason } from "./stats"
 
@@ -13,13 +20,35 @@ async function check(dispatch: Dispatch<SessionEvent>) {
     else
       dispatch({
         type: "failed",
-        message: `Could not load statistics. ${reason(e)}`,
+        message: t(
+          {
+            id: "session.notLoaded",
+            defaultMessage: "Could not load statistics. {reason}",
+            description:
+              "Shown in place of the dashboard when it could not load. reason is a sentence such as “The server did not answer. Check that GoCounter is running.”",
+          },
+          { reason: reason(e) }
+        ),
       })
   }
 }
 
 export function useSession() {
-  const [session, dispatch] = useReducer(nextSession, { state: "checking" })
+  const [session, dispatch] = useReducer(
+    (now: Session, event: SessionEvent) =>
+      nextSession(
+        now,
+        event,
+        t({
+          id: "session.noCookie",
+          defaultMessage:
+            "The browser did not keep the sign-in. Allow cookies for this site.",
+          description:
+            "Error below the sign-in form when the password was right but the browser dropped the sign-in cookie.",
+        })
+      ),
+    { state: "checking" }
+  )
   useEffect(() => void check(dispatch), [])
 
   return {
@@ -57,13 +86,22 @@ export function useSession() {
       } catch (e) {
         dispatch({
           type: "failed",
-          message: `You are still signed in. ${reason(e)}`,
+          message: t(
+            {
+              id: "session.stillSignedIn",
+              defaultMessage: "You are still signed in. {reason}",
+              description:
+                "Shown when signing out failed. reason is a sentence such as “The server did not answer. Check that GoCounter is running.”",
+            },
+            { reason: reason(e) }
+          ),
         })
       }
     },
     askSignIn: () => dispatch({ type: "signIn" }),
     back: () => dispatch({ type: "back" }),
-    changed: (viewer: Viewer) => dispatch({ type: "sites", viewer }),
+    settingsSaved: (settings: Partial<Settings>) =>
+      dispatch({ type: "settings", settings }),
     expired: () => dispatch({ type: "refused" }),
   }
 }

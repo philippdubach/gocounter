@@ -427,7 +427,7 @@ func readGoatJSON(site string, dir fs.FS, regions map[string]string, fn func(Eve
 		return err
 	}
 	if !strings.HasPrefix(version, "1.") {
-		return fmt.Errorf("this GoatCounter export has version %q, but only 1 is known", version)
+		return fmt.Errorf("this GoatCounter export has version %q, but GoCounter reads only version 1", version)
 	}
 
 	names := goatNames{map[int]goatPage{}, map[int]goatRef{}, map[int]goatSystem{}, map[int]goatSystem{}}

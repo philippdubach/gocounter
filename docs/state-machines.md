@@ -1,12 +1,12 @@
 # State machines
 
-Every part of GoCounter that can be in more than two situations, and what moves it on. The code is the authority; each section names the file.
+Every part of GoCounter that can be in more than two situations, and what moves it on. Where this page and the code differ, the code is right. Each section names its file.
 
 ## Dashboard
 
 ### Session: `ui/src/machines/session.ts`
 
-From opening the page to the dashboard. Shown as `main[data-state]` until the state is `ready`; then `<main>` shows the report's state.
+From opening the page to the dashboard. `<main>` carries this state in `data-state` until it is `ready`, and the report's state after that.
 
 ```mermaid
 stateDiagram-v2
@@ -28,7 +28,7 @@ stateDiagram-v2
   checkingCode --> ready: sites
   checkingCode --> codeRejected: failed
   checkingCode --> rejected: refused (no cookie)
-  ready --> ready: sites (a setting changed)
+  ready --> ready: settings (the owner saved one)
   ready --> signedOut: refused (signed out or expired)
   ready --> failed: failed (signing out did not work)
   ready --> signedOut: signIn (a guest of a public site)
@@ -83,7 +83,7 @@ stateDiagram-v2
 
 ### Edit: `ui/src/machines/edit.ts`
 
-A dialog that changes something on the server: deleting or merging a page, a goal, a note, the settings, and how to sign in. `ui/src/lib/use-edit.ts` sends the request; the dialog carries the state.
+A dialog that changes something on the server: deleting or merging a page, a goal, a note, and how to sign in. `ui/src/lib/use-edit.ts` sends the request; the dialog carries the state.
 
 ```mermaid
 stateDiagram-v2
@@ -98,6 +98,23 @@ stateDiagram-v2
 ```
 
 While `working`, the dialog cannot be closed, because the change may already be made; `task` says which button was pressed. `opened` counts the openings and is the form's key: each opening starts with a fresh form, and a failed one keeps what was typed.
+
+### Saving: `ui/src/machines/saving.ts`
+
+The settings page saves each choice as it is made. `ui/src/lib/use-saving.ts` sends one request at a time, so that the last choice is also the last to arrive; the status beside the heading carries the state.
+
+```mermaid
+stateDiagram-v2
+  [*] --> saved
+  saved --> saving: change
+  saving --> saving: change (waits for the request on its way)
+  saving --> saving: done (sends what waited)
+  saving --> saved: done
+  saving --> failed: failed
+  failed --> saving: retry, or change
+```
+
+A failure keeps every choice that did not arrive, and the next try sends them together. The page shows the choices at once, before the server has them.
 
 ### Answer: `ui/src/machines/answer.ts`
 
@@ -127,7 +144,8 @@ Asking nothing leads back to `idle` from anywhere. An answer to an earlier quest
 |---|---|---|
 | Search | `closed`, `open` with its text | `palette.tsx` |
 | Copy button | `idle`, `copied` for two seconds, `failed` | `copy-block.tsx` |
-| Codes and passkeys | `closed`, `open` | `App.tsx` |
+| Screen | `dashboard`, `settings` (the owner only), from `?screen=` | `lib/view.ts` |
+| Open page | none, or one page with its sources | `breakdown.tsx` |
 | Recovery codes | `hidden`, `shown` with the codes | `security.tsx` |
 | Chart | `empty`, `chart`, `table` | `metrics-chart.tsx` |
 | Search terms | `notConnected`, `nothing`, `terms` | `search-terms.tsx` |
@@ -212,7 +230,7 @@ stateDiagram-v2
   ready --> none: hits were deleted, merged, imported or restored
 ```
 
-With up to 200,000 hits, a view waits for `building` to end.
+On a site with up to 200,000 hits, a view waits for `building` to end.
 
 ### Mail: `mailState` in `mail.go`
 
@@ -238,11 +256,11 @@ stateDiagram-v2
   signedIn --> signedOut: the token expired, or Google refused it
 ```
 
-After an early refusal, GoCounter signs in and asks once more. If Google refuses a property, its list of properties is forgotten and read again with the next question.
+After an early refusal, GoCounter signs in and asks once more. If Google refuses a property, GoCounter forgets the list of properties and reads it again with the next question.
 
 ### Single steps
 
-- Restoring an export, deleting a page and merging one are each a single transaction too.
 - An import replaces the earlier one from the same time in one transaction: either all rows change or none.
+- Restoring an export, deleting a page and merging one are each a single transaction too.
 - A hit is a `view`, an `event`, an `engage` or a `speed` (`hitKind` in `ingest.go`).
 - A goal is reached by an `event` or a `page` (`goalKind` in `goals.go`).

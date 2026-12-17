@@ -70,7 +70,7 @@ func NewAuth(store *Store, password, ipHeader string) (*Auth, error) {
 	if saved != "" {
 		if err := json.Unmarshal([]byte(saved), &a.factors); err != nil {
 			// Going on would let the password alone in.
-			return nil, fmt.Errorf("the saved sign-in settings cannot be read (%w); \"gocounter reset-signin\" removes them", err)
+			return nil, fmt.Errorf("the saved sign-in settings cannot be read (%w); run \"gocounter reset-signin\" to remove them", err)
 		}
 	}
 	return a, nil
@@ -163,7 +163,7 @@ func refuse(w http.ResponseWriter, err error) {
 	var r refusal
 	if !errors.As(err, &r) {
 		slog.Error("sign-in", "err", err)
-		r = refusal{http.StatusInternalServerError, "That did not work, because the server had an error. Its log says which."}
+		r = refusal{http.StatusInternalServerError, "That did not work because of an error on the server. Its log has the reason."}
 	}
 	http.Error(w, r.text, r.status)
 }

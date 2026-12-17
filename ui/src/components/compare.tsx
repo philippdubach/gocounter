@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import { PlusIcon, XIcon } from "lucide-react"
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts"
 import { AnswerPanel } from "@/components/answer-panel"
@@ -20,6 +20,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover"
+import { t } from "@/lib/i18n"
 import { compact, count, dayMonth, type Stats } from "@/lib/stats"
 import { useAnswer } from "@/lib/use-answer"
 import type { View } from "@/lib/view"
@@ -50,7 +51,12 @@ export function Compare({ stats, view }: { stats: Stats; view: View }) {
     <AnswerPanel
       answer={answer}
       retry={retry}
-      loading="Loading…"
+      loading={t({
+        id: "compare.loading",
+        defaultMessage: "Loading…",
+        description:
+          "Shown while the chart that compares the first days of pages loads.",
+      })}
       className="grid h-80 place-items-center"
     >
       {(runs) => (
@@ -93,8 +99,21 @@ function Runs({
   return (
     <div className="grid gap-4">
       <p className="text-sm text-pretty text-muted-foreground">
-        Visitors each page gathered since its first day
-        {chosen ? "." : ", for the newest pages with at least ten views."}
+        {chosen
+          ? t({
+              id: "compare.intro.chosen",
+              defaultMessage:
+                "Visitors each page gathered since its first day.",
+              description:
+                "Sentence above a chart that compares several pages, each counted from the first day it had visitors.",
+            })
+          : t({
+              id: "compare.intro.newest",
+              defaultMessage:
+                "Visitors each page gathered since its first day, for the newest pages with at least ten views.",
+              description:
+                "Sentence above a chart that compares several pages, each counted from the first day it had visitors. Used before someone chooses the pages.",
+            })}
       </p>
       {lines.length > 0 && (
         <ChartContainer
@@ -106,7 +125,16 @@ function Runs({
           <LineChart
             data={points}
             margin={{ top: 8, right: 8, bottom: 0, left: 0 }}
-            title={`Visitors in the first ${span} days`}
+            title={t(
+              {
+                id: "compare.title",
+                defaultMessage:
+                  "Visitors in the first {days, plural, one {# day} other {# days}}",
+                description:
+                  "Title of the chart that compares the first days of pages, for screen readers. days is 7, 30 or 90.",
+              },
+              { days: span }
+            )}
           >
             <CartesianGrid vertical={false} />
             <XAxis
@@ -116,7 +144,17 @@ function Runs({
               axisLine={false}
               tickMargin={10}
               minTickGap={40}
-              tickFormatter={(d: number) => `Day ${d}`}
+              tickFormatter={(d: number) =>
+                t(
+                  {
+                    id: "compare.day",
+                    defaultMessage: "Day {day}",
+                    description:
+                      "Label on the horizontal axis and in the tooltip of the chart that compares the first days of pages. day is the number of the day since the page's first, such as 1 or 14.",
+                  },
+                  { day: d }
+                )
+              }
             />
             <YAxis
               width="auto"
@@ -134,7 +172,17 @@ function Runs({
               content={
                 <ChartTooltipContent
                   className="max-w-80 bg-popover"
-                  labelFormatter={(_, p) => `Day ${p[0]?.payload.day}`}
+                  labelFormatter={(_, p) =>
+                    t(
+                      {
+                        id: "compare.day",
+                        defaultMessage: "Day {day}",
+                        description:
+                          "Label on the horizontal axis and in the tooltip of the chart that compares the first days of pages. day is the number of the day since the page's first, such as 1 or 14.",
+                      },
+                      { day: p[0]?.payload.day }
+                    )
+                  }
                   formatter={(v, name) => {
                     const l = lines.find((l) => l.key === name)
                     return (
@@ -143,7 +191,7 @@ function Runs({
                         <span className="min-w-0 truncate text-muted-foreground">
                           {l?.title || l?.path}
                         </span>
-                        <span className="ml-auto font-semibold text-foreground tabular-nums">
+                        <span className="ms-auto font-semibold text-foreground tabular-nums">
                           {count(Number(v))}
                         </span>
                       </span>
@@ -179,21 +227,53 @@ function Runs({
             <span className="min-w-0 truncate">{l.title || l.path}</span>
             <span className="shrink-0 text-muted-foreground max-sm:hidden">
               {l.older
-                ? "older than these statistics"
-                : `since ${dayMonth(new Date(l.first))}`}
+                ? t({
+                    id: "compare.older",
+                    defaultMessage: "older than these statistics",
+                    description:
+                      "Next to a page in the list below the chart that compares pages: its first day lies before the oldest data. Lower case if the language allows.",
+                  })
+                : t(
+                    {
+                      id: "compare.since",
+                      defaultMessage: "since {day}",
+                      description:
+                        "Next to a page in the list below the chart that compares pages. day is its first day, such as “3 May”. Lower case if the language allows.",
+                    },
+                    { day: dayMonth(new Date(l.first)) }
+                  )}
             </span>
-            <span className="ml-auto shrink-0 tabular-nums">
-              {count(l.days.at(-1) ?? 0)}
-              <span className="text-muted-foreground">
-                {" "}
-                after {l.days.length} {l.days.length === 1 ? "day" : "days"}
-              </span>
+            <span className="ms-auto shrink-0 tabular-nums">
+              {t(
+                {
+                  id: "compare.after",
+                  defaultMessage:
+                    "{visitors} <muted>after {days, plural, one {# day} other {# days}}</muted>",
+                  description:
+                    "At the end of a page's row below the chart that compares pages. visitors is a number such as 1,204, days a number such as 30; the part in <muted> is grey.",
+                },
+                {
+                  visitors: count(l.days.at(-1) ?? 0),
+                  days: l.days.length,
+                  muted: (chunks: ReactNode[]) => (
+                    <span className="text-muted-foreground">{chunks}</span>
+                  ),
+                }
+              )}
             </span>
             <Button
               variant="ghost"
               size="icon-sm"
               className="text-muted-foreground"
-              aria-label={`Remove ${l.title || l.path}`}
+              aria-label={t(
+                {
+                  id: "compare.remove",
+                  defaultMessage: "Remove {page}",
+                  description:
+                    "Button with an X icon that removes a page from the comparison, read by screen readers. page is a title or path such as /blog/.",
+                },
+                { page: l.title || l.path }
+              )}
               disabled={lines.length === 1}
               onClick={() => place(places.indexOf(l.path), null)}
             >
@@ -204,7 +284,13 @@ function Runs({
       </ul>
       {lines.length === 0 && (
         <p className="text-sm text-muted-foreground">
-          No page is new enough yet. Add the ones you want to compare.
+          {t({
+            id: "compare.none",
+            defaultMessage:
+              "No page is new enough yet. Add the ones you want to compare.",
+            description:
+              "Shown instead of the chart that compares pages when no page is new enough.",
+          })}
         </p>
       )}
       <div className="flex flex-wrap items-center gap-1">
@@ -214,7 +300,16 @@ function Runs({
           disabled={free < 0}
           onAdd={(path) => place(free, path)}
         />
-        <div role="group" aria-label="Days to compare" className="ml-auto flex">
+        <div
+          role="group"
+          aria-label={t({
+            id: "compare.span",
+            defaultMessage: "Days to compare",
+            description:
+              "Name of a group of buttons (7 days, 30 days, 90 days) below the chart that compares pages, read by screen readers.",
+          })}
+          className="ms-auto flex"
+        >
           {spans.map((s) => (
             <Button
               key={s}
@@ -224,7 +319,15 @@ function Runs({
               aria-pressed={s === span}
               onClick={() => setSpan(s)}
             >
-              {s} days
+              {t(
+                {
+                  id: "compare.days",
+                  defaultMessage: "{days, plural, one {# day} other {# days}}",
+                  description:
+                    "Button below the chart that compares pages, to compare the first days of each. days is 7, 30 or 90.",
+                },
+                { days: s }
+              )}
             </Button>
           ))}
         </div>
@@ -260,19 +363,45 @@ function AddPage({
           <Button
             variant="ghost"
             size="sm"
-            className="-ml-2 text-muted-foreground"
+            className="-ms-2 text-muted-foreground"
             disabled={disabled}
           />
         }
       >
         <PlusIcon />
-        {disabled ? "Remove one to add another" : "Add page"}
+        {disabled
+          ? t({
+              id: "compare.full",
+              defaultMessage: "Remove one to add another",
+              description:
+                "Disabled button below the chart that compares pages, when it already has five pages.",
+            })
+          : t({
+              id: "compare.add",
+              defaultMessage: "Add page",
+              description:
+                "Button below the chart that compares pages; opens a search for a page to add.",
+            })}
       </PopoverTrigger>
       <PopoverContent align="start" className="w-96 max-w-[90vw] p-0">
         <Command>
-          <CommandInput placeholder="Find a page…" />
+          <CommandInput
+            placeholder={t({
+              id: "compare.find",
+              defaultMessage: "Find a page…",
+              description:
+                "Placeholder of the search field for a page to add to the comparison.",
+            })}
+          />
           <CommandList className="max-h-64">
-            <CommandEmpty>No page in this period has that name.</CommandEmpty>
+            <CommandEmpty>
+              {t({
+                id: "compare.notFound",
+                defaultMessage: "No page in this period has that name.",
+                description:
+                  "Shown when the search for a page to add to the comparison finds nothing.",
+              })}
+            </CommandEmpty>
             {stats.breakdowns.page
               .filter((r) => !taken.includes(r.value))
               .map((r) => (

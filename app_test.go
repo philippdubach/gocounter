@@ -583,13 +583,13 @@ func TestSettings(t *testing.T) {
 	_, srv := testServer(t)
 	owner := signIn(t, srv)
 	for body, want := range map[string]int{`{"period":"24h"}`: 204, `{"chart":"bars","summary":"hidden"}`: 204, `{"order":"pages,chart"}`: 204, `{"order":"a,,b"}`: 400, `{"order":"<b>"}`: 400, `{"period":"2"}`: 400,
-		`{"chart":"pie"}`: 400, `{"period":"7","chart":"pie"}`: 400, `{"session_secret":"x"}`: 400, `{}`: 400, `null`: 400, `x`: 400} {
+		`{"chart":"pie"}`: 400, `{"theme":"classic"}`: 204, `{"theme":"pink"}`: 400, `{"period":"7","chart":"pie"}`: 400, `{"session_secret":"x"}`: 400, `{}`: 400, `null`: 400, `x`: 400} {
 		if code, _ := owner("POST", "/api/settings", body); code != want {
 			t.Errorf("%s: %d, want %d", body, code, want)
 		}
 	}
 	// Guests open the dashboard the same way.
-	if _, body := call(t, srv, "GET", "/api/viewer", ""); !strings.Contains(body, `"settings":{"chart":"bars","order":"pages,chart","period":"24h","summary":"hidden"}`) {
+	if _, body := call(t, srv, "GET", "/api/viewer", ""); !strings.Contains(body, `"settings":{"chart":"bars","order":"pages,chart","period":"24h","summary":"hidden","theme":"classic"}`) {
 		t.Error(body)
 	}
 	// Nothing brings the usual order back.
@@ -647,6 +647,9 @@ func TestPublicSite(t *testing.T) {
 		{"GET", "/api/compare?site=open.org&days=30", 200},
 		{"GET", "/api/compare?site=example.com&days=30", 401},
 		{"GET", "/api/search?site=open.org" + period, 401},
+		{"GET", "/api/search-console", 401},
+		{"POST", "/api/search-console", 401},
+		{"POST", "/api/search-console/delete", 401},
 		{"POST", "/api/settings", 401},
 		{"GET", "/api/security", 401},
 		{"GET", "/api/codes/secret", 401},
@@ -672,10 +675,10 @@ func TestPublicSite(t *testing.T) {
 		}
 	}
 	// The names of the other sites are not public either.
-	if _, body := call(t, srv, "GET", "/api/viewer", ""); strings.TrimSpace(body) != `{"owner":false,"sites":["open.org"],"settings":{"chart":"line","order":"","period":"30","summary":"shown"}}` {
+	if _, body := call(t, srv, "GET", "/api/viewer", ""); strings.TrimSpace(body) != `{"owner":false,"sites":["open.org"],"settings":{"chart":"line","order":"","period":"30","summary":"shown","theme":"stone"}}` {
 		t.Error("guest:", body)
 	}
-	if _, body := signIn(t, srv)("GET", "/api/viewer", ""); strings.TrimSpace(body) != `{"owner":true,"sites":["example.com","open.org"],"settings":{"chart":"line","order":"","period":"30","summary":"shown"}}` {
+	if _, body := signIn(t, srv)("GET", "/api/viewer", ""); strings.TrimSpace(body) != `{"owner":true,"sites":["example.com","open.org"],"settings":{"chart":"line","order":"","period":"30","summary":"shown","theme":"stone"}}` {
 		t.Error("owner:", body)
 	}
 	code := 0

@@ -73,7 +73,7 @@ func importFile(in *Ingest, site string, f importable, o importOptions) (fmt.Str
 	case len(header) == goatColumns && header[0] == "2Path":
 		return in.store.ImportGoatCounter(site, goatCSV(site, f), o.overlap)
 	case strings.HasSuffix(header[0], "Path"):
-		return nil, fmt.Errorf("this GoatCounter export has version %q, but only 2 is known; export it again with a newer GoatCounter",
+		return nil, fmt.Errorf("this GoatCounter export has version %q, but GoCounter reads only version 2; export it again with a newer GoatCounter",
 			strings.TrimSuffix(header[0], "Path"))
 	}
 	return nil, errors.New("not an export of GoCounter or GoatCounter, and not a log file")

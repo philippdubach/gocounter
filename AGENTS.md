@@ -33,6 +33,8 @@ Web analytics in one Go program with a DuckDB file. `docs/guide.md` says how to 
 | `ui/src/machines` | Dashboard states, without React |
 | `ui/src/lib` | Requests, address bar, and the hooks that run the machines |
 | `ui/src/lib/parts.ts` | Parts of the page and their order |
+| `ui/src/lib/i18n.ts`, `ui/src/locales` | Languages of the dashboard and their texts |
+| `ui/src/themes.css`, `ui/src/lib/colors.ts` | Colour themes; their icons are in `ui/public/icons` |
 | `ui/src/components` | What is drawn; `components/ui` comes from shadcn |
 | `ui/public/script.js` | Tracking script |
 | `ui/scripts/world.mjs` | Makes the map's outlines, `ui/src/assets/world.json` |
@@ -56,7 +58,7 @@ npm --prefix ui test && npm --prefix ui run lint
 npm --prefix ui run build && go build
 ```
 
-For speed, compare before and after. The first dashboard run makes five million hits; `BENCH_HITS` sets fewer, and `BENCH_DB` keeps the file for the next run.
+If a change may affect speed, run the benchmarks before and after it. The first dashboard run makes five million hits; `BENCH_HITS` sets fewer, and `BENCH_DB` keeps the file for the next run.
 
 ```bash
 go test -run xxx -bench . -benchtime 2s .
@@ -73,6 +75,17 @@ Read `docs/state-machines.md` before changing how something loads, fails, opens 
 - Update the diagram with the code. A test fails if `docs/state-machines.md` lacks a state of a machine.
 - A panel with its own request uses `useAnswer` and `AnswerPanel`; a dialog that changes something uses `useEdit`. Both already handle loading, failing and trying again.
 
+## Text and languages
+
+The dashboard speaks seven languages, English in two forms: English (US and UK), German, Spanish, French, Portuguese (Brazil), Indonesian and Chinese (simplified).
+
+- Every text a person sees or hears goes through `t()` from `ui/src/lib/i18n.ts`, with an `id`, the English `defaultMessage` and a `description` that tells a translator where it stands and what its values are.
+- Give a sentence one message, with its values inside: `{visitors, plural, one {# visitor} other {# visitors}}`, and tags such as `<fact>…</fact>` for links. Never join pieces of sentences in code, because other languages order them differently.
+- Format numbers, dates and durations with `Intl` and `locale` from `stats.ts`, never by hand.
+- Use logical classes (`ms-2`, `ps-3`, `start-0`, `text-start`) instead of `ml-2`, `pl-3`, `left-0`, `text-left`, so that a language read from the right can be added.
+- After a change of text, run `npm --prefix ui run messages` and add the new ids to every file in `ui/src/locales`. A test fails until all languages have them.
+- Server messages from Go stay English.
+
 ## Other rules
 
 - A new route needs `auth.Require`, unless guests of a public site may use it: then `readable`. Only the counter is open to every site in `-counter`. Add new routes to `TestPublicSite`.
@@ -86,3 +99,4 @@ Read `docs/state-machines.md` before changing how something loads, fails, opens 
 - `script.js` runs on other people's pages: no dependencies, nothing stored, no errors thrown, and small. Do not format it with Prettier.
 - The server answers a hit only after it is on disk. Keep it that way, and never add a wait to collect a batch: hits that arrive during one commit share the next.
 - The program is called GoCounter in text and `gocounter` in commands and code.
+- A feature people would choose GoCounter for, such as a way to sign in or to change the dashboard, also goes into the short list at the top of `README.md`, and into `docs/guide.md`.

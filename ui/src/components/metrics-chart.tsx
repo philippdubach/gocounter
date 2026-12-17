@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import {
   ChartColumnIcon,
   ChartSplineIcon,
@@ -43,6 +43,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { t } from "@/lib/i18n"
 import {
   change,
   compact,
@@ -63,11 +64,22 @@ import type { Settings } from "@/machines/session"
 function metricsOf({ goals, goal }: Stats): Metric[] {
   const open = goals.find((g) => g.id === goal)
   if (!open) return metrics
-  const hint =
-    "Visitors who reached this goal, and their share of all visitors."
+  const hint = t({
+    id: "metricsChart.goal.hint",
+    defaultMessage:
+      "Visitors who reached this goal, and their share of all visitors.",
+    description:
+      "Tooltip of the number above the chart that is named after the goal that is open.",
+  })
   return [
     ...metrics,
-    { key: "converted", label: open.name, hint, format: count },
+    {
+      key: "converted",
+      label: open.name,
+      hint,
+      after: () => open.name,
+      format: count,
+    },
   ]
 }
 
@@ -134,7 +146,12 @@ export function MetricsChart({
     >
       <TabsList
         variant="line"
-        aria-label="Metric shown in the chart"
+        aria-label={t({
+          id: "metricsChart.metrics",
+          defaultMessage: "Metric shown in the chart",
+          description:
+            "Name of the row of numbers above the main chart, such as Visitors and Views; choosing one shows it in the chart. Read by screen readers.",
+        })}
         className="-mx-2 grid w-[calc(100%+1rem)] grid-cols-2 gap-1 p-0 group-data-horizontal/tabs:h-auto sm:flex sm:justify-start"
       >
         {all.map((m) => {
@@ -149,7 +166,15 @@ export function MetricsChart({
                 ? change(now ?? 0, before ?? 0)
                 : before === null
                   ? ""
-                  : `was ${m.format(before)}`
+                  : t(
+                      {
+                        id: "metricsChart.was",
+                        defaultMessage: "was {value}",
+                        description:
+                          "Small grey text next to a number above the chart: its value in the period before, such as “was 1m 20s” or “was 45%”. Lower case if the language allows.",
+                      },
+                      { value: m.format(before) }
+                    )
           return (
             <Tooltip key={m.key}>
               <TooltipTrigger
@@ -157,7 +182,7 @@ export function MetricsChart({
                 render={
                   <TabsTrigger
                     value={m.key}
-                    className="h-auto flex-col items-start gap-0.5 rounded-lg px-2 py-2 group-data-horizontal/tabs:after:hidden hover:bg-muted sm:flex-none sm:pr-4 group-data-[variant=line]/tabs-list:data-active:bg-muted dark:group-data-[variant=line]/tabs-list:data-active:bg-muted"
+                    className="h-auto flex-col items-start gap-0.5 rounded-lg px-2 py-2 group-data-horizontal/tabs:after:hidden hover:bg-muted sm:flex-none sm:pe-4 group-data-[variant=line]/tabs-list:data-active:bg-muted dark:group-data-[variant=line]/tabs-list:data-active:bg-muted"
                   />
                 }
               >
@@ -177,13 +202,13 @@ export function MetricsChart({
             </Tooltip>
           )
         })}
-        <div className="ml-auto flex items-center self-end text-muted-foreground max-sm:justify-self-end">
+        <div className="ms-auto flex items-center self-end text-muted-foreground max-sm:justify-self-end">
           <UnitPicker unit={unit} view={view} />
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label={`Show as ${other}`}
-            title={`Show as ${other}`}
+            aria-label={showAs(other)}
+            title={showAs(other)}
             onClick={() => setForm(other)}
           >
             {other === "chart" ? <ChartIcon /> : <TableIcon />}
@@ -194,7 +219,12 @@ export function MetricsChart({
       <TabsContent value={key} data-state={shown}>
         {shown === "empty" ? (
           <p className="grid h-56 place-items-center text-muted-foreground">
-            Nothing measured in this period.
+            {t({
+              id: "metricsChart.nothing",
+              defaultMessage: "Nothing measured in this period.",
+              description:
+                "Shown instead of the main chart when the chosen number has no values in the period.",
+            })}
           </p>
         ) : shown === "table" ? (
           <div className="max-h-80 overflow-y-auto">
@@ -202,9 +232,18 @@ export function MetricsChart({
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
                   <TableHead className="h-8 px-0 font-normal text-muted-foreground">
-                    {unit[0].toUpperCase() + unit.slice(1)}
+                    {t(
+                      {
+                        id: "metricsChart.table.unit",
+                        defaultMessage:
+                          "{unit, select, hour {Hour} day {Day} week {Week} other {Month}}",
+                        description:
+                          "First column head of the table shown instead of the main chart. unit is hour, day, week or month: one row per hour, day, week or month.",
+                      },
+                      { unit }
+                    )}
                   </TableHead>
-                  <TableHead className="h-8 px-0 text-right font-normal text-muted-foreground">
+                  <TableHead className="h-8 px-0 text-end font-normal text-muted-foreground">
                     {metric.label}
                   </TableHead>
                 </TableRow>
@@ -215,7 +254,7 @@ export function MetricsChart({
                     <TableCell className="px-0 py-1.5">
                       {pointLabel(p.start, unit, true)}
                     </TableCell>
-                    <TableCell className="px-0 py-1.5 text-right tabular-nums">
+                    <TableCell className="px-0 py-1.5 text-end tabular-nums">
                       {metric.format(p.value!)}
                     </TableCell>
                   </TableRow>
@@ -231,7 +270,16 @@ export function MetricsChart({
             <Chart
               data={points}
               margin={{ top: 8, right: 8, bottom: 0, left: 0 }}
-              title={`${metric.label} per ${unit}`}
+              title={t(
+                {
+                  id: "metricsChart.title",
+                  defaultMessage:
+                    "{metric} per {unit, select, hour {hour} day {day} week {week} other {month}}",
+                  description:
+                    "Title of the main chart, for screen readers. metric is a name such as “Visitors” or “Reading time”; unit is hour, day, week or month.",
+                },
+                { metric: metric.label, unit }
+              )}
             >
               <CartesianGrid vertical={false} />
               <XAxis
@@ -273,10 +321,23 @@ export function MetricsChart({
                     className="bg-popover"
                     formatter={(v) => (
                       <span className="text-sm font-semibold text-foreground tabular-nums">
-                        {metric.format(Number(v))}{" "}
-                        <span className="font-normal text-muted-foreground">
-                          {metric.label.toLowerCase()}
-                        </span>
+                        {t(
+                          {
+                            id: "metricsChart.point",
+                            defaultMessage: "{value} <muted>{metric}</muted>",
+                            description:
+                              "Tooltip of a point in the main chart. value is a number such as 1,204 or 1m 20s; metric is the name of the number as it follows a value, such as “visitors”; the part in <muted> is grey.",
+                          },
+                          {
+                            value: metric.format(Number(v)),
+                            metric: metric.after(Number(v)),
+                            muted: (chunks: ReactNode[]) => (
+                              <span className="font-normal text-muted-foreground">
+                                {chunks}
+                              </span>
+                            ),
+                          }
+                        )}
                       </span>
                     )}
                     labelFormatter={(_, p) => {
@@ -339,12 +400,28 @@ export function MetricsChart({
   )
 }
 
-const unitNames: Record<Unit, string> = {
-  hour: "Hourly",
-  day: "Daily",
-  week: "Weekly",
-  month: "Monthly",
-}
+const showAs = (form: "chart" | "table") =>
+  t(
+    {
+      id: "metricsChart.showAs",
+      defaultMessage: "Show as {form, select, chart {chart} other {table}}",
+      description:
+        "Icon button next to the main chart that switches between the chart and a table of its numbers. form is chart or table.",
+    },
+    { form }
+  )
+
+const unitName = (unit: Unit) =>
+  t(
+    {
+      id: "metricsChart.unit",
+      defaultMessage:
+        "{unit, select, hour {Hourly} day {Daily} week {Weekly} other {Monthly}}",
+      description:
+        "Menu next to the main chart, and its choices: whether the chart shows a point per hour, day, week or month.",
+    },
+    { unit }
+  )
 
 function UnitPicker({ unit, view }: { unit: Unit; view: View }) {
   const units = unitsFor(view.period)
@@ -357,11 +434,19 @@ function UnitPicker({ unit, view }: { unit: Unit; view: View }) {
             variant="ghost"
             size="sm"
             className="font-normal"
-            aria-label={`Chart: ${unitNames[unit]}`}
+            aria-label={t(
+              {
+                id: "metricsChart.unit.label",
+                defaultMessage: "Chart: {unit}",
+                description:
+                  "Read by screen readers for the menu next to the main chart. unit is such as “Daily” or “Weekly”.",
+              },
+              { unit: unitName(unit) }
+            )}
           />
         }
       >
-        {unitNames[unit]}
+        {unitName(unit)}
         <ChevronDownIcon />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-32">
@@ -371,7 +456,7 @@ function UnitPicker({ unit, view }: { unit: Unit; view: View }) {
         >
           {units.map((u) => (
             <DropdownMenuRadioItem key={u} value={u}>
-              {unitNames[u]}
+              {unitName(u)}
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>

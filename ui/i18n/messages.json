@@ -1,0 +1,1750 @@
+{
+  "app.connecting": {
+    "defaultMessage": "Connecting…",
+    "description": "Status line in the middle of an empty page while the dashboard waits for a slow server."
+  },
+  "app.loadFailed": {
+    "defaultMessage": "Could not load statistics. {reason}",
+    "description": "Error line above an empty dashboard, beside a Try again button. reason is a sentence from the server, in English, such as “The server did not answer.”"
+  },
+  "app.loading": {
+    "defaultMessage": "Loading",
+    "description": "For screen readers, on grey placeholder blocks while the dashboard loads."
+  },
+  "app.refreshFailed": {
+    "defaultMessage": "Could not refresh. {reason} These numbers are from {time}.",
+    "description": "Error line above numbers that could not be updated, beside a Try again button. reason is a sentence from the server, in English; time is the time they loaded, such as 14:05."
+  },
+  "app.titleSettings": {
+    "defaultMessage": "Settings – GoCounter",
+    "description": "Browser tab title on the settings page. GoCounter is the name of the program."
+  },
+  "app.titleSite": {
+    "defaultMessage": "{site} – GoCounter",
+    "description": "Browser tab title on the dashboard. site is a domain such as example.com; GoCounter is the name of the program."
+  },
+  "breakdown.change": {
+    "defaultMessage": "Change",
+    "description": "Column head in a list such as of pages or sources: the change of visitors against the period before, such as +12%."
+  },
+  "breakdown.filterBy": {
+    "defaultMessage": "Filter by {value}",
+    "description": "Tooltip of a value in a list, such as a source or browser; clicking shows only visits with it. value is such as “Firefox” or “google.com”."
+  },
+  "breakdown.finished": {
+    "defaultMessage": "Finished",
+    "description": "Column head in a list such as of pages or sources: the share of readers who reached the end of the page, such as 40%."
+  },
+  "breakdown.goal.hint": {
+    "defaultMessage": "Share of visitors who reached “{goal}” that day",
+    "description": "Tooltip of a column head named after a goal, in a list such as of pages. goal is the goal's name, such as “Signed up”."
+  },
+  "breakdown.goal.of": {
+    "defaultMessage": "{reached} of {visitors}",
+    "description": "Tooltip of a share in the goal column of a list: how many of the row's visitors reached the goal, such as “12 of 340”."
+  },
+  "breakdown.noEvents": {
+    "defaultMessage": "No events yet. Add data-gocounter-event to a button to count clicks.",
+    "description": "Shown instead of the list of events when there are none. data-gocounter-event is an HTML attribute; do not translate it."
+  },
+  "breakdown.noSources": {
+    "defaultMessage": "No sources in this period.",
+    "description": "Shown under a page in the list of pages when none of its visitors came from elsewhere."
+  },
+  "breakdown.nothing": {
+    "defaultMessage": "Nothing in this period.",
+    "description": "Shown instead of a list, such as of sources or browsers, when it is empty for the chosen period."
+  },
+  "breakdown.pageSources": {
+    "defaultMessage": "Where visitors of {page} came from",
+    "description": "Tooltip of a page in the list of pages; clicking opens where its visitors came from. page is a title or a path such as /blog/."
+  },
+  "breakdown.pageSources.label": {
+    "defaultMessage": "Where its visitors came from",
+    "description": "Read by screen readers for the list, under a page, of where that page's visitors came from."
+  },
+  "breakdown.readingTime": {
+    "defaultMessage": "Reading time",
+    "description": "Column head in a list such as of pages or sources: the typical time visitors spent reading, such as 1m 20s."
+  },
+  "breakdown.section.devices": {
+    "defaultMessage": "What visitors use",
+    "description": "Name of a part of the dashboard, read by screen readers; the tabs in it look like its heading. The part with devices, browsers and systems."
+  },
+  "breakdown.section.fields": {
+    "defaultMessage": "Custom fields",
+    "description": "Name of a part of the dashboard, read by screen readers; the tabs in it look like its heading. The part with lists of custom fields of pages, such as their author."
+  },
+  "breakdown.section.goals": {
+    "defaultMessage": "What visitors did",
+    "description": "Name of a part of the dashboard, read by screen readers; the tabs in it look like its heading. The part with goals and events."
+  },
+  "breakdown.section.pages": {
+    "defaultMessage": "Pages",
+    "description": "Name of a part of the dashboard, read by screen readers; the tabs in it look like its heading. The part with the list of pages."
+  },
+  "breakdown.section.places": {
+    "defaultMessage": "Where visitors are",
+    "description": "Name of a part of the dashboard, read by screen readers; the tabs in it look like its heading. The part with a map, countries and languages."
+  },
+  "breakdown.section.search": {
+    "defaultMessage": "What visitors searched for",
+    "description": "Name of a part of the dashboard, read by screen readers; the tabs in it look like its heading. The part with search terms from Google."
+  },
+  "breakdown.section.sources": {
+    "defaultMessage": "Where visitors came from",
+    "description": "Name of a part of the dashboard, read by screen readers; the tabs in it look like its heading."
+  },
+  "breakdown.section.speed": {
+    "defaultMessage": "How fast pages are",
+    "description": "Name of a part of the dashboard, read by screen readers; the tabs in it look like its heading."
+  },
+  "breakdown.section.times": {
+    "defaultMessage": "When visitors read",
+    "description": "Name of a part of the dashboard, read by screen readers; the tabs in it look like its heading."
+  },
+  "breakdown.sourcesLoading": {
+    "defaultMessage": "Loading where its visitors came from…",
+    "description": "Shown under a page in the list of pages while the list of where its visitors came from loads."
+  },
+  "breakdown.tab.browser": {
+    "defaultMessage": "Browsers",
+    "description": "Tab that looks like a heading above a list or chart on the dashboard. A list of browsers."
+  },
+  "breakdown.tab.busiest": {
+    "defaultMessage": "Busiest times",
+    "description": "Tab that looks like a heading above a list or chart on the dashboard. A grid of the hours of the week."
+  },
+  "breakdown.tab.campaign": {
+    "defaultMessage": "Campaigns",
+    "description": "Tab that looks like a heading above a list or chart on the dashboard. A list of campaigns. Marketing campaigns, from utm_campaign."
+  },
+  "breakdown.tab.channel": {
+    "defaultMessage": "Channels",
+    "description": "Tab that looks like a heading above a list or chart on the dashboard. A list of channels. Channels are groups of sources, such as search or social."
+  },
+  "breakdown.tab.country": {
+    "defaultMessage": "Countries",
+    "description": "Tab that looks like a heading above a list or chart on the dashboard. A list of countries."
+  },
+  "breakdown.tab.detail": {
+    "defaultMessage": "Details",
+    "description": "Tab that looks like a heading above a list or chart on the dashboard. A list of details. Details of a source."
+  },
+  "breakdown.tab.device": {
+    "defaultMessage": "Devices",
+    "description": "Tab that looks like a heading above a list or chart on the dashboard. A list of devices. Phone, tablet, desktop and so on."
+  },
+  "breakdown.tab.entry": {
+    "defaultMessage": "Entry pages",
+    "description": "Tab that looks like a heading above a list or chart on the dashboard. A list of entry pages. The first page of a visit."
+  },
+  "breakdown.tab.event": {
+    "defaultMessage": "Events",
+    "description": "Tab that looks like a heading above a list or chart on the dashboard. A list of events. Clicks and other events the site counts."
+  },
+  "breakdown.tab.firstDays": {
+    "defaultMessage": "First days",
+    "description": "Tab that looks like a heading above a list or chart on the dashboard. Next to the tab “Pages”; it compares the first days of the newest pages."
+  },
+  "breakdown.tab.goals": {
+    "defaultMessage": "Goals",
+    "description": "Tab that looks like a heading above a list or chart on the dashboard."
+  },
+  "breakdown.tab.lang": {
+    "defaultMessage": "Languages",
+    "description": "Tab that looks like a heading above a list or chart on the dashboard. A list of languages."
+  },
+  "breakdown.tab.map": {
+    "defaultMessage": "Map",
+    "description": "Tab that looks like a heading above a list or chart on the dashboard. A world map of visitors."
+  },
+  "breakdown.tab.os": {
+    "defaultMessage": "Systems",
+    "description": "Tab that looks like a heading above a list or chart on the dashboard. A list of systems. Operating systems such as Windows or Android."
+  },
+  "breakdown.tab.page": {
+    "defaultMessage": "Pages",
+    "description": "Tab that looks like a heading above a list or chart on the dashboard. A list of pages."
+  },
+  "breakdown.tab.ref": {
+    "defaultMessage": "Referring pages",
+    "description": "Tab that looks like a heading above a list or chart on the dashboard. A list of referring pages. Pages on other sites that link here."
+  },
+  "breakdown.tab.region": {
+    "defaultMessage": "Regions",
+    "description": "Tab that looks like a heading above a list or chart on the dashboard. A list of regions."
+  },
+  "breakdown.tab.searchTerms": {
+    "defaultMessage": "Search terms",
+    "description": "Tab that looks like a heading above a list or chart on the dashboard. What people typed into Google."
+  },
+  "breakdown.tab.source": {
+    "defaultMessage": "Sources",
+    "description": "Tab that looks like a heading above a list or chart on the dashboard. A list of sources."
+  },
+  "breakdown.tab.speed": {
+    "defaultMessage": "Page speed",
+    "description": "Tab that looks like a heading above a list or chart on the dashboard."
+  },
+  "breakdown.tab.versions": {
+    "defaultMessage": "Versions",
+    "description": "Tab that looks like a heading above a list or chart on the dashboard. A list of versions of a browser or of an operating system."
+  },
+  "breakdown.views": {
+    "defaultMessage": "Views",
+    "description": "Column head in the list of pages: the number of page views."
+  },
+  "breakdown.visitors": {
+    "defaultMessage": "Visitors",
+    "description": "Column head in a list such as of pages or sources: the number of visitors."
+  },
+  "colors.berry": {
+    "defaultMessage": "Berry",
+    "description": "Name of a colour theme, in the settings next to a sample of its colours."
+  },
+  "colors.berry.description": {
+    "defaultMessage": "Plum greys and raspberry.",
+    "description": "Short description below the name of a colour theme in the settings."
+  },
+  "colors.classic": {
+    "defaultMessage": "Classic",
+    "description": "Name of a colour theme, in the settings next to a sample of its colours."
+  },
+  "colors.classic.description": {
+    "defaultMessage": "{product}'s colours and its font, {font}.",
+    "description": "Short description below the name of a colour theme in the settings. product is GoatCounter, the program this theme copies; font is the name of a font, Lato."
+  },
+  "colors.fern": {
+    "defaultMessage": "Fern",
+    "description": "Name of a colour theme, in the settings next to a sample of its colours."
+  },
+  "colors.fern.description": {
+    "defaultMessage": "Soft paper and forest green.",
+    "description": "Short description below the name of a colour theme in the settings."
+  },
+  "colors.graphite": {
+    "defaultMessage": "Graphite",
+    "description": "Name of a colour theme, in the settings next to a sample of its colours."
+  },
+  "colors.graphite.description": {
+    "defaultMessage": "Neutral greys and violet.",
+    "description": "Short description below the name of a colour theme in the settings."
+  },
+  "colors.harbour": {
+    "defaultMessage": "Harbour",
+    "description": "Name of a colour theme, in the settings next to a sample of its colours."
+  },
+  "colors.harbour.description": {
+    "defaultMessage": "Cool ink and a deep teal.",
+    "description": "Short description below the name of a colour theme in the settings."
+  },
+  "colors.mono": {
+    "defaultMessage": "Mono",
+    "description": "Name of a colour theme, in the settings next to a sample of its colours."
+  },
+  "colors.mono.description": {
+    "defaultMessage": "Black, white and grey only.",
+    "description": "Short description below the name of a colour theme in the settings."
+  },
+  "colors.slate": {
+    "defaultMessage": "Slate",
+    "description": "Name of a colour theme, in the settings next to a sample of its colours."
+  },
+  "colors.slate.description": {
+    "defaultMessage": "Blue-grey and warm amber.",
+    "description": "Short description below the name of a colour theme in the settings."
+  },
+  "colors.stone": {
+    "defaultMessage": "Stone",
+    "description": "Name of a colour theme, in the settings next to a sample of its colours."
+  },
+  "colors.stone.description": {
+    "defaultMessage": "Warm greys and a clear blue.",
+    "description": "Short description below the name of a colour theme in the settings."
+  },
+  "command.description": {
+    "defaultMessage": "Search for a command to run…",
+    "description": "For screen readers, what a search box for commands does."
+  },
+  "command.title": {
+    "defaultMessage": "Command palette",
+    "description": "For screen readers, the name of a search box for commands."
+  },
+  "common.newTab": {
+    "defaultMessage": "Opens in a new tab",
+    "description": "For screen readers, on an icon beside a link."
+  },
+  "common.onlyThisPage": {
+    "defaultMessage": "Show only this page",
+    "description": "Link or button that filters the dashboard to one page."
+  },
+  "common.showFewer": {
+    "defaultMessage": "Show fewer",
+    "description": "Button below a shortened list, such as of pages or search terms, that shortens it again."
+  },
+  "common.showMore": {
+    "defaultMessage": "Show {count} more",
+    "description": "Button below a shortened list, such as of pages or search terms, that shows the rest. count is how many rows are hidden, such as 12."
+  },
+  "compare.add": {
+    "defaultMessage": "Add page",
+    "description": "Button below the chart that compares pages; opens a search for a page to add."
+  },
+  "compare.after": {
+    "defaultMessage": "{visitors} <muted>after {days, plural, one {# day} other {# days}}</muted>",
+    "description": "At the end of a page's row below the chart that compares pages. visitors is a number such as 1,204, days a number such as 30; the part in <muted> is grey."
+  },
+  "compare.day": {
+    "defaultMessage": "Day {day}",
+    "description": "Label on the horizontal axis and in the tooltip of the chart that compares the first days of pages. day is the number of the day since the page's first, such as 1 or 14."
+  },
+  "compare.days": {
+    "defaultMessage": "{days, plural, one {# day} other {# days}}",
+    "description": "Button below the chart that compares pages, to compare the first days of each. days is 7, 30 or 90."
+  },
+  "compare.find": {
+    "defaultMessage": "Find a page…",
+    "description": "Placeholder of the search field for a page to add to the comparison."
+  },
+  "compare.full": {
+    "defaultMessage": "Remove one to add another",
+    "description": "Disabled button below the chart that compares pages, when it already has five pages."
+  },
+  "compare.intro.chosen": {
+    "defaultMessage": "Visitors each page gathered since its first day.",
+    "description": "Sentence above a chart that compares several pages, each counted from the first day it had visitors."
+  },
+  "compare.intro.newest": {
+    "defaultMessage": "Visitors each page gathered since its first day, for the newest pages with at least ten views.",
+    "description": "Sentence above a chart that compares several pages, each counted from the first day it had visitors. Used before someone chooses the pages."
+  },
+  "compare.loading": {
+    "defaultMessage": "Loading…",
+    "description": "Shown while the chart that compares the first days of pages loads."
+  },
+  "compare.none": {
+    "defaultMessage": "No page is new enough yet. Add the ones you want to compare.",
+    "description": "Shown instead of the chart that compares pages when no page is new enough."
+  },
+  "compare.notFound": {
+    "defaultMessage": "No page in this period has that name.",
+    "description": "Shown when the search for a page to add to the comparison finds nothing."
+  },
+  "compare.older": {
+    "defaultMessage": "older than these statistics",
+    "description": "Next to a page in the list below the chart that compares pages: its first day lies before the oldest data. Lower case if the language allows."
+  },
+  "compare.remove": {
+    "defaultMessage": "Remove {page}",
+    "description": "Button with an X icon that removes a page from the comparison, read by screen readers. page is a title or path such as /blog/."
+  },
+  "compare.since": {
+    "defaultMessage": "since {day}",
+    "description": "Next to a page in the list below the chart that compares pages. day is its first day, such as “3 May”. Lower case if the language allows."
+  },
+  "compare.span": {
+    "defaultMessage": "Days to compare",
+    "description": "Name of a group of buttons (7 days, 30 days, 90 days) below the chart that compares pages, read by screen readers."
+  },
+  "compare.title": {
+    "defaultMessage": "Visitors in the first {days, plural, one {# day} other {# days}}",
+    "description": "Title of the chart that compares the first days of pages, for screen readers. days is 7, 30 or 90."
+  },
+  "copyBlock.copied": {
+    "defaultMessage": "Copied",
+    "description": "Button beside a block of code, for two seconds after it copied the code."
+  },
+  "copyBlock.copy": {
+    "defaultMessage": "Copy",
+    "description": "Button beside a block of code that copies it to the clipboard."
+  },
+  "copyBlock.failed": {
+    "defaultMessage": "The browser blocked copying. The text is selected; copy it with your keyboard or the context menu.",
+    "description": "Line under a block of code when the Copy button could not copy it."
+  },
+  "dialog.close": {
+    "defaultMessage": "Close",
+    "description": "For screen readers, on the X button in the corner of a dialog."
+  },
+  "editDialog.cancel": {
+    "defaultMessage": "Cancel",
+    "description": "Button at the bottom of a dialog that closes it without saving."
+  },
+  "editDialog.delete": {
+    "defaultMessage": "Delete",
+    "description": "Button at the bottom of a dialog that deletes the thing it shows, such as a goal or a note."
+  },
+  "editDialog.deleting": {
+    "defaultMessage": "Deleting…",
+    "description": "The Delete button of a dialog while it deletes the thing it shows, such as a goal or a note."
+  },
+  "editDialog.save": {
+    "defaultMessage": "Save",
+    "description": "Button at the bottom of a dialog that adds or changes something."
+  },
+  "editDialog.saving": {
+    "defaultMessage": "Saving…",
+    "description": "The Save button of a dialog while it saves."
+  },
+  "failure.dashboard": {
+    "defaultMessage": "The dashboard could not be shown.",
+    "description": "Shown when the dashboard broke while drawing; the button below loads the page again."
+  },
+  "failure.map": {
+    "defaultMessage": "The map could not be shown.",
+    "description": "Shown when the world map broke while drawing; the button below loads the page again."
+  },
+  "failure.retry": {
+    "defaultMessage": "Try again",
+    "description": "Button that sends a failed request again."
+  },
+  "failure.retrying": {
+    "defaultMessage": "Trying again…",
+    "description": "Button label while a failed request is sent again."
+  },
+  "goals.add": {
+    "defaultMessage": "Add goal",
+    "description": "Button under the Goals panel that opens a dialog to add a goal."
+  },
+  "goals.addTitle": {
+    "defaultMessage": "Add goal",
+    "description": "Title of the dialog that adds a goal."
+  },
+  "goals.change": {
+    "defaultMessage": "Change",
+    "description": "Column heading in the Goals table: the change against the period before, such as +12%."
+  },
+  "goals.dialogDescription": {
+    "defaultMessage": "A visitor who reaches it counts once a day.",
+    "description": "Line under the title of the dialog that adds or changes a goal. it is the goal."
+  },
+  "goals.edit": {
+    "defaultMessage": "Edit {goal}",
+    "description": "For screen readers, on a pencil button in a row of the Goals table. goal is the name the owner gave it, such as Newsletter sign-up."
+  },
+  "goals.editColumn": {
+    "defaultMessage": "Edit",
+    "description": "For screen readers, heading of the column of pencil buttons in the Goals table."
+  },
+  "goals.editTitle": {
+    "defaultMessage": "Edit goal",
+    "description": "Title of the dialog that changes a goal."
+  },
+  "goals.eventHint": {
+    "defaultMessage": "A * stands for anything: subscribe* is every event that begins with subscribe.",
+    "description": "Hint under the event name field of the goal dialog. subscribe is an example event name; keep subscribe* and * as they are."
+  },
+  "goals.eventName": {
+    "defaultMessage": "Name of the event",
+    "description": "Label of the text field in the goal dialog when the goal is an event."
+  },
+  "goals.goal": {
+    "defaultMessage": "Goal",
+    "description": "For screen readers, heading of the column of goal names in the Goals table."
+  },
+  "goals.intro": {
+    "defaultMessage": "A goal is something you want visitors to do, such as sign up. With a goal, every list shows which pages and sources lead to it, for past visits too.",
+    "description": "Text in the empty Goals panel of the dashboard, shown to the owner above an Add goal button."
+  },
+  "goals.kindEvent": {
+    "defaultMessage": "An event happens",
+    "description": "Radio choice under “Reached when” in the goal dialog: the goal counts when the site sends an event, such as a sign-up."
+  },
+  "goals.kindPage": {
+    "defaultMessage": "A visitor opens a page",
+    "description": "Radio choice under “Reached when” in the goal dialog: the goal counts when a visitor opens a certain page."
+  },
+  "goals.name": {
+    "defaultMessage": "Name",
+    "description": "Label of the name field in the goal dialog."
+  },
+  "goals.namePlaceholder": {
+    "defaultMessage": "Newsletter sign-up",
+    "description": "Example in the empty name field of the goal dialog."
+  },
+  "goals.none": {
+    "defaultMessage": "No goals.",
+    "description": "Text in the empty Goals panel, shown to guests of a public dashboard."
+  },
+  "goals.pageAddress": {
+    "defaultMessage": "Address of the page",
+    "description": "Label of the text field in the goal dialog when the goal is a page."
+  },
+  "goals.pageHint": {
+    "defaultMessage": "A * stands for anything: /shop/* is every page in the shop.",
+    "description": "Hint under the page address field of the goal dialog. Keep /shop/* and * as they are."
+  },
+  "goals.reachedWhen": {
+    "defaultMessage": "Reached when",
+    "description": "Heading in the goal dialog above two choices: “An event happens” and “A visitor opens a page”."
+  },
+  "goals.share": {
+    "defaultMessage": "Share",
+    "description": "Column heading in the Goals table: the percentage of all visitors who reached each goal. A noun, not the verb."
+  },
+  "goals.show": {
+    "defaultMessage": "Show {goal} in the lists and the chart",
+    "description": "Tooltip on a goal's name in the Goals table. goal is the name the owner gave it, such as Newsletter sign-up."
+  },
+  "goals.visitors": {
+    "defaultMessage": "Visitors",
+    "description": "Column heading in the Goals table: how many visitors reached each goal."
+  },
+  "hours.at": {
+    "defaultMessage": "{day} at {hour}, <number>{views}</number>",
+    "description": "Line above the grid of hours of the week, for the hour under the pointer. day is a weekday such as “Monday”, hour a time such as “14:00”, views a text such as “4.5 views on average”."
+  },
+  "hours.busiest": {
+    "defaultMessage": "Busiest: {day} at {hour}, <number>{views}</number>",
+    "description": "Line above the grid of hours of the week, for the hour with the most views. day is a weekday such as “Monday”, hour a time such as “14:00”, views a text such as “4.5 views on average”."
+  },
+  "hours.caption": {
+    "defaultMessage": "Average views per hour of the week, in your time zone",
+    "description": "Caption of the grid of hours of the week, read by screen readers."
+  },
+  "hours.day": {
+    "defaultMessage": "Day",
+    "description": "Column head for the weekdays in the grid of hours of the week, read by screen readers."
+  },
+  "hours.tooShort": {
+    "defaultMessage": "Choose at least a week to see when people read.",
+    "description": "Shown instead of the grid of hours of the week when the chosen period is shorter than a week."
+  },
+  "hours.views": {
+    "defaultMessage": "{views, plural, one {# view on average} other {# views on average}}",
+    "description": "Average page views in one hour of the week, such as “4.5 views on average”. Shown in the line above the grid of hours and read by screen readers in each cell."
+  },
+  "login.back": {
+    "defaultMessage": "Back to the dashboard",
+    "description": "Button in the sign-in form for guests of a public dashboard; closes the form."
+  },
+  "login.code": {
+    "defaultMessage": "Code",
+    "description": "Label of the field for an authenticator or recovery code, the second step of signing in."
+  },
+  "login.codeHint": {
+    "defaultMessage": "Six digits from your authenticator app, or a recovery code.",
+    "description": "Hint below the code field in the second step of signing in."
+  },
+  "login.passkey": {
+    "defaultMessage": "Use a passkey",
+    "description": "Button in the sign-in form that signs in with a passkey instead of the password."
+  },
+  "login.password": {
+    "defaultMessage": "Password",
+    "description": "Label of the password field in the sign-in form."
+  },
+  "login.signIn": {
+    "defaultMessage": "Sign in",
+    "description": "Button that sends the sign-in form."
+  },
+  "login.signingIn": {
+    "defaultMessage": "Signing in…",
+    "description": "Sign-in button while the server checks the password or code."
+  },
+  "login.title": {
+    "defaultMessage": "Sign in to {product}",
+    "description": "Heading of the sign-in form. product is the program's name, GoCounter."
+  },
+  "metricsChart.goal.hint": {
+    "defaultMessage": "Visitors who reached this goal, and their share of all visitors.",
+    "description": "Tooltip of the number above the chart that is named after the goal that is open."
+  },
+  "metricsChart.metrics": {
+    "defaultMessage": "Metric shown in the chart",
+    "description": "Name of the row of numbers above the main chart, such as Visitors and Views; choosing one shows it in the chart. Read by screen readers."
+  },
+  "metricsChart.nothing": {
+    "defaultMessage": "Nothing measured in this period.",
+    "description": "Shown instead of the main chart when the chosen number has no values in the period."
+  },
+  "metricsChart.point": {
+    "defaultMessage": "{value} <muted>{metric}</muted>",
+    "description": "Tooltip of a point in the main chart. value is a number such as 1,204 or 1m 20s; metric is the name of the number as it follows a value, such as “visitors”; the part in <muted> is grey."
+  },
+  "metricsChart.showAs": {
+    "defaultMessage": "Show as {form, select, chart {chart} other {table}}",
+    "description": "Icon button next to the main chart that switches between the chart and a table of its numbers. form is chart or table."
+  },
+  "metricsChart.table.unit": {
+    "defaultMessage": "{unit, select, hour {Hour} day {Day} week {Week} other {Month}}",
+    "description": "First column head of the table shown instead of the main chart. unit is hour, day, week or month: one row per hour, day, week or month."
+  },
+  "metricsChart.title": {
+    "defaultMessage": "{metric} per {unit, select, hour {hour} day {day} week {week} other {month}}",
+    "description": "Title of the main chart, for screen readers. metric is a name such as “Visitors” or “Reading time”; unit is hour, day, week or month."
+  },
+  "metricsChart.unit": {
+    "defaultMessage": "{unit, select, hour {Hourly} day {Daily} week {Weekly} other {Monthly}}",
+    "description": "Menu next to the main chart, and its choices: whether the chart shows a point per hour, day, week or month."
+  },
+  "metricsChart.unit.label": {
+    "defaultMessage": "Chart: {unit}",
+    "description": "Read by screen readers for the menu next to the main chart. unit is such as “Daily” or “Weekly”."
+  },
+  "metricsChart.was": {
+    "defaultMessage": "was {value}",
+    "description": "Small grey text next to a number above the chart: its value in the period before, such as “was 1m 20s” or “was 45%”. Lower case if the language allows."
+  },
+  "noData.clearFilters": {
+    "defaultMessage": "Clear filters",
+    "description": "Button below the hint when the filters leave no visits; removes all filters."
+  },
+  "noData.longerPeriod": {
+    "defaultMessage": "Choose a longer period to see earlier visits.",
+    "description": "Hint below “No visits …” when the chosen period has no visits."
+  },
+  "noData.noMatch": {
+    "defaultMessage": "No visit matches all the filters.",
+    "description": "Hint below “No visits …” when the chosen filters leave no visits."
+  },
+  "noData.noVisits": {
+    "defaultMessage": "No visits {period}",
+    "description": "Title of an empty dashboard. period is a phrase such as “in the last 30 days” or “today”."
+  },
+  "noData.setup.addLine": {
+    "defaultMessage": "Add this line to the head of every page. The first visit shows up here within a minute.",
+    "description": "Below the heading of a new site, above a line of HTML code to copy. “head” is the HTML element <head>."
+  },
+  "noData.setup.heading": {
+    "defaultMessage": "Start counting visits to {site}",
+    "description": "Heading shown until a site has its first visit. site is a domain such as example.com."
+  },
+  "noData.setup.import": {
+    "defaultMessage": "Have an export from GoatCounter or GoCounter? Stop GoCounter and run <code>{command}</code>",
+    "description": "Below the code to copy for a new site. GoatCounter and GoCounter are product names. command is a shell command such as “gocounter import -site example.com export.zip”; do not translate it."
+  },
+  "noData.showYear": {
+    "defaultMessage": "Show last 12 months",
+    "description": "Button below the hint when a period has no visits; switches to the last 12 months."
+  },
+  "notes.add": {
+    "defaultMessage": "Add note",
+    "description": "Button under the chart that opens a dialog to add a note to a day."
+  },
+  "notes.addTitle": {
+    "defaultMessage": "Add note",
+    "description": "Title of the dialog that adds a note to a day."
+  },
+  "notes.day": {
+    "defaultMessage": "Day",
+    "description": "Label of the date field in the note dialog."
+  },
+  "notes.dialogDescription": {
+    "defaultMessage": "Marks a day in the chart. Only you see it, even on a public site.",
+    "description": "Line under the title of the note dialog. A public site is a dashboard that anyone may read."
+  },
+  "notes.edit": {
+    "defaultMessage": "Edit note: {day}, {text}",
+    "description": "For screen readers, on a note under the chart that opens it for editing. day is a date such as 3 March; text is what the owner wrote, such as On the front page of Hacker News."
+  },
+  "notes.editTitle": {
+    "defaultMessage": "Edit note",
+    "description": "Title of the dialog that changes a note."
+  },
+  "notes.text": {
+    "defaultMessage": "What happened",
+    "description": "Label of the text field in the note dialog."
+  },
+  "notes.textPlaceholder": {
+    "defaultMessage": "On the front page of Hacker News",
+    "description": "Example in the empty text field of the note dialog. Hacker News is the name of a website."
+  },
+  "pageMenu.cancel": {
+    "defaultMessage": "Cancel",
+    "description": "Button that closes the dialog to delete or merge a page without doing it."
+  },
+  "pageMenu.delete": {
+    "defaultMessage": "Delete",
+    "description": "Button in the dialog that deletes every hit of one page."
+  },
+  "pageMenu.deleteItem": {
+    "defaultMessage": "Delete statistics…",
+    "description": "Menu item beside a page's address. It opens a dialog that deletes the page's hits."
+  },
+  "pageMenu.deleteTitle": {
+    "defaultMessage": "Delete this page’s statistics?",
+    "description": "Title of the dialog that deletes every hit of one page. The page's address stands below it."
+  },
+  "pageMenu.deletesAll": {
+    "defaultMessage": "Deletes everything ever counted on this page.",
+    "description": "First sentence of the dialog that deletes a page's hits or moves them to another address. Views are page views; events are things such as a click that the site counts."
+  },
+  "pageMenu.deletesViews": {
+    "defaultMessage": "Deletes {views, plural, one {# view} other {# views}}, everything since {since}.",
+    "description": "First sentence of the dialog that deletes a page's hits or moves them to another address. Views are page views; events are things such as a click that the site counts. since is a date such as 3 March 2025."
+  },
+  "pageMenu.deletesViewsEvents": {
+    "defaultMessage": "Deletes {views, plural, one {# view} other {# views}} and {events, plural, one {# event} other {# events}}, everything since {since}.",
+    "description": "First sentence of the dialog that deletes a page's hits or moves them to another address. Views are page views; events are things such as a click that the site counts. since is a date such as 3 March 2025."
+  },
+  "pageMenu.deleting": {
+    "defaultMessage": "Deleting…",
+    "description": "The Delete button while the hits are being deleted."
+  },
+  "pageMenu.final": {
+    "defaultMessage": "This cannot be undone.",
+    "description": "Sentence in the dialog that deletes or merges a page, after the one that says how many hits it changes."
+  },
+  "pageMenu.into": {
+    "defaultMessage": "Address of the other page",
+    "description": "Label of the text field in the merge dialog, for the address that receives the hits."
+  },
+  "pageMenu.intoFormat": {
+    "defaultMessage": "An address that starts with /",
+    "description": "Shown by the browser when the address in the merge dialog does not start with a slash."
+  },
+  "pageMenu.intoHint": {
+    "defaultMessage": "New visits to the old address still count there, unless the site redirects them or has a canonical link.",
+    "description": "Hint under the address field of the merge dialog. A canonical link is the HTML tag <link rel=\"canonical\">."
+  },
+  "pageMenu.merge": {
+    "defaultMessage": "Merge",
+    "description": "Button in the dialog that moves every hit of one page to another address."
+  },
+  "pageMenu.mergeItem": {
+    "defaultMessage": "Merge into another page…",
+    "description": "Menu item beside a page's address. It opens a dialog that moves the page's hits to another address."
+  },
+  "pageMenu.mergeTitle": {
+    "defaultMessage": "Merge into another page",
+    "description": "Title of the dialog that moves every hit of one page to another address."
+  },
+  "pageMenu.merging": {
+    "defaultMessage": "Merging…",
+    "description": "The Merge button while the hits are being moved."
+  },
+  "pageMenu.movesAll": {
+    "defaultMessage": "Moves everything ever counted on this page.",
+    "description": "First sentence of the dialog that deletes a page's hits or moves them to another address. Views are page views; events are things such as a click that the site counts."
+  },
+  "pageMenu.movesViews": {
+    "defaultMessage": "Moves {views, plural, one {# view} other {# views}}, everything since {since}.",
+    "description": "First sentence of the dialog that deletes a page's hits or moves them to another address. Views are page views; events are things such as a click that the site counts. since is a date such as 3 March 2025."
+  },
+  "pageMenu.movesViewsEvents": {
+    "defaultMessage": "Moves {views, plural, one {# view} other {# views}} and {events, plural, one {# event} other {# events}}, everything since {since}.",
+    "description": "First sentence of the dialog that deletes a page's hits or moves them to another address. Views are page views; events are things such as a click that the site counts. since is a date such as 3 March 2025."
+  },
+  "pageMenu.options": {
+    "defaultMessage": "Page options",
+    "description": "For screen readers, on the button with three dots beside a page's address that opens a menu."
+  },
+  "pageMenu.targetNew": {
+    "defaultMessage": "Nothing was counted there yet, so this makes a new page.",
+    "description": "Line under the address field of the merge dialog when that address has no hits yet."
+  },
+  "pageMenu.targetViews": {
+    "defaultMessage": "That page has {views, plural, one {# view} other {# views}}.",
+    "description": "Line under the address field of the merge dialog: what was counted on the address typed there. Views are page views; events are things such as a click that the site counts."
+  },
+  "pageMenu.targetViewsEvents": {
+    "defaultMessage": "That page has {views, plural, one {# view} other {# views}} and {events, plural, one {# event} other {# events}}.",
+    "description": "Line under the address field of the merge dialog: what was counted on the address typed there. Views are page views; events are things such as a click that the site counts."
+  },
+  "palette.actions": {
+    "defaultMessage": "Actions",
+    "description": "Heading in the search box above commands such as Clear filters and Settings."
+  },
+  "palette.allPages": {
+    "defaultMessage": "All pages",
+    "description": "Heading in the search box above the item that filters pages by the typed text."
+  },
+  "palette.clearFilters": {
+    "defaultMessage": "Clear filters",
+    "description": "Item in the search box that removes every filter from the dashboard."
+  },
+  "palette.description": {
+    "defaultMessage": "Filter by any value, change the period or switch sites",
+    "description": "For screen readers, what the search box can do."
+  },
+  "palette.export": {
+    "defaultMessage": "Export CSV",
+    "description": "Item in the search box that downloads all hits of the site as a CSV file."
+  },
+  "palette.pagesContaining": {
+    "defaultMessage": "Pages containing “{text}”",
+    "description": "Item in the search box that filters to pages whose address or title contains the typed text. text is what the person typed, such as blog."
+  },
+  "palette.period": {
+    "defaultMessage": "Period",
+    "description": "Heading in the search box above choices such as “Last 7 days”."
+  },
+  "palette.placeholder": {
+    "defaultMessage": "Filter by page, source, country…",
+    "description": "Grey hint text in the empty search box."
+  },
+  "palette.settings": {
+    "defaultMessage": "Settings",
+    "description": "Item in the search box that opens the settings page."
+  },
+  "palette.signIn": {
+    "defaultMessage": "Sign in",
+    "description": "Item in the search box, shown to guests of a public dashboard."
+  },
+  "palette.signInSettings": {
+    "defaultMessage": "Sign-in settings",
+    "description": "Item in the search box that opens the settings for passwords, authenticator codes and passkeys."
+  },
+  "palette.signOut": {
+    "defaultMessage": "Sign out",
+    "description": "Item in the search box that signs the owner out."
+  },
+  "palette.site": {
+    "defaultMessage": "Site",
+    "description": "Heading in the search box above the domains of other sites."
+  },
+  "palette.title": {
+    "defaultMessage": "Search and filter",
+    "description": "For screen readers, the name of the search box that filters the dashboard."
+  },
+  "palette.useDark": {
+    "defaultMessage": "Use dark appearance",
+    "description": "Item in the search box that switches to light text on a dark background."
+  },
+  "palette.useLight": {
+    "defaultMessage": "Use light appearance",
+    "description": "Item in the search box that switches to dark text on a light background."
+  },
+  "partOrder.fullWidth": {
+    "defaultMessage": "Full width",
+    "description": "Below the name of a part of the dashboard in the list that orders them: it takes the whole width of the page."
+  },
+  "partOrder.halfWidth": {
+    "defaultMessage": "Half width",
+    "description": "Below the name of a part of the dashboard in the list that orders them: it takes half the width of the page."
+  },
+  "partOrder.moveDown": {
+    "defaultMessage": "Move down: {part}",
+    "description": "Screen-reader label of an arrow button that moves a part of the dashboard one place down. part is its name, such as Pages."
+  },
+  "partOrder.moveUp": {
+    "defaultMessage": "Move up: {part}",
+    "description": "Screen-reader label of an arrow button that moves a part of the dashboard one place up. part is its name, such as Pages."
+  },
+  "partOrder.moved": {
+    "defaultMessage": "{part}: now {place} of {count}",
+    "description": "Read by screen readers after a part of the dashboard moved. part is its name, such as Pages; place is its new position, such as 3; count is how many parts there are, such as 10."
+  },
+  "partOrder.useUsual": {
+    "defaultMessage": "Use the usual order",
+    "description": "Button below the list of the dashboard's parts that restores their usual order."
+  },
+  "partOrder.usualBack": {
+    "defaultMessage": "The usual order is back",
+    "description": "Read by screen readers after the owner restored the usual order of the dashboard's parts."
+  },
+  "parts.chart": {
+    "defaultMessage": "Chart",
+    "description": "Name of a part of the dashboard, in the settings list where the owner orders them. The chart of visitors over time."
+  },
+  "parts.devices": {
+    "defaultMessage": "Devices",
+    "description": "Name of a part of the dashboard, in the settings list where the owner orders them. The lists of browsers, systems and screen sizes."
+  },
+  "parts.fields": {
+    "defaultMessage": "Custom fields",
+    "description": "Name of a part of the dashboard, in the settings list where the owner orders them. The lists of custom fields of pages, such as their author."
+  },
+  "parts.goals": {
+    "defaultMessage": "Goals and events",
+    "description": "Name of a part of the dashboard, in the settings list where the owner orders them. The panel of goals and events."
+  },
+  "parts.pages": {
+    "defaultMessage": "Pages",
+    "description": "Name of a part of the dashboard, in the settings list where the owner orders them. The list of the site's pages."
+  },
+  "parts.places": {
+    "defaultMessage": "Map and countries",
+    "description": "Name of a part of the dashboard, in the settings list where the owner orders them. The world map and the list of countries."
+  },
+  "parts.search": {
+    "defaultMessage": "Search terms",
+    "description": "Name of a part of the dashboard, in the settings list where the owner orders them. The list of search terms from Google Search Console."
+  },
+  "parts.sources": {
+    "defaultMessage": "Sources",
+    "description": "Name of a part of the dashboard, in the settings list where the owner orders them. The lists of where visitors came from."
+  },
+  "parts.speed": {
+    "defaultMessage": "Page speed",
+    "description": "Name of a part of the dashboard, in the settings list where the owner orders them. The panel of how fast pages load."
+  },
+  "parts.times": {
+    "defaultMessage": "Busiest times",
+    "description": "Name of a part of the dashboard, in the settings list where the owner orders them. The panel of the hours and weekdays with the most visitors."
+  },
+  "passkeys.already": {
+    "defaultMessage": "This device already has a passkey for {product}.",
+    "description": "Error in the dialog that adds a passkey. product is the program's name, GoCounter."
+  },
+  "passkeys.failed": {
+    "defaultMessage": "The browser could not use a passkey here.",
+    "description": "Error below the sign-in form or in the dialog that adds a passkey, when the browser's passkey dialog failed."
+  },
+  "passkeys.notUsed": {
+    "defaultMessage": "No passkey was used. Try again.",
+    "description": "Error below the sign-in form or in the dialog that adds a passkey, when the person closed the browser's passkey dialog."
+  },
+  "periodPicker.label": {
+    "defaultMessage": "Period: {period}",
+    "description": "For screen readers, on the button in the top bar that opens the choice of period. period is the current one, such as “Last 30 days” or “3–9 March”."
+  },
+  "periodPicker.pickFirst": {
+    "defaultMessage": "Or choose the first day",
+    "description": "Hint under the calendar, beside a list of periods such as “Last 7 days”: instead of one of them, a person can choose days in the calendar."
+  },
+  "periodPicker.pickLast": {
+    "defaultMessage": "Now choose the last day",
+    "description": "Hint under the calendar after the first day of a period was chosen."
+  },
+  "readingCurve.half": {
+    "defaultMessage": "Half of the readers get {percent} of the way.",
+    "description": "First sentence below “How far people read”, about one page. percent is how far down the page, such as “60%”."
+  },
+  "readingCurve.halfReachEnd": {
+    "defaultMessage": "At least half of the readers reach the end.",
+    "description": "First sentence below “How far people read”, about one page."
+  },
+  "readingCurve.heading": {
+    "defaultMessage": "How far people read",
+    "description": "Heading of a chart, shown for one page, of how far down the page its readers scrolled."
+  },
+  "readingCurve.nineTenths": {
+    "defaultMessage": "{share} see nine tenths of it.",
+    "description": "Second sentence below “How far people read”. share is the share of readers who scrolled to 90% of the page, such as “35%”."
+  },
+  "readingCurve.ofReaders": {
+    "defaultMessage": "{share} <muted>of readers</muted>",
+    "description": "Tooltip in the chart of how far people read. share is a percentage such as “42%”; the part in <muted> is grey."
+  },
+  "readingCurve.point": {
+    "defaultMessage": "{percent} of the article or more",
+    "description": "Heading of the tooltip in the chart of how far people read. percent is how far down the page, such as “40%”."
+  },
+  "readingCurve.readers": {
+    "defaultMessage": "Readers",
+    "description": "Name of the line in the chart of how far people read."
+  },
+  "readingCurve.title": {
+    "defaultMessage": "Share of readers by how far they got",
+    "description": "Title of the chart of how far people read, for screen readers."
+  },
+  "readingCurve.top": {
+    "defaultMessage": "Top",
+    "description": "Label on the horizontal axis of the chart of how far people read, at 0%: the top of the page. The other labels are 25%, 50% and so on."
+  },
+  "searchConsole.add": {
+    "defaultMessage": "Add key file…",
+    "description": "Button that opens a file picker for the key file (JSON) of a Google service account."
+  },
+  "searchConsole.as": {
+    "defaultMessage": "As {account}.",
+    "description": "Text below “Connected” in the Search Console setting. account is the email address of the service account."
+  },
+  "searchConsole.checking": {
+    "defaultMessage": "Checking with Google…",
+    "description": "Button label while GoCounter checks a new key with Google."
+  },
+  "searchConsole.connected": {
+    "defaultMessage": "Connected",
+    "description": "Title of the Search Console setting when a key is in place."
+  },
+  "searchConsole.fixed": {
+    "defaultMessage": "As {account}. The server was started with this key, so change it there.",
+    "description": "Text below “Connected” when the key came with the server's -search-console option. account is an email address."
+  },
+  "searchConsole.how": {
+    "defaultMessage": "Add the key file of a Google service account that may read your site in Search Console. <link>The guide</link> says how to make one.",
+    "description": "Text below “Not connected” in the Search Console setting. The link opens the guide, which is in English."
+  },
+  "searchConsole.loading": {
+    "defaultMessage": "Loading…",
+    "description": "Shown while the Search Console setting loads in the settings."
+  },
+  "searchConsole.notConnected": {
+    "defaultMessage": "Not connected",
+    "description": "Title of the Search Console setting when there is no key."
+  },
+  "searchConsole.remove": {
+    "defaultMessage": "Remove",
+    "description": "Button that removes the Search Console key from GoCounter."
+  },
+  "searchConsole.replace": {
+    "defaultMessage": "Replace key…",
+    "description": "Button that opens a file picker to replace the Search Console key file."
+  },
+  "searchConsole.sees": {
+    "defaultMessage": "Google lets this account read {sites}. Search terms now show on the dashboard.",
+    "description": "Shown after a key was added. sites is a list of domains, such as “example.com and blog.org”."
+  },
+  "searchConsole.seesNone": {
+    "defaultMessage": "Google does not let this account read your sites yet. In Search Console, open Settings, then Users and permissions, and add {account} with restricted access. It can take a few minutes before Google finds a new account.",
+    "description": "Shown after a key was added that may not read any site yet. account is an email address. “Settings” and “Users and permissions” are names in Search Console; use the names Google uses in this language."
+  },
+  "searchTerms.clicked": {
+    "defaultMessage": "Click rate",
+    "description": "Column head in the table of search terms: the share of those who saw the result in Google and clicked it, such as 4%."
+  },
+  "searchTerms.clicked.hint": {
+    "defaultMessage": "Of those who saw the result",
+    "description": "Tooltip of the column head “Clicked” in the table of search terms."
+  },
+  "searchTerms.clicks": {
+    "defaultMessage": "Clicks",
+    "description": "Column head in the table of search terms: how often people clicked the result in Google."
+  },
+  "searchTerms.connect": {
+    "defaultMessage": "Connect Google Search Console in <link>Settings</link> to see what people searched for.",
+    "description": "Shown in the panel of search terms when Google Search Console is not set up. The link opens the settings page at that section."
+  },
+  "searchTerms.loading": {
+    "defaultMessage": "Asking Google…",
+    "description": "Shown while the panel of search terms waits for Google Search Console."
+  },
+  "searchTerms.nothing": {
+    "defaultMessage": "Google has no search terms for this. Its numbers are two to three days behind.",
+    "description": "Shown in the panel of search terms when Google has none for the chosen period and filters."
+  },
+  "searchTerms.place": {
+    "defaultMessage": "Position",
+    "description": "Column head in the table of search terms: the average position of the result in Google, such as 3.2."
+  },
+  "searchTerms.place.hint": {
+    "defaultMessage": "Average position in the results",
+    "description": "Tooltip of the column head “Position” in the table of search terms."
+  },
+  "searchTerms.shown": {
+    "defaultMessage": "Shown {times, plural, one {# time} other {# times}}",
+    "description": "Tooltip of a share in the column “Clicked”: how often Google showed the result, such as 1,250 times."
+  },
+  "searchTerms.source": {
+    "defaultMessage": "From Google, two to three days behind.",
+    "description": "Note below the table of search terms."
+  },
+  "searchTerms.sourceIgnored": {
+    "defaultMessage": "From Google, two to three days behind. Google can only filter by page and country.",
+    "description": "Note below the table of search terms, when some of the chosen filters do not apply to them."
+  },
+  "searchTerms.term": {
+    "defaultMessage": "Term",
+    "description": "Column head of the search terms, read by screen readers only. A term is what someone typed into Google."
+  },
+  "security.addPasskey": {
+    "defaultMessage": "Add a passkey",
+    "description": "Title of the dialog that adds a passkey, and the button in the settings that opens it."
+  },
+  "security.addPasskeyDescription": {
+    "defaultMessage": "It works at {host} only. Your browser asks where to keep it.",
+    "description": "Text of the dialog that adds a passkey. host is the dashboard's address, such as stats.example.com."
+  },
+  "security.app": {
+    "defaultMessage": "Authenticator app",
+    "description": "Heading in the sign-in settings above the choice of codes from an authenticator app."
+  },
+  "security.codeFromApp": {
+    "defaultMessage": "Code from the app",
+    "description": "Label of the field for the code the authenticator app shows, when turning codes on."
+  },
+  "security.codesOff": {
+    "defaultMessage": "Codes are off",
+    "description": "Title of the authenticator app setting when codes are off."
+  },
+  "security.codesOffDescription": {
+    "defaultMessage": "The password alone signs you in again, and the recovery codes stop working.",
+    "description": "Text of the dialog that turns off authenticator codes."
+  },
+  "security.codesOffHint": {
+    "defaultMessage": "With codes on, signing in also takes six digits from an app on your phone.",
+    "description": "Text below “Codes are off” in the sign-in settings."
+  },
+  "security.codesOffTitle": {
+    "defaultMessage": "Turn off authenticator codes",
+    "description": "Title of the dialog that turns off codes from an authenticator app."
+  },
+  "security.codesOn": {
+    "defaultMessage": "Codes are on",
+    "description": "Title of the authenticator app setting when codes are on."
+  },
+  "security.codesOnDescription": {
+    "defaultMessage": "Scan the QR code with an authenticator app, then enter the code it shows. This signs out your other devices.",
+    "description": "Text of the dialog that turns on authenticator codes."
+  },
+  "security.codesOnHint": {
+    "defaultMessage": "Signing in takes the password and a code from your app. {recovery, plural, =0 {No recovery codes are left: make new ones.} one {# recovery code is left.} other {# recovery codes are left.}}",
+    "description": "Text below “Codes are on” in the sign-in settings. recovery is how many recovery codes are left, such as 8."
+  },
+  "security.codesOnTitle": {
+    "defaultMessage": "Turn on authenticator codes",
+    "description": "Title of the dialog that turns on codes from an authenticator app for signing in."
+  },
+  "security.continue": {
+    "defaultMessage": "Continue",
+    "description": "Button of the dialog that adds a passkey; the browser then asks for it."
+  },
+  "security.loading": {
+    "defaultMessage": "Loading…",
+    "description": "Shown while the ways to sign in, or a new key for the authenticator app, load in the settings."
+  },
+  "security.makingCodes": {
+    "defaultMessage": "Making new codes…",
+    "description": "The button Make new codes while the server makes them."
+  },
+  "security.needHttps": {
+    "defaultMessage": "Passkeys need HTTPS.",
+    "description": "Shown in place of the Add a passkey button when the dashboard is opened without HTTPS."
+  },
+  "security.needName": {
+    "defaultMessage": "Passkeys need an address with a name. Open <link>{url}</link> to add one.",
+    "description": "Shown in place of the Add a passkey button when the dashboard is opened at 127.0.0.1. url is the same page at localhost, such as http://localhost:8080/."
+  },
+  "security.needNameHttps": {
+    "defaultMessage": "Passkeys need an address with a name and HTTPS.",
+    "description": "Shown in place of the Add a passkey button when the dashboard is opened by a numeric address such as 192.168.1.5."
+  },
+  "security.newCodes": {
+    "defaultMessage": "Make new codes",
+    "description": "Button of the dialog that makes new recovery codes."
+  },
+  "security.newRecovery": {
+    "defaultMessage": "Make new recovery codes",
+    "description": "Title of the dialog that replaces the recovery codes, and the button in the settings that opens it."
+  },
+  "security.newRecoveryDescription": {
+    "defaultMessage": "Your current recovery codes stop working.",
+    "description": "Text of the dialog that makes new recovery codes."
+  },
+  "security.oldBrowser": {
+    "defaultMessage": "This browser is too old for passkeys.",
+    "description": "Shown in place of the Add a passkey button when the browser cannot use passkeys."
+  },
+  "security.openInApp": {
+    "defaultMessage": "Open in an app on this device",
+    "description": "Link below the QR code that opens the key in an authenticator app on the same device."
+  },
+  "security.passkeyAdded": {
+    "defaultMessage": "{host}, added {added}",
+    "description": "Below the name of a passkey in the list. host is the address it works at, such as stats.example.com; added is a date such as 3 Mar."
+  },
+  "security.passkeyUsed": {
+    "defaultMessage": "{host}, added {added}, last used {used}",
+    "description": "Below the name of a passkey in the list. host is the address it works at, such as stats.example.com; added and used are dates such as 3 Mar."
+  },
+  "security.passkeys": {
+    "defaultMessage": "Passkeys",
+    "description": "Heading in the sign-in settings above the list of passkeys."
+  },
+  "security.passkeysHint": {
+    "defaultMessage": "Sign in with your fingerprint, face or device PIN, without a password or code.",
+    "description": "Text below the heading Passkeys in the sign-in settings."
+  },
+  "security.passkeysPasswordToo": {
+    "defaultMessage": "Sign in with your fingerprint, face or device PIN, without a password or code. The password alone still works too, until you turn on codes.",
+    "description": "Text below the heading Passkeys in the sign-in settings, when there are passkeys but authenticator codes are off."
+  },
+  "security.password": {
+    "defaultMessage": "Password",
+    "description": "Label of the password field in dialogs that change how to sign in."
+  },
+  "security.qrLabel": {
+    "defaultMessage": "QR code for the authenticator app",
+    "description": "Screen-reader label of the QR code to scan with an authenticator app."
+  },
+  "security.remove": {
+    "defaultMessage": "Remove",
+    "description": "Button that removes a passkey, in the list of passkeys and in its dialog."
+  },
+  "security.removeDescription": {
+    "defaultMessage": "You can no longer sign in with {name}, and this signs out your other devices. Delete it from your browser or password manager too.",
+    "description": "Text of the dialog that removes a passkey. name is where the passkey is kept, such as iCloud Keychain or 1Password."
+  },
+  "security.removeLabel": {
+    "defaultMessage": "Remove passkey: {name}",
+    "description": "Screen-reader label of the Remove button next to a passkey. name is where it is kept, such as iCloud Keychain."
+  },
+  "security.removeTitle": {
+    "defaultMessage": "Remove this passkey",
+    "description": "Title of the dialog that removes a passkey."
+  },
+  "security.removing": {
+    "defaultMessage": "Removing…",
+    "description": "The button Remove while the server removes the passkey."
+  },
+  "security.saveRecovery": {
+    "defaultMessage": "Save your recovery codes",
+    "description": "Title of the dialog that shows new recovery codes once."
+  },
+  "security.saveRecoveryDescription": {
+    "defaultMessage": "If you lose your phone, each code signs you in once in place of a code from the app. Keep them with your passwords: {product} shows them only this once.",
+    "description": "Text of the dialog that shows new recovery codes. product is the program's name, GoCounter."
+  },
+  "security.savedThem": {
+    "defaultMessage": "I saved them",
+    "description": "The only button of the dialog with new recovery codes; closes it."
+  },
+  "security.turnOff": {
+    "defaultMessage": "Turn off",
+    "description": "Button that turns off authenticator codes, in the settings and in their dialog."
+  },
+  "security.turnOn": {
+    "defaultMessage": "Turn on",
+    "description": "Button that turns on authenticator codes, in the settings and in their dialog."
+  },
+  "security.turningOff": {
+    "defaultMessage": "Turning off…",
+    "description": "The button Turn off while the server turns off authenticator codes."
+  },
+  "security.turningOn": {
+    "defaultMessage": "Turning on…",
+    "description": "The button Turn on while the server turns on authenticator codes."
+  },
+  "security.typeKey": {
+    "defaultMessage": "Or type the key",
+    "description": "Opens a box below the QR code with the key to type into an authenticator app."
+  },
+  "security.waitingForBrowser": {
+    "defaultMessage": "Waiting for the browser…",
+    "description": "The button Continue while the browser's own passkey dialog is open."
+  },
+  "session.noCookie": {
+    "defaultMessage": "The browser did not keep the sign-in. Allow cookies for this site.",
+    "description": "Error below the sign-in form when the password was right but the browser dropped the sign-in cookie."
+  },
+  "session.notLoaded": {
+    "defaultMessage": "Could not load statistics. {reason}",
+    "description": "Shown in place of the dashboard when it could not load. reason is a sentence such as “The server did not answer. Check that GoCounter is running.”"
+  },
+  "session.stillSignedIn": {
+    "defaultMessage": "You are still signed in. {reason}",
+    "description": "Shown when signing out failed. reason is a sentence such as “The server did not answer. Check that GoCounter is running.”"
+  },
+  "settings.back": {
+    "defaultMessage": "Dashboard",
+    "description": "Button at the top of the settings page that goes back to the dashboard."
+  },
+  "settings.bars": {
+    "defaultMessage": "Bars",
+    "description": "Choice of a bar chart in the settings."
+  },
+  "settings.barsDescription": {
+    "defaultMessage": "Shows each hour, day or week on its own.",
+    "description": "Text below the choice Bars, a bar chart, in the settings."
+  },
+  "settings.chart": {
+    "defaultMessage": "Chart",
+    "description": "Heading of the choice between a line chart and a bar chart in the settings."
+  },
+  "settings.colours": {
+    "defaultMessage": "Colours",
+    "description": "Heading of the choice of colour theme in the settings."
+  },
+  "settings.coloursDescription": {
+    "defaultMessage": "Choose light or dark under Appearance in the menu. Each device keeps its own choice.",
+    "description": "Text below the heading Colours in the settings. Appearance is the name of an entry in the dashboard's menu."
+  },
+  "settings.dashboard": {
+    "defaultMessage": "Dashboard",
+    "description": "Heading of the settings section about how the dashboard looks."
+  },
+  "settings.dashboardDescription": {
+    "defaultMessage": "For all sites, on every device, and for guests of public sites.",
+    "description": "Text below the heading Dashboard in the settings: whom its choices apply to."
+  },
+  "settings.hide": {
+    "defaultMessage": "Hide",
+    "description": "Choice in the settings: hide the summary in words."
+  },
+  "settings.hideDescription": {
+    "defaultMessage": "Begins with the next part. Filters stay at the top.",
+    "description": "Text below the choice Hide: the dashboard begins with the part below the summary."
+  },
+  "settings.line": {
+    "defaultMessage": "Line",
+    "description": "Choice of a line chart in the settings."
+  },
+  "settings.lineDescription": {
+    "defaultMessage": "Shows the trend.",
+    "description": "Text below the choice Line, a line chart, in the settings."
+  },
+  "settings.notSaved": {
+    "defaultMessage": "Not saved. {reason}",
+    "description": "Status at the top of the settings page when a change failed. reason is a sentence from the server, such as “The server did not answer.”"
+  },
+  "settings.order": {
+    "defaultMessage": "Order of the dashboard",
+    "description": "Heading of the settings section where the owner orders the parts of the dashboard."
+  },
+  "settings.orderDescription": {
+    "defaultMessage": "The parts below the summary. Wide ones take the whole width; the others sit two to a row.",
+    "description": "Text below the heading “Order of the page” in the settings."
+  },
+  "settings.period": {
+    "defaultMessage": "Open the dashboard with",
+    "description": "Heading of the choice of period the dashboard shows when it opens; below it are periods such as “Last 30 days”."
+  },
+  "settings.periodDescription": {
+    "defaultMessage": "A link or bookmark that names a period still opens with that period.",
+    "description": "Text below the heading “Open the dashboard with” in the settings."
+  },
+  "settings.retry": {
+    "defaultMessage": "Try again",
+    "description": "Button next to “Not saved” in the settings that sends the change again."
+  },
+  "settings.saved": {
+    "defaultMessage": "Changes save at once",
+    "description": "Status at the top of the settings page when everything is saved."
+  },
+  "settings.saving": {
+    "defaultMessage": "Saving…",
+    "description": "Status at the top of the settings page while a change is sent."
+  },
+  "settings.searchConsole": {
+    "defaultMessage": "Search terms",
+    "description": "Heading of the settings section that connects Google Search Console, which tells what people searched for on Google."
+  },
+  "settings.searchConsoleDescription": {
+    "defaultMessage": "What people searched for on Google before they came, from Google Search Console. Only you see it.",
+    "description": "Text below the heading Search terms in the settings."
+  },
+  "settings.show": {
+    "defaultMessage": "Show",
+    "description": "Choice in the settings: show the summary in words."
+  },
+  "settings.showDescription": {
+    "defaultMessage": "Begins with visitors, the top source and page.",
+    "description": "Text below the choice Show: the dashboard begins with a sentence about visitors and the top source and page."
+  },
+  "settings.signIn": {
+    "defaultMessage": "Sign-in",
+    "description": "Heading of the settings section about ways to sign in, such as passkeys and authenticator codes."
+  },
+  "settings.signInDescription": {
+    "defaultMessage": "Ways that are safer than a password alone. Each change asks for the password.",
+    "description": "Text below the heading Sign-in in the settings."
+  },
+  "settings.summary": {
+    "defaultMessage": "Summary in words",
+    "description": "Heading of the choice whether the dashboard begins with a sentence that sums up the numbers."
+  },
+  "settings.title": {
+    "defaultMessage": "Settings",
+    "description": "Heading of the settings page."
+  },
+  "speed.before": {
+    "defaultMessage": "Period before",
+    "description": "Column head in the table of page speed: values in the period before the chosen one."
+  },
+  "speed.cls": {
+    "defaultMessage": "Content jumps about",
+    "description": "Row in the table of page speed: how much the content of a page moves while it loads."
+  },
+  "speed.cls.hint": {
+    "defaultMessage": "Cumulative Layout Shift (CLS)",
+    "description": "Tooltip of the row “Content jumps about”: the name of the measure from Google. Keep the English name if your language has none."
+  },
+  "speed.fair": {
+    "defaultMessage": "Fair",
+    "description": "Rating of a page speed measure, read by screen readers next to a yellow icon."
+  },
+  "speed.good": {
+    "defaultMessage": "Good",
+    "description": "Rating of a page speed measure, read by screen readers next to a green icon."
+  },
+  "speed.inp": {
+    "defaultMessage": "Reacts to a click or key",
+    "description": "Row in the table of page speed: how long a page takes to react to a click or key press."
+  },
+  "speed.inp.hint": {
+    "defaultMessage": "Interaction to Next Paint (INP)",
+    "description": "Tooltip of the row “Reacts to a click or key”: the name of the measure from Google. Keep the English name if your language has none."
+  },
+  "speed.lcp": {
+    "defaultMessage": "Main content appears",
+    "description": "Row in the table of page speed: the time until the main content of a page appears."
+  },
+  "speed.lcp.hint": {
+    "defaultMessage": "Largest Contentful Paint (LCP)",
+    "description": "Tooltip of the row “Main content appears”: the name of the measure from Google. Keep the English name if your language has none."
+  },
+  "speed.load": {
+    "defaultMessage": "Everything has loaded",
+    "description": "Row in the table of page speed: the time until a page has loaded completely."
+  },
+  "speed.load.hint": {
+    "defaultMessage": "The load event, after all pictures and scripts of the page",
+    "description": "Tooltip of the row “Everything has loaded”. “load” is the name of a browser event."
+  },
+  "speed.measuredIn": {
+    "defaultMessage": "Measured in {views, plural, one {# view} other {# views}}.",
+    "description": "Note below the table of page speed. views is the number of page views with measurements, such as 1,204."
+  },
+  "speed.nothing": {
+    "defaultMessage": "Nothing measured in this period. The tracking script measures speed by itself; imported visits have none.",
+    "description": "Shown instead of the table of page speed when no view in the period has measurements."
+  },
+  "speed.now": {
+    "defaultMessage": "This period",
+    "description": "Column head in the table of page speed: values in the chosen period."
+  },
+  "speed.poor": {
+    "defaultMessage": "Poor",
+    "description": "Rating of a page speed measure, read by screen readers next to a red icon."
+  },
+  "speed.quartile": {
+    "defaultMessage": "For 3 of 4 views",
+    "description": "First column head of the table of page speed: the times shown hold for three of four page views, or better."
+  },
+  "speed.slowest": {
+    "defaultMessage": "Slowest pages",
+    "description": "Heading of a short list of the pages whose main content appears slowest, below the table of page speed."
+  },
+  "speed.ttfb": {
+    "defaultMessage": "Server answers",
+    "description": "Row in the table of page speed: the time until the server sends the first byte."
+  },
+  "speed.ttfb.hint": {
+    "defaultMessage": "Time to First Byte (TTFB)",
+    "description": "Tooltip of the row “Server answers”: the name of the measure from Google. Keep the English name if your language has none."
+  },
+  "stats.before.24h": {
+    "defaultMessage": "the 24 hours before",
+    "description": "Ends the comparison “34% more than …” in the sentence above the chart."
+  },
+  "stats.before.365": {
+    "defaultMessage": "the year before",
+    "description": "Ends the comparison “34% more than …” in the sentence above the chart."
+  },
+  "stats.before.days": {
+    "defaultMessage": "{days, plural, one {the day before} other {the # days before}}",
+    "description": "Ends the comparison “34% more than …” in the sentence above the chart. The same number of days just before the chosen days."
+  },
+  "stats.before.today": {
+    "defaultMessage": "by this time yesterday",
+    "description": "Ends the comparison “34% more than …” in the sentence above the chart. Compares today so far with yesterday up to the same hour."
+  },
+  "stats.change.new": {
+    "defaultMessage": "new",
+    "description": "In the Change column of a list: the value had no visitors in the period before. Short, lower case if the language allows."
+  },
+  "stats.dimension.browser": {
+    "defaultMessage": "Browser",
+    "description": "Name of a filter and column: The visitor's web browser, such as Firefox."
+  },
+  "stats.dimension.browserVersion": {
+    "defaultMessage": "Browser version",
+    "description": "Name of a filter and column: The version of the web browser."
+  },
+  "stats.dimension.campaign": {
+    "defaultMessage": "Campaign",
+    "description": "Name of a filter and column: A marketing campaign, from utm_campaign."
+  },
+  "stats.dimension.channel": {
+    "defaultMessage": "Channel",
+    "description": "Name of a filter and column: The kind of source a visit came from, such as search or social media."
+  },
+  "stats.dimension.channel.empty": {
+    "defaultMessage": "Direct or unknown",
+    "description": "A channel that is not known, because the visit came without one. In lists of sources and channels."
+  },
+  "stats.dimension.country": {
+    "defaultMessage": "Country",
+    "description": "Name of a filter and column: The visitor's country."
+  },
+  "stats.dimension.detail": {
+    "defaultMessage": "Detail",
+    "description": "Name of a filter and column: More about an event, such as which button."
+  },
+  "stats.dimension.device": {
+    "defaultMessage": "Device",
+    "description": "Name of a filter and column: Phone, tablet or computer."
+  },
+  "stats.dimension.entry": {
+    "defaultMessage": "Entry page",
+    "description": "Name of a filter and column: The first page a visitor opened."
+  },
+  "stats.dimension.event": {
+    "defaultMessage": "Event",
+    "description": "Name of a filter and column: Something visitors did, such as clicking a button."
+  },
+  "stats.dimension.lang": {
+    "defaultMessage": "Language",
+    "description": "Name of a filter and column: The language of the visitor's browser."
+  },
+  "stats.dimension.os": {
+    "defaultMessage": "System",
+    "description": "Name of a filter and column: The operating system, such as Android or Windows."
+  },
+  "stats.dimension.osVersion": {
+    "defaultMessage": "System version",
+    "description": "Name of a filter and column: The version of the operating system."
+  },
+  "stats.dimension.page": {
+    "defaultMessage": "Page",
+    "description": "Name of a filter and column: A page of the website, as a filter or list name."
+  },
+  "stats.dimension.ref": {
+    "defaultMessage": "Referring page",
+    "description": "Name of a filter and column: The page with the link the visitor followed."
+  },
+  "stats.dimension.region": {
+    "defaultMessage": "Region",
+    "description": "Name of a filter and column: A region within a country, such as a state."
+  },
+  "stats.dimension.source": {
+    "defaultMessage": "Source",
+    "description": "Name of a filter and column: Where a visit came from, such as Google or a newsletter."
+  },
+  "stats.dimension.source.empty": {
+    "defaultMessage": "Direct or unknown",
+    "description": "A source that is not known, because the visit came without one. In lists of sources and channels."
+  },
+  "stats.filter.search": {
+    "defaultMessage": "Pages containing",
+    "description": "Label of a filter that keeps only pages whose address or title contains a text; the text follows."
+  },
+  "stats.metric.bounce": {
+    "defaultMessage": "One page only",
+    "description": "Name of a number above the chart and a column: Share of visitors who left after one page (bounce rate)."
+  },
+  "stats.metric.bounce.after": {
+    "defaultMessage": "one page only",
+    "description": "The number “bounce” named after its value in a chart tooltip, as in “61% one page only”. Lower case where the language uses it."
+  },
+  "stats.metric.bounce.hint": {
+    "defaultMessage": "Visitors who opened one page and did nothing else.",
+    "description": "Explains the number “One page only” in a tooltip."
+  },
+  "stats.metric.finished": {
+    "defaultMessage": "Finished",
+    "description": "Name of a number above the chart and a column: Share of views read to the end."
+  },
+  "stats.metric.finished.after": {
+    "defaultMessage": "finished",
+    "description": "The number “finished” named after its value in a chart tooltip, as in “42% finished”. Lower case where the language uses it."
+  },
+  "stats.metric.finished.hint": {
+    "defaultMessage": "Views where 90% of the article was on screen and the reader stayed at least 10 seconds.",
+    "description": "Explains the number “Finished” in a tooltip."
+  },
+  "stats.metric.seconds": {
+    "defaultMessage": "Reading time",
+    "description": "Name of a number above the chart and a column: How long a page was read."
+  },
+  "stats.metric.seconds.after": {
+    "defaultMessage": "reading time",
+    "description": "The number “seconds” named after its value in a chart tooltip, as in “1m 20s reading time”. Lower case where the language uses it."
+  },
+  "stats.metric.seconds.hint": {
+    "defaultMessage": "The median time a page was visible, without idle time.",
+    "description": "Explains the number “Reading time” in a tooltip."
+  },
+  "stats.metric.views": {
+    "defaultMessage": "Views",
+    "description": "Name of a number above the chart and a column: Number of pages opened."
+  },
+  "stats.metric.views.after": {
+    "defaultMessage": "{value, plural, one {view} other {views}}",
+    "description": "The number “views” named after its value in a chart tooltip, as in “1,204 views”. value is that number; choose the form that follows it. Lower case where the language uses it."
+  },
+  "stats.metric.views.hint": {
+    "defaultMessage": "Pages opened, including repeat views.",
+    "description": "Explains the number “Views” in a tooltip."
+  },
+  "stats.metric.visitors": {
+    "defaultMessage": "Visitors",
+    "description": "Name of a number above the chart and a column: Number of distinct people."
+  },
+  "stats.metric.visitors.after": {
+    "defaultMessage": "{value, plural, one {visitor} other {visitors}}",
+    "description": "The number “visitors” named after its value in a chart tooltip, as in “1,204 visitors”. value is that number; choose the form that follows it. Lower case where the language uses it."
+  },
+  "stats.metric.visitors.hint": {
+    "defaultMessage": "Distinct people per day. Someone who returns the next day counts again.",
+    "description": "Explains the number “Visitors” in a tooltip."
+  },
+  "stats.noAnswer": {
+    "defaultMessage": "The server did not answer. Check that GoCounter is running.",
+    "description": "Shown when a request to the server failed without a message."
+  },
+  "stats.period.1": {
+    "defaultMessage": "Today",
+    "description": "A period in the period menu, and the title of the dashboard's period."
+  },
+  "stats.period.24h": {
+    "defaultMessage": "Last 24 hours",
+    "description": "A period in the period menu, and the title of the dashboard's period."
+  },
+  "stats.period.30": {
+    "defaultMessage": "Last 30 days",
+    "description": "A period in the period menu, and the title of the dashboard's period."
+  },
+  "stats.period.365": {
+    "defaultMessage": "Last 12 months",
+    "description": "A period in the period menu, and the title of the dashboard's period."
+  },
+  "stats.period.7": {
+    "defaultMessage": "Last 7 days",
+    "description": "A period in the period menu, and the title of the dashboard's period."
+  },
+  "stats.period.90": {
+    "defaultMessage": "Last 90 days",
+    "description": "A period in the period menu, and the title of the dashboard's period."
+  },
+  "stats.phrase.24h": {
+    "defaultMessage": "in the last 24 hours",
+    "description": "Ends the sentence “4,318 visitors …” above the chart."
+  },
+  "stats.phrase.365": {
+    "defaultMessage": "in the last 12 months",
+    "description": "Ends the sentence “4,318 visitors …” above the chart."
+  },
+  "stats.phrase.day": {
+    "defaultMessage": "on {day}",
+    "description": "Ends the sentence “4,318 visitors …” above the chart. day is a date such as “3 May”."
+  },
+  "stats.phrase.days": {
+    "defaultMessage": "in the last {days} days",
+    "description": "Ends the sentence “4,318 visitors …” above the chart. days is 7, 30 or 90."
+  },
+  "stats.phrase.range": {
+    "defaultMessage": "from {from} to {to}",
+    "description": "Ends the sentence “4,318 visitors …” above the chart. from and to are dates such as “3 May”."
+  },
+  "stats.phrase.today": {
+    "defaultMessage": "today",
+    "description": "Ends the sentence “4,318 visitors …” above the chart."
+  },
+  "stats.share.tiny": {
+    "defaultMessage": "<{share}",
+    "description": "A share smaller than 0.1%, such as of visitors who reached a goal. share is “0.1%”."
+  },
+  "stats.unknown": {
+    "defaultMessage": "Unknown",
+    "description": "A value that is missing, such as a country the server could not tell."
+  },
+  "stats.week": {
+    "defaultMessage": "Week of {day}",
+    "description": "Tooltip of a point in a chart by weeks. day is the first day of the week, such as “3 May”."
+  },
+  "summary.clearFilters": {
+    "defaultMessage": "Clear filters",
+    "description": "Button that removes all filters at once."
+  },
+  "summary.filters": {
+    "defaultMessage": "Filters",
+    "description": "Name of the list of filters that are on, for screen readers."
+  },
+  "summary.heading": {
+    "defaultMessage": "Statistics for {site}",
+    "description": "Heading for screen readers. site is a domain such as example.com."
+  },
+  "summary.peak": {
+    "defaultMessage": "Traffic peaked on <fact>{day}</fact>, with {visitors, plural, one {# visitor} other {# visitors}}.",
+    "description": "In the sentences above the chart, when one day had at least twice the usual visitors. day is a date such as “3 May”; the link shows only that day."
+  },
+  "summary.peak.link": {
+    "defaultMessage": "Show only this day",
+    "description": "Tooltip of the link on a day in the sentence above the chart."
+  },
+  "summary.removeFilter": {
+    "defaultMessage": "Remove filter: {filter} {value}",
+    "description": "Button that removes one filter, for screen readers. filter is its name, such as “Country”, value what it keeps, such as “Germany”."
+  },
+  "summary.source": {
+    "defaultMessage": "<fact>{source}</fact> sent the most, {visitors, plural, one {# visitor} other {# visitors}}.",
+    "description": "Follows the first sentence above the chart. source is a site such as google.com or a newsletter; the link shows only its visitors."
+  },
+  "summary.source.link": {
+    "defaultMessage": "Show only visitors from {source}",
+    "description": "Tooltip of the link on a source in the sentence above the chart."
+  },
+  "summary.top": {
+    "defaultMessage": "The most visited page was <fact>{page}</fact>.",
+    "description": "In the sentences above the chart. page is the title of a page; the link shows only that page."
+  },
+  "summary.visitors": {
+    "defaultMessage": "<strong>{visitors, plural, one {# visitor} other {# visitors}}</strong> {period}.",
+    "description": "The first sentence above the chart. Text in <strong> stands out. period is a phrase such as “in the last 30 days” or “today”; before is one such as “the 30 days before” or “by this time yesterday”."
+  },
+  "summary.visitors.fewer": {
+    "defaultMessage": "<strong>{visitors, plural, one {# visitor} other {# visitors}}</strong> {period}, {change} fewer than {before}.",
+    "description": "The first sentence above the chart. Text in <strong> stands out. period is a phrase such as “in the last 30 days” or “today”; before is one such as “the 30 days before” or “yesterday by this time”. change is a percentage such as 34%."
+  },
+  "summary.visitors.more": {
+    "defaultMessage": "<strong>{visitors, plural, one {# visitor} other {# visitors}}</strong> {period}, {change} more than {before}.",
+    "description": "The first sentence above the chart. Text in <strong> stands out. period is a phrase such as “in the last 30 days” or “today”; before is one such as “the 30 days before” or “yesterday by this time”. change is a percentage such as 34%."
+  },
+  "summary.visitors.same": {
+    "defaultMessage": "<strong>{visitors, plural, one {# visitor} other {# visitors}}</strong> {period}, about the same as {before}.",
+    "description": "The first sentence above the chart. Text in <strong> stands out. period is a phrase such as “in the last 30 days” or “today”; before is one such as “the 30 days before” or “by this time yesterday”."
+  },
+  "summary.visitors.times": {
+    "defaultMessage": "<strong>{visitors, plural, one {# visitor} other {# visitors}}</strong> {period}, {times} times as many as {before}.",
+    "description": "The first sentence above the chart. Text in <strong> stands out. period is a phrase such as “in the last 30 days” or “today”; before is one such as “the 30 days before” or “yesterday by this time”. times is a number such as 2.5 or 14."
+  },
+  "topbar.appearance": {
+    "defaultMessage": "Appearance",
+    "description": "Heading in the menu above the choices Light, Dark and Same as system."
+  },
+  "topbar.chooseSite": {
+    "defaultMessage": "Choose another site",
+    "description": "For screen readers, on an arrow button beside the site name that opens a list of sites."
+  },
+  "topbar.dark": {
+    "defaultMessage": "Dark",
+    "description": "Menu choice under Appearance: light text on a dark background."
+  },
+  "topbar.export": {
+    "defaultMessage": "Export CSV",
+    "description": "Menu item that downloads all hits of the site as a CSV file."
+  },
+  "topbar.home": {
+    "defaultMessage": "Back to the start, without filters",
+    "description": "Tooltip on the site name at the left of the top bar. Following it shows the dashboard without filters."
+  },
+  "topbar.language": {
+    "defaultMessage": "Language",
+    "description": "Menu item that opens the list of languages of the dashboard."
+  },
+  "topbar.light": {
+    "defaultMessage": "Light",
+    "description": "Menu choice under Appearance: dark text on a light background."
+  },
+  "topbar.more": {
+    "defaultMessage": "More options",
+    "description": "For screen readers, on the button with three dots at the right of the top bar that opens a menu."
+  },
+  "topbar.search": {
+    "defaultMessage": "Search and filter",
+    "description": "Button in the top bar that opens a search box to filter the dashboard by any value."
+  },
+  "topbar.settings": {
+    "defaultMessage": "Settings",
+    "description": "Menu item that opens the settings page."
+  },
+  "topbar.signIn": {
+    "defaultMessage": "Sign in",
+    "description": "Last item of the menu in the top bar, shown to guests of a public dashboard."
+  },
+  "topbar.signOut": {
+    "defaultMessage": "Sign out",
+    "description": "Last item of the menu in the top bar."
+  },
+  "topbar.system": {
+    "defaultMessage": "Same as system",
+    "description": "Menu choice under Appearance: follow the light or dark setting of the device."
+  },
+  "worldMap.country": {
+    "defaultMessage": "{country}, <number>{visitors, plural, one {# visitor} other {# visitors}}</number>",
+    "description": "Line above the world map for the country under the pointer, or the top country. country is a name such as “Germany”; the part in <number> stands out."
+  },
+  "worldMap.label": {
+    "defaultMessage": "World map of visitors. The Countries tab lists the same numbers.",
+    "description": "Read by screen readers for the world map. “Countries” is the name of a tab next to the map."
+  },
+  "worldMap.noCountries": {
+    "defaultMessage": "No countries known. Start the server with -geoip to see them.",
+    "description": "Shown instead of the world map when no visit has a country. -geoip is a command-line option; do not translate it."
+  }
+}

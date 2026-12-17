@@ -13,14 +13,15 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { change, count, post, share, type Goal, type Stats } from "@/lib/stats"
+import { t } from "@/lib/i18n"
 import { useEdit } from "@/lib/use-edit"
 import type { View } from "@/lib/view"
 
 type Draft = Pick<Goal, "name" | "kind" | "pattern"> & { id?: string }
 const fresh: Draft = { name: "", kind: "event", pattern: "" }
 
-const head = "h-8 px-2 text-right font-normal text-muted-foreground"
-const cell = "w-px px-2 py-0.5 text-right tabular-nums"
+const head = "h-8 px-2 text-end font-normal text-muted-foreground"
+const cell = "w-px px-2 py-0.5 text-end tabular-nums"
 
 // What the owner hopes visitors do. The lists and the chart follow the goal
 // that is chosen here.
@@ -44,22 +45,68 @@ export function Goals({
       {stats.goals.length === 0 ? (
         <p className="py-6 text-sm text-pretty text-muted-foreground">
           {owner
-            ? "A goal is what you hope visitors do, such as signing up. With one, every list shows which pages and sources lead to it, also for the past."
-            : "No goals."}
+            ? t({
+                id: "goals.intro",
+                defaultMessage:
+                  "A goal is something you want visitors to do, such as sign up. With a goal, every list shows which pages and sources lead to it, for past visits too.",
+                description:
+                  "Text in the empty Goals panel of the dashboard, shown to the owner above an Add goal button.",
+              })
+            : t({
+                id: "goals.none",
+                defaultMessage: "No goals.",
+                description:
+                  "Text in the empty Goals panel, shown to guests of a public dashboard.",
+              })}
         </p>
       ) : (
         <Table>
           <TableHeader className="[&_tr]:border-0">
             <TableRow className="hover:bg-transparent">
-              <TableHead className={head + " pl-0 text-left"}>
-                <span className="sr-only">Goal</span>
+              <TableHead className={head + " ps-0 text-start"}>
+                <span className="sr-only">
+                  {t({
+                    id: "goals.goal",
+                    defaultMessage: "Goal",
+                    description:
+                      "For screen readers, heading of the column of goal names in the Goals table.",
+                  })}
+                </span>
               </TableHead>
-              <TableHead className={head}>Visitors</TableHead>
-              <TableHead className={head + " max-sm:hidden"}>Change</TableHead>
-              <TableHead className={head}>Share</TableHead>
+              <TableHead className={head}>
+                {t({
+                  id: "goals.visitors",
+                  defaultMessage: "Visitors",
+                  description:
+                    "Column heading in the Goals table: how many visitors reached each goal.",
+                })}
+              </TableHead>
+              <TableHead className={head + " max-sm:hidden"}>
+                {t({
+                  id: "goals.change",
+                  defaultMessage: "Change",
+                  description:
+                    "Column heading in the Goals table: the change against the period before, such as +12%.",
+                })}
+              </TableHead>
+              <TableHead className={head}>
+                {t({
+                  id: "goals.share",
+                  defaultMessage: "Share",
+                  description:
+                    "Column heading in the Goals table: the percentage of all visitors who reached each goal. A noun, not the verb.",
+                })}
+              </TableHead>
               {owner && (
-                <TableHead className={head + " pr-0"}>
-                  <span className="sr-only">Edit</span>
+                <TableHead className={head + " pe-0"}>
+                  <span className="sr-only">
+                    {t({
+                      id: "goals.editColumn",
+                      defaultMessage: "Edit",
+                      description:
+                        "For screen readers, heading of the column of pencil buttons in the Goals table.",
+                    })}
+                  </span>
                 </TableHead>
               )}
             </TableRow>
@@ -70,13 +117,22 @@ export function Goals({
                 key={g.id}
                 className="group border-0 hover:bg-transparent"
               >
-                <TableCell className="max-w-0 py-0.5 pl-0">
+                <TableCell className="max-w-0 py-0.5 ps-0">
                   <button
                     type="button"
                     aria-pressed={g.id === stats.goal}
-                    title={`Show ${g.name} in the lists and the chart`}
+                    title={t(
+                      {
+                        id: "goals.show",
+                        defaultMessage:
+                          "Show {goal} in the lists and the chart",
+                        description:
+                          "Tooltip on a goal's name in the Goals table. goal is the name the owner gave it, such as Newsletter sign-up.",
+                      },
+                      { goal: g.name }
+                    )}
                     onClick={() => view.setGoal(g.id)}
-                    className="flex h-8 w-full cursor-pointer items-center rounded-md px-2 text-left outline-none group-hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset aria-pressed:bg-chart-1/10 aria-pressed:font-medium dark:aria-pressed:bg-chart-1/20"
+                    className="flex h-8 w-full cursor-pointer items-center rounded-md px-2 text-start outline-none group-hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset aria-pressed:bg-chart-1/10 aria-pressed:font-medium dark:aria-pressed:bg-chart-1/20"
                   >
                     <span className="truncate">{g.name}</span>
                   </button>
@@ -91,12 +147,20 @@ export function Goals({
                   {share(g.visitors, stats.totals.visitors)}
                 </TableCell>
                 {owner && (
-                  <TableCell className={cell + " pr-0"}>
+                  <TableCell className={cell + " pe-0"}>
                     <Button
                       variant="ghost"
                       size="icon-sm"
                       className="text-muted-foreground"
-                      aria-label={`Edit ${g.name}`}
+                      aria-label={t(
+                        {
+                          id: "goals.edit",
+                          defaultMessage: "Edit {goal}",
+                          description:
+                            "For screen readers, on a pencil button in a row of the Goals table. goal is the name the owner gave it, such as Newsletter sign-up.",
+                        },
+                        { goal: g.name }
+                      )}
                       onClick={() => open(g)}
                     >
                       <PencilIcon />
@@ -113,16 +177,38 @@ export function Goals({
           <Button
             variant="ghost"
             size="sm"
-            className="mt-1 -ml-0.5 text-muted-foreground"
+            className="-ms-0.5 mt-1 text-muted-foreground"
             onClick={() => open(fresh)}
           >
             <PlusIcon />
-            Add goal
+            {t({
+              id: "goals.add",
+              defaultMessage: "Add goal",
+              description:
+                "Button under the Goals panel that opens a dialog to add a goal.",
+            })}
           </Button>
           <EditDialog
             edit={edit}
-            title={draft.id ? "Edit goal" : "Add goal"}
-            description="A visitor who reaches it counts once a day."
+            title={
+              draft.id
+                ? t({
+                    id: "goals.editTitle",
+                    defaultMessage: "Edit goal",
+                    description: "Title of the dialog that changes a goal.",
+                  })
+                : t({
+                    id: "goals.addTitle",
+                    defaultMessage: "Add goal",
+                    description: "Title of the dialog that adds a goal.",
+                  })
+            }
+            description={t({
+              id: "goals.dialogDescription",
+              defaultMessage: "A visitor who reaches it counts once a day.",
+              description:
+                "Line under the title of the dialog that adds or changes a goal. it is the goal.",
+            })}
             onClose={close}
             onSave={async (form) => {
               const goal = { id: draft.id ?? "", ...Object.fromEntries(form) }
@@ -147,31 +233,82 @@ export function Goals({
   )
 }
 
-const kinds = {
-  event: {
-    label: "An event happens",
-    what: "Name of the event",
-    example: "signup",
-  },
-  page: {
-    label: "A page is opened",
-    what: "Address of the page",
-    example: "/thank-you",
-  },
-} satisfies Record<Goal["kind"], object>
+const kindsOfGoal: Goal["kind"][] = ["event", "page"]
+
+// Called while drawing, so that the text is in the language of the page.
+function kindText(kind: Goal["kind"]) {
+  switch (kind) {
+    case "event":
+      return {
+        label: t({
+          id: "goals.kindEvent",
+          defaultMessage: "An event happens",
+          description:
+            "Radio choice under “Reached when” in the goal dialog: the goal counts when the site sends an event, such as a sign-up.",
+        }),
+        what: t({
+          id: "goals.eventName",
+          defaultMessage: "Name of the event",
+          description:
+            "Label of the text field in the goal dialog when the goal is an event.",
+        }),
+        example: "signup",
+        hint: t({
+          id: "goals.eventHint",
+          defaultMessage:
+            "A * stands for anything: subscribe* is every event that begins with subscribe.",
+          description:
+            "Hint under the event name field of the goal dialog. subscribe is an example event name; keep subscribe* and * as they are.",
+        }),
+      }
+    case "page":
+      return {
+        label: t({
+          id: "goals.kindPage",
+          defaultMessage: "A visitor opens a page",
+          description:
+            "Radio choice under “Reached when” in the goal dialog: the goal counts when a visitor opens a certain page.",
+        }),
+        what: t({
+          id: "goals.pageAddress",
+          defaultMessage: "Address of the page",
+          description:
+            "Label of the text field in the goal dialog when the goal is a page.",
+        }),
+        example: "/thank-you",
+        hint: t({
+          id: "goals.pageHint",
+          defaultMessage:
+            "A * stands for anything: /shop/* is every page in the shop.",
+          description:
+            "Hint under the page address field of the goal dialog. Keep /shop/* and * as they are.",
+        }),
+      }
+  }
+}
 
 function Fields({ draft, stats }: { draft: Draft; stats: Stats }) {
   const [kind, setKind] = useState(draft.kind)
-  const { what, example } = kinds[kind]
+  const { what, example, hint } = kindText(kind)
   return (
     <div className="grid gap-4">
       <div className="grid gap-2">
-        <Label htmlFor="goal-name">Name</Label>
+        <Label htmlFor="goal-name">
+          {t({
+            id: "goals.name",
+            defaultMessage: "Name",
+            description: "Label of the name field in the goal dialog.",
+          })}
+        </Label>
         <Input
           id="goal-name"
           name="name"
           defaultValue={draft.name}
-          placeholder="Newsletter sign-up"
+          placeholder={t({
+            id: "goals.namePlaceholder",
+            defaultMessage: "Newsletter sign-up",
+            description: "Example in the empty name field of the goal dialog.",
+          })}
           maxLength={60}
           required
           autoComplete="off"
@@ -179,8 +316,15 @@ function Fields({ draft, stats }: { draft: Draft; stats: Stats }) {
         />
       </div>
       <fieldset className="grid gap-2">
-        <legend className="mb-2 text-sm font-medium">Reached when</legend>
-        {(Object.keys(kinds) as Goal["kind"][]).map((k) => (
+        <legend className="mb-2 text-sm font-medium">
+          {t({
+            id: "goals.reachedWhen",
+            defaultMessage: "Reached when",
+            description:
+              "Heading in the goal dialog above two choices: “An event happens” and “A visitor opens a page”.",
+          })}
+        </legend>
+        {kindsOfGoal.map((k) => (
           <label key={k} className="flex items-center gap-2 text-sm">
             <input
               type="radio"
@@ -190,7 +334,7 @@ function Fields({ draft, stats }: { draft: Draft; stats: Stats }) {
               onChange={() => setKind(k)}
               className="accent-chart-1"
             />
-            {kinds[k].label}
+            {kindText(k).label}
           </label>
         ))}
       </fieldset>
@@ -215,10 +359,7 @@ function Fields({ draft, stats }: { draft: Draft; stats: Stats }) {
           ))}
         </datalist>
         <p id="goal-hint" className="text-sm text-muted-foreground">
-          A * stands for anything:{" "}
-          {kind === "event"
-            ? "subscribe* is every event that begins with subscribe."
-            : "/shop/* is every page in the shop."}
+          {hint}
         </p>
       </div>
     </div>

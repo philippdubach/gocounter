@@ -31,7 +31,10 @@ export type View = {
   unit: string | null // Of the chart; without one the server chooses.
   goal: string | null // Its id; without one the server takes the first.
   filters: Filter[]
+  screen: "dashboard" | "settings" // Settings are for the owner only.
   home: () => void
+  openSettings: (section?: string) => void
+  closeSettings: () => void
   setSite: (site: string) => void
   setPreset: (key: PresetKey) => void
   clearPeriod: () => void // Back to the one from the settings.
@@ -45,12 +48,21 @@ export type View = {
 
 const addressOf = (q: URLSearchParams) => (q.size ? "?" + q : "/")
 
-function go(edit: (q: URLSearchParams) => void) {
+// A step that "replace"s leaves the back button where it was. hash names a
+// part of the page to show.
+function go(
+  edit: (q: URLSearchParams) => void,
+  step: "push" | "replace" = "push",
+  hash = ""
+) {
   const q = new URLSearchParams(location.search)
+  const now = addressOf(q) + location.hash
   edit(q)
-  // Going where one is already needs no step for the back button.
-  if (q.toString() !== new URLSearchParams(location.search).toString())
-    history.pushState(null, "", addressOf(q))
+  const to = addressOf(q) + hash
+  // Going where one is already needs no step.
+  if (to !== now)
+    if (step === "push") history.pushState(null, "", to)
+    else history.replaceState(null, "", to)
   dispatchEvent(new Event(changed))
 }
 
@@ -95,7 +107,16 @@ const actions = {
       dropPeriod(q)
       q.set("days", key)
     }),
-  clearPeriod: () => go(dropPeriod),
+  clearPeriod: () => go(dropPeriod, "replace"),
+  openSettings: (section?: string) => {
+    go((q) => q.set("screen", "settings"), "push", section && "#" + section)
+    if (section) document.getElementById(section)?.scrollIntoView()
+    else scrollTo({ top: 0 })
+  },
+  closeSettings: () => {
+    go((q) => q.delete("screen"))
+    scrollTo({ top: 0 })
+  },
   setDates: (from: string, to: string) =>
     go((q) => {
       dropPeriod(q)
@@ -130,6 +151,7 @@ export function useView(sites: string[], usual: PresetKey): View {
       site: site && sites.includes(site) ? site : sites[0],
       period: readPeriod(q, today, usual),
       unit: q.get("unit"),
+      screen: q.get("screen") === "settings" ? "settings" : "dashboard",
       goal: q.get("goal"),
       filters: [
         ...filterKeys,

@@ -1,0 +1,273 @@
+/* Colour themes, chosen in the settings for everyone. A theme applies to the
+   element with its data-theme and what is inside it, so the settings can show
+   each one. Light and dark come from the device, as .dark on <html>. */
+
+:root,
+[data-theme] {
+  --card: var(--background);
+  --card-foreground: var(--foreground);
+  --popover-foreground: var(--foreground);
+  --primary: var(--foreground);
+  --primary-foreground: var(--background);
+  --secondary-foreground: var(--foreground);
+  --accent-foreground: var(--foreground);
+  --topbar: var(--background);
+  --topbar-border: transparent;
+  --app-font: "Inter Variable", system-ui, sans-serif;
+  --radius: 0.5rem;
+}
+
+:root,
+[data-theme="stone"] {
+  --background: #ffffff;
+  --foreground: #21201e;
+  --popover: #ffffff;
+  --secondary: #f3f2f0;
+  --muted: #f5f4f2;
+  --accent: #f3f2f0;
+  --border: #eae9e6;
+  --input: #dedcd8;
+  --ring: #257de0;
+  --muted-foreground: #6d6a65;
+  --chart-1: #257de0;
+  --chart-2: #f47230;
+}
+
+[data-theme="harbour"] {
+  --background: #fbfcfc;
+  --foreground: #14202a;
+  --popover: #ffffff;
+  --secondary: #eef3f3;
+  --muted: #eef3f3;
+  --accent: #eef3f3;
+  --border: #e1e8ea;
+  --input: #d2dcdf;
+  --ring: #0f7c73;
+  --muted-foreground: #5a6872;
+  --chart-1: #0f7c73;
+  --chart-2: #c2562b;
+}
+
+[data-theme="graphite"] {
+  --background: #ffffff;
+  --foreground: #18181b;
+  --popover: #ffffff;
+  --secondary: #f4f4f6;
+  --muted: #f4f4f6;
+  --accent: #f4f4f6;
+  --border: #e7e7ea;
+  --input: #d9d9de;
+  --ring: #6a4fd8;
+  --muted-foreground: #63636e;
+  --chart-1: #6a4fd8;
+  --chart-2: #d4537e;
+}
+
+[data-theme="fern"] {
+  --background: #f8f7f2;
+  --foreground: #22251e;
+  --popover: #fffffb;
+  --secondary: #efede4;
+  --muted: #efede4;
+  --accent: #efede4;
+  --border: #e3e1d6;
+  --input: #d4d1c3;
+  --ring: #3b7a35;
+  --muted-foreground: #666a5c;
+  --chart-1: #3b7a35;
+  --chart-2: #b4691a;
+}
+
+[data-theme="slate"] {
+  --background: #f8fafc;
+  --foreground: #0f172a;
+  --popover: #ffffff;
+  --secondary: #eef2f6;
+  --muted: #eef2f6;
+  --accent: #eef2f6;
+  --border: #e2e8f0;
+  --input: #cfd8e3;
+  --ring: #2f6fdf;
+  --muted-foreground: #56627a;
+  --chart-1: #c27803;
+  --chart-2: #2f6fdf;
+}
+
+[data-theme="mono"] {
+  --background: #ffffff;
+  --foreground: #111111;
+  --popover: #ffffff;
+  --secondary: #f3f3f3;
+  --muted: #f3f3f3;
+  --accent: #f3f3f3;
+  --border: #e6e6e6;
+  --input: #d6d6d6;
+  --ring: #6b6b6b;
+  --muted-foreground: #6b6b6b;
+  --chart-1: #1c1c1c;
+  --chart-2: #9a9a9a;
+}
+
+[data-theme="berry"] {
+  --background: #fdfbfc;
+  --foreground: #26161f;
+  --popover: #ffffff;
+  --secondary: #f6eff3;
+  --muted: #f6eff3;
+  --accent: #f6eff3;
+  --border: #eee2e8;
+  --input: #e0d0d8;
+  --ring: #b02a5b;
+  --muted-foreground: #735d69;
+  --chart-1: #b02a5b;
+  --chart-2: #3d7fb3;
+}
+
+[data-theme="classic"] {
+  --background: #ffffff;
+  --foreground: #252525;
+  --popover: #ffffff;
+  --secondary: #f6f5f4;
+  --muted: #f6f5f4;
+  --accent: #f8f8d9;
+  --border: #e6e6e6;
+  --input: #bbbbbb;
+  --ring: #0000ff;
+  --muted-foreground: #666666;
+  --chart-1: #9a15a4;
+  --chart-2: #6491ff;
+  --topbar: #f8f8d9;
+  --topbar-border: #dede89;
+  --app-font: "Lato", system-ui, sans-serif;
+  --radius: 0.25rem;
+}
+
+.dark,
+.dark [data-theme="stone"] {
+  --background: #191918;
+  --foreground: #e9e8e5;
+  --popover: #242423;
+  --secondary: #2a2a28;
+  --muted: #252524;
+  --accent: #30302e;
+  --border: #2d2d2b;
+  --input: #3c3b39;
+  --ring: #338ced;
+  --muted-foreground: #a09d98;
+  --chart-1: #338ced;
+  --chart-2: #e76624;
+}
+
+.dark[data-theme="harbour"],
+.dark [data-theme="harbour"] {
+  --background: #0f171b;
+  --foreground: #e3ecee;
+  --popover: #17232a;
+  --secondary: #18242a;
+  --muted: #18242a;
+  --accent: #18242a;
+  --border: #22323a;
+  --input: #2e414a;
+  --ring: #2bb3a6;
+  --muted-foreground: #8fa2aa;
+  --chart-1: #2bb3a6;
+  --chart-2: #e7834f;
+}
+
+.dark[data-theme="graphite"],
+.dark [data-theme="graphite"] {
+  --background: #141416;
+  --foreground: #ececf0;
+  --popover: #1f1f23;
+  --secondary: #1e1e22;
+  --muted: #1e1e22;
+  --accent: #1e1e22;
+  --border: #2a2a30;
+  --input: #393940;
+  --ring: #9a85f0;
+  --muted-foreground: #9d9da8;
+  --chart-1: #9a85f0;
+  --chart-2: #ec8cae;
+}
+
+.dark[data-theme="fern"],
+.dark [data-theme="fern"] {
+  --background: #161814;
+  --foreground: #e7e8df;
+  --popover: #21241e;
+  --secondary: #20231d;
+  --muted: #20231d;
+  --accent: #20231d;
+  --border: #2b2e26;
+  --input: #3a3e33;
+  --ring: #7cbf62;
+  --muted-foreground: #9ea293;
+  --chart-1: #7cbf62;
+  --chart-2: #e0a04a;
+}
+
+.dark[data-theme="slate"],
+.dark [data-theme="slate"] {
+  --background: #0d1320;
+  --foreground: #e5eaf2;
+  --popover: #162033;
+  --secondary: #162033;
+  --muted: #162033;
+  --accent: #162033;
+  --border: #1f2b40;
+  --input: #2c3a52;
+  --ring: #6b9df0;
+  --muted-foreground: #93a0b6;
+  --chart-1: #f2b23a;
+  --chart-2: #6b9df0;
+}
+
+.dark[data-theme="mono"],
+.dark [data-theme="mono"] {
+  --background: #121212;
+  --foreground: #ededed;
+  --popover: #1f1f1f;
+  --secondary: #1d1d1d;
+  --muted: #1d1d1d;
+  --accent: #1d1d1d;
+  --border: #2a2a2a;
+  --input: #3a3a3a;
+  --ring: #9b9b9b;
+  --muted-foreground: #9b9b9b;
+  --chart-1: #e8e8e8;
+  --chart-2: #7a7a7a;
+}
+
+.dark[data-theme="berry"],
+.dark [data-theme="berry"] {
+  --background: #1a1217;
+  --foreground: #f0e6eb;
+  --popover: #261b22;
+  --secondary: #251a21;
+  --muted: #251a21;
+  --accent: #251a21;
+  --border: #33252d;
+  --input: #45323d;
+  --ring: #ec6f9b;
+  --muted-foreground: #ae99a4;
+  --chart-1: #ec6f9b;
+  --chart-2: #6eaee0;
+}
+
+.dark[data-theme="classic"],
+.dark [data-theme="classic"] {
+  --background: #000000;
+  --foreground: #ffffff;
+  --popover: #0e1011;
+  --secondary: #0e1011;
+  --muted: #0e1011;
+  --accent: #1b093c;
+  --border: #2a2a2a;
+  --input: #444444;
+  --ring: #8edff8;
+  --muted-foreground: #a3a3a3;
+  --chart-1: #3a6fd8;
+  --chart-2: #8edff8;
+  --topbar: #1b093c;
+  --topbar-border: #3f1887;
+}

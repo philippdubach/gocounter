@@ -6,14 +6,14 @@ import { MetricsChart } from "@/components/metrics-chart"
 import { NoMatch, NoVisits, Setup } from "@/components/no-data"
 import { Palette, type PaletteState } from "@/components/palette"
 import { ReadingCurve } from "@/components/reading-curve"
-import { Security } from "@/components/security"
-import { Settings } from "@/components/settings"
+import { SettingsPage } from "@/components/settings"
 import { Summary } from "@/components/summary"
 import { Topbar } from "@/components/topbar"
 import { Skeleton } from "@/components/ui/skeleton"
+import { showTheme } from "@/lib/colors"
 import { partsIn } from "@/lib/parts"
+import { t } from "@/lib/i18n"
 import { locale } from "@/lib/stats"
-import { useEdit } from "@/lib/use-edit"
 import { useReport } from "@/lib/use-report"
 import { useSession } from "@/lib/use-session"
 import { cn } from "@/lib/utils"
@@ -35,7 +35,12 @@ export default function App() {
             role="status"
             className="animate-in text-sm text-muted-foreground delay-500 fill-mode-backwards fade-in"
           >
-            Connecting…
+            {t({
+              id: "app.connecting",
+              defaultMessage: "Connecting…",
+              description:
+                "Status line in the middle of an empty page while the dashboard waits for a slow server.",
+            })}
           </p>
         </main>
       )
@@ -70,7 +75,7 @@ export default function App() {
           viewer={session.viewer}
           onSignOut={signOut}
           onSignIn={on.askSignIn}
-          onChanged={on.changed}
+          onSettingsSaved={on.settingsSaved}
           onExpired={on.expired}
         />
       )
@@ -81,26 +86,44 @@ function Dashboard({
   viewer,
   onSignOut,
   onSignIn,
-  onChanged,
+  onSettingsSaved,
   onExpired,
 }: {
   viewer: Viewer
   onSignOut: () => void
   onSignIn: () => void
-  onChanged: (viewer: Viewer) => void
+  onSettingsSaved: (part: Partial<Values>) => void
   onExpired: () => void
 }) {
   const view = useView(viewer.sites, viewer.settings.period)
+  // A guest who follows a link to the settings sees the dashboard.
+  const screen = viewer.owner ? view.screen : "dashboard"
   const { report, retry } = useReport(view, onExpired)
   const [palette, setPalette] = useState<PaletteState>({ state: "closed" })
-  const settings = useEdit(viewer.settings)
-  const onSettings = () => settings.open(viewer.settings)
-  const [security, setSecurity] = useState<"closed" | "open">("closed")
-  const onSecurity = () => setSecurity("open")
+  const onSettings = () => view.openSettings()
+  const onSecurity = () => view.openSettings("sign-in")
+
+  useEffect(() => showTheme(viewer.settings.theme), [viewer.settings.theme])
 
   useEffect(() => {
-    document.title = `${view.site} – GoCounter`
-  }, [view.site])
+    document.title =
+      screen === "settings"
+        ? t({
+            id: "app.titleSettings",
+            defaultMessage: "Settings – GoCounter",
+            description:
+              "Browser tab title on the settings page. GoCounter is the name of the program.",
+          })
+        : t(
+            {
+              id: "app.titleSite",
+              defaultMessage: "{site} – GoCounter",
+              description:
+                "Browser tab title on the dashboard. site is a domain such as example.com; GoCounter is the name of the program.",
+            },
+            { site: view.site }
+          )
+  }, [view.site, screen])
 
   return (
     <div className="min-h-svh">
@@ -109,7 +132,6 @@ function Dashboard({
         view={view}
         onSearch={() => setPalette({ state: "open", search: "" })}
         onSettings={onSettings}
-        onSecurity={onSecurity}
         onSignOut={onSignOut}
         onSignIn={onSignIn}
       />
@@ -124,30 +146,26 @@ function Dashboard({
         onSettings={onSettings}
         onSecurity={onSecurity}
       />
-      <Settings
-        editor={settings}
-        onSaved={(chosen) => {
-          onChanged({ ...viewer, settings: chosen })
-          // Show what was chosen.
-          if (chosen.period !== viewer.settings.period) view.clearPeriod()
-        }}
-      />
-      <Security
-        open={security === "open"}
-        onClose={() => setSecurity("closed")}
-      />
-      <main
-        data-state={report.state}
-        aria-busy={report.state === "loading" || report.state === "switching"}
-        className="mx-auto max-w-5xl px-5 pt-8 pb-24 sm:px-8.5 sm:pt-12"
-      >
-        <Body
-          report={report}
-          retry={retry}
-          owner={viewer.owner}
+      {screen === "settings" ? (
+        <SettingsPage
           settings={viewer.settings}
+          view={view}
+          onSaved={onSettingsSaved}
         />
-      </main>
+      ) : (
+        <main
+          data-state={report.state}
+          aria-busy={report.state === "loading" || report.state === "switching"}
+          className="mx-auto max-w-5xl px-5 pt-8 pb-24 sm:px-8.5 sm:pt-12"
+        >
+          <Body
+            report={report}
+            retry={retry}
+            owner={viewer.owner}
+            settings={viewer.settings}
+          />
+        </main>
+      )}
     </div>
   )
 }
@@ -169,7 +187,15 @@ function Body({
     case "failed":
       return (
         <Failure
-          message={`Could not load statistics. ${report.message}`}
+          message={t(
+            {
+              id: "app.loadFailed",
+              defaultMessage: "Could not load statistics. {reason}",
+              description:
+                "Error line above an empty dashboard, beside a Try again button. reason is a sentence from the server, in English, such as “The server did not answer.”",
+            },
+            { reason: report.message }
+          )}
           retry={retry}
         />
       )
@@ -181,7 +207,16 @@ function Body({
         <>
           {(report.state === "stale" || report.state === "retrying") && (
             <Failure
-              message={`Could not refresh. ${report.message} These numbers are from ${clock(report.last.at)}.`}
+              message={t(
+                {
+                  id: "app.refreshFailed",
+                  defaultMessage:
+                    "Could not refresh. {reason} These numbers are from {time}.",
+                  description:
+                    "Error line above numbers that could not be updated, beside a Try again button. reason is a sentence from the server, in English; time is the time they loaded, such as 14:05.",
+                },
+                { reason: report.message, time: clock(report.last.at) }
+              )}
               retry={retry}
               busy={report.state === "retrying"}
             />
@@ -267,7 +302,15 @@ function Content({
 
 function Loading() {
   return (
-    <div className="grid gap-12" aria-label="Loading">
+    <div
+      className="grid gap-12"
+      aria-label={t({
+        id: "app.loading",
+        defaultMessage: "Loading",
+        description:
+          "For screen readers, on grey placeholder blocks while the dashboard loads.",
+      })}
+    >
       <div className="grid max-w-3xl gap-3">
         <Skeleton className="h-7 w-full" />
         <Skeleton className="h-7 w-2/3" />

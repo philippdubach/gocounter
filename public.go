@@ -34,13 +34,15 @@ type setting struct {
 }
 
 // settings are the period the dashboard opens with (days up to today, or hours),
-// the form of its chart, whether it begins with a summary in words, and the order
-// of its parts. Only the dashboard knows the parts, and skips names it does not know.
+// the form of its chart, whether it begins with a summary in words, the order of
+// its parts, and its colours. Only the dashboard knows the parts, and skips names
+// it does not know.
 var settings = []setting{
 	{"period", "30", regexp.MustCompile(`^(1|24h|7|30|90|365)$`)},
 	{"chart", "line", regexp.MustCompile(`^(line|bars)$`)},
 	{"summary", "shown", regexp.MustCompile(`^(shown|hidden)$`)},
 	{"order", "", regexp.MustCompile(`^([a-z]{1,20}(,[a-z]{1,20}){0,30})?$`)},
+	{"theme", "stone", regexp.MustCompile(`^(stone|harbour|graphite|fern|slate|mono|berry|classic)$`)},
 }
 
 func (a *App) viewer(r *http.Request) viewer {
@@ -97,7 +99,7 @@ func (a *App) handleSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := a.store.SetMeta(save[0], save[1], save[2:]...); err != nil {
 		slog.Error("settings", "err", err)
-		http.Error(w, "Nothing was changed, because the database reported an error.", http.StatusInternalServerError)
+		http.Error(w, "The database reported an error, so nothing changed.", http.StatusInternalServerError)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

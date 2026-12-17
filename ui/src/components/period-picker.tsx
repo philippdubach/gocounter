@@ -7,6 +7,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover"
+import { t } from "@/lib/i18n"
 import { parseDay, presets, ymd } from "@/lib/stats"
 import type { View } from "@/lib/view"
 import { nextDateRange, rangeWith } from "@/machines/date-range"
@@ -29,7 +30,18 @@ export function PeriodPicker({ view }: { view: View }) {
     >
       <PopoverTrigger
         render={
-          <Button variant="ghost" aria-label={`Period: ${period.label}`} />
+          <Button
+            variant="ghost"
+            aria-label={t(
+              {
+                id: "periodPicker.label",
+                defaultMessage: "Period: {period}",
+                description:
+                  "For screen readers, on the button in the top bar that opens the choice of period. period is the current one, such as “Last 30 days” or “3–9 March”.",
+              },
+              { period: period.label }
+            )}
+          />
         }
       >
         {period.label}
@@ -59,7 +71,6 @@ export function PeriodPicker({ view }: { view: View }) {
         <div>
           <Calendar
             mode="range"
-            weekStartsOn={1}
             defaultMonth={parseDay(period.to)}
             disabled={{ after: new Date() }}
             selected={
@@ -71,8 +82,18 @@ export function PeriodPicker({ view }: { view: View }) {
           />
           <p className="px-2 pb-1 text-xs text-muted-foreground" role="status">
             {range.state === "pickingLast"
-              ? "Now choose the last day"
-              : "Or choose the first day"}
+              ? t({
+                  id: "periodPicker.pickLast",
+                  defaultMessage: "Now choose the last day",
+                  description:
+                    "Hint under the calendar after the first day of a period was chosen.",
+                })
+              : t({
+                  id: "periodPicker.pickFirst",
+                  defaultMessage: "Or choose the first day",
+                  description:
+                    "Hint under the calendar, beside a list of periods such as “Last 7 days”: instead of one of them, a person can choose days in the calendar.",
+                })}
           </p>
         </div>
       </PopoverContent>

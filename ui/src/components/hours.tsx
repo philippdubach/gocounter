@@ -1,12 +1,29 @@
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
+import { t } from "@/lib/i18n"
 import { locale } from "@/lib/stats"
 
 // 5 January 2026 was a Monday.
 const day = (n: number, weekday: "short" | "long") =>
   new Date(2026, 0, 5 + n).toLocaleDateString(locale, { weekday })
-const clock = (hour: number) => `${String(hour).padStart(2, "0")}:00`
+const clock = (hour: number) =>
+  new Date(2026, 0, 5, hour).toLocaleTimeString(locale, {
+    hour: "2-digit",
+    minute: "2-digit",
+  })
 const views = (n: number) =>
-  `${n >= 10 ? Math.round(n) : Math.round(n * 10) / 10} views on average`
+  t(
+    {
+      id: "hours.views",
+      defaultMessage:
+        "{views, plural, one {# view on average} other {# views on average}}",
+      description:
+        "Average page views in one hour of the week, such as “4.5 views on average”. Shown in the line above the grid of hours and read by screen readers in each cell.",
+    },
+    { views: n >= 10 ? Math.round(n) : Math.round(n * 10) / 10 }
+  )
+const number = (chunks: ReactNode[]) => (
+  <span className="text-foreground tabular-nums">{chunks}</span>
+)
 
 // The hours of the week, darker the more pages were read.
 export function Hours({ hours }: { hours: number[][] | null }) {
@@ -14,7 +31,12 @@ export function Hours({ hours }: { hours: number[][] | null }) {
   if (!hours) {
     return (
       <p className="py-6 text-sm text-muted-foreground">
-        Choose at least a week to see when people read.
+        {t({
+          id: "hours.tooShort",
+          defaultMessage: "Choose at least a week to see when people read.",
+          description:
+            "Shown instead of the grid of hours of the week when the chosen period is shorter than a week.",
+        })}
       </p>
     )
   }
@@ -25,15 +47,46 @@ export function Hours({ hours }: { hours: number[][] | null }) {
   return (
     <div onPointerLeave={() => setAt(undefined)}>
       <p role="status" className="mb-3 text-sm text-muted-foreground">
-        {at ? "" : "Busiest: "}
-        {day(showDay, "long")} at {clock(showHour)},{" "}
-        <span className="text-foreground tabular-nums">
-          {views(hours[showDay][showHour])}
-        </span>
+        {at
+          ? t(
+              {
+                id: "hours.at",
+                defaultMessage: "{day} at {hour}, <number>{views}</number>",
+                description:
+                  "Line above the grid of hours of the week, for the hour under the pointer. day is a weekday such as “Monday”, hour a time such as “14:00”, views a text such as “4.5 views on average”.",
+              },
+              {
+                day: day(showDay, "long"),
+                hour: clock(showHour),
+                views: views(hours[showDay][showHour]),
+                number,
+              }
+            )
+          : t(
+              {
+                id: "hours.busiest",
+                defaultMessage:
+                  "Busiest: {day} at {hour}, <number>{views}</number>",
+                description:
+                  "Line above the grid of hours of the week, for the hour with the most views. day is a weekday such as “Monday”, hour a time such as “14:00”, views a text such as “4.5 views on average”.",
+              },
+              {
+                day: day(showDay, "long"),
+                hour: clock(showHour),
+                views: views(hours[showDay][showHour]),
+                number,
+              }
+            )}
       </p>
       <table className="w-full table-fixed border-separate border-spacing-0.5 text-xs text-muted-foreground">
         <caption className="sr-only">
-          Average views per hour of the week, in your time zone
+          {t({
+            id: "hours.caption",
+            defaultMessage:
+              "Average views per hour of the week, in your time zone",
+            description:
+              "Caption of the grid of hours of the week, read by screen readers.",
+          })}
         </caption>
         <colgroup>
           <col className="w-9" />
@@ -41,7 +94,14 @@ export function Hours({ hours }: { hours: number[][] | null }) {
         </colgroup>
         <thead className="sr-only">
           <tr>
-            <th>Day</th>
+            <th>
+              {t({
+                id: "hours.day",
+                defaultMessage: "Day",
+                description:
+                  "Column head for the weekdays in the grid of hours of the week, read by screen readers.",
+              })}
+            </th>
             {hours[0].map((_, h) => (
               <th key={h}>{clock(h)}</th>
             ))}
@@ -50,7 +110,7 @@ export function Hours({ hours }: { hours: number[][] | null }) {
         <tbody>
           {hours.map((row, d) => (
             <tr key={d}>
-              <th scope="row" className="w-9 text-left font-normal">
+              <th scope="row" className="w-9 text-start font-normal">
                 {day(d, "short")}
               </th>
               {row.map((n, h) => (

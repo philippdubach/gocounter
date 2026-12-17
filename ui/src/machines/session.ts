@@ -4,7 +4,7 @@
 //   checking ──refused────▶ signedOut ──submit──▶ signingIn ──sites──▶ ready
 //   checking ──failed─────▶ failed    ──check───▶ retrying
 //   signingIn ─refused/failed▶ rejected ──submit──▶ signingIn
-//   ready ────sites──────▶ ready       (the owner changed a setting)
+//   ready ────settings───▶ ready       (the owner changed a setting)
 //   ready ────refused─────▶ signedOut   (signed out, or the sign-in expired)
 //   ready ────failed──────▶ failed      (signing out did not work)
 //   ready ────signIn──────▶ signedOut   (a guest of a public site wants to)
@@ -20,6 +20,7 @@
 // A guest who signs in but comes back as a guest lost the cookie: rejected.
 
 import type { PresetKey } from "@/lib/stats"
+import type { ThemeKey } from "@/lib/colors"
 
 // What the owner chose: the period the dashboard opens with, the form of its chart,
 // whether it begins with a summary in words, and the order of its parts as
@@ -29,6 +30,7 @@ export type Settings = {
   chart: "line" | "bars"
   summary: "shown" | "hidden"
   order: string
+  theme: ThemeKey
 }
 
 // The owner sees and changes everything. Guests read the public sites.
@@ -71,21 +73,30 @@ export type SessionEvent =
   | { type: "sites"; viewer: Viewer } // The server has something to show us.
   | { type: "signIn" } // A guest asks for the sign-in form.
   | { type: "back" } // And closes it again.
+  | { type: "settings"; settings: Partial<Settings> } // Saved by the owner.
   | { type: "refused" } // It does not.
   | { type: "failed"; message: string } // Wrong password or no usable answer.
 
 // The password was right, but the next request came without the cookie.
-const noCookie = (guest?: Viewer): Session => ({
+// The page passes the sentence in its language; this one is for the tests.
+export const noCookieMessage =
+  "The browser did not keep the sign-in. Allow cookies for this site."
+
+const noCookie = (message: string, guest?: Viewer): Session => ({
   state: "rejected",
   guest,
-  message: "The browser did not keep the sign-in. Allow cookies for this site.",
+  message,
 })
 
 // The server is looking at what was sent.
 const waiting = (now: Session) =>
   now.state === "signingIn" || now.state === "checkingCode"
 
-export function nextSession(now: Session, event: SessionEvent): Session {
+export function nextSession(
+  now: Session,
+  event: SessionEvent,
+  cookieMessage = noCookieMessage
+): Session {
   switch (event.type) {
     case "check":
       return now.state === "failed" ? { ...now, state: "retrying" } : now
@@ -106,8 +117,18 @@ export function nextSession(now: Session, event: SessionEvent): Session {
         : now
     case "sites":
       return waiting(now) && !event.viewer.owner
-        ? noCookie(event.viewer)
+        ? noCookie(cookieMessage, event.viewer)
         : { state: "ready", viewer: event.viewer }
+    case "settings":
+      return now.state === "ready"
+        ? {
+            state: "ready",
+            viewer: {
+              ...now.viewer,
+              settings: { ...now.viewer.settings, ...event.settings },
+            },
+          }
+        : now
     case "signIn":
       return now.state === "ready" && !now.viewer.owner
         ? { state: "signedOut", guest: now.viewer }
@@ -117,7 +138,7 @@ export function nextSession(now: Session, event: SessionEvent): Session {
         ? { state: "ready", viewer: now.guest }
         : now
     case "refused":
-      return waiting(now) ? noCookie() : { state: "signedOut" }
+      return waiting(now) ? noCookie(cookieMessage) : { state: "signedOut" }
     case "failed":
       switch (now.state) {
         case "signingIn":

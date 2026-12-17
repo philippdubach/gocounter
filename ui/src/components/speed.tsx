@@ -12,11 +12,27 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { count, type Pace, type Stats } from "@/lib/stats"
+import { t } from "@/lib/i18n"
+import { locale, type Pace, type Stats } from "@/lib/stats"
 import type { View } from "@/lib/view"
 
+const milliseconds = new Intl.NumberFormat(locale, {
+  style: "unit",
+  unit: "millisecond",
+  maximumFractionDigits: 0,
+})
+const seconds = new Intl.NumberFormat(locale, {
+  style: "unit",
+  unit: "second",
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+})
+const shift = new Intl.NumberFormat(locale, {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+})
 const time = (ms: number) =>
-  ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`
+  ms < 1000 ? milliseconds.format(ms) : seconds.format(ms / 1000)
 
 const goodLCP = 2500
 
@@ -31,38 +47,89 @@ const measures: {
 }[] = [
   {
     key: "lcp",
-    label: "Main content appears",
-    hint: "Largest Contentful Paint (LCP)",
+    label: t({
+      id: "speed.lcp",
+      defaultMessage: "Main content appears",
+      description:
+        "Row in the table of page speed: the time until the main content of a page appears.",
+    }),
+    hint: t({
+      id: "speed.lcp.hint",
+      defaultMessage: "Largest Contentful Paint (LCP)",
+      description:
+        "Tooltip of the row “Main content appears”: the name of the measure from Google. Keep the English name if your language has none.",
+    }),
     good: goodLCP,
     poor: 4000,
     format: time,
   },
   {
     key: "load",
-    label: "Everything has loaded",
-    hint: "The load event, after all pictures and scripts of the page",
+    label: t({
+      id: "speed.load",
+      defaultMessage: "Everything has loaded",
+      description:
+        "Row in the table of page speed: the time until a page has loaded completely.",
+    }),
+    hint: t({
+      id: "speed.load.hint",
+      defaultMessage:
+        "The load event, after all pictures and scripts of the page",
+      description:
+        "Tooltip of the row “Everything has loaded”. “load” is the name of a browser event.",
+    }),
     format: time,
   },
   {
     key: "inp",
-    label: "Reacts to a click or key",
-    hint: "Interaction to Next Paint (INP)",
+    label: t({
+      id: "speed.inp",
+      defaultMessage: "Reacts to a click or key",
+      description:
+        "Row in the table of page speed: how long a page takes to react to a click or key press.",
+    }),
+    hint: t({
+      id: "speed.inp.hint",
+      defaultMessage: "Interaction to Next Paint (INP)",
+      description:
+        "Tooltip of the row “Reacts to a click or key”: the name of the measure from Google. Keep the English name if your language has none.",
+    }),
     good: 200,
     poor: 500,
     format: time,
   },
   {
     key: "cls",
-    label: "Content jumps about",
-    hint: "Cumulative Layout Shift (CLS)",
+    label: t({
+      id: "speed.cls",
+      defaultMessage: "Content jumps about",
+      description:
+        "Row in the table of page speed: how much the content of a page moves while it loads.",
+    }),
+    hint: t({
+      id: "speed.cls.hint",
+      defaultMessage: "Cumulative Layout Shift (CLS)",
+      description:
+        "Tooltip of the row “Content jumps about”: the name of the measure from Google. Keep the English name if your language has none.",
+    }),
     good: 0.1,
     poor: 0.25,
-    format: (v) => v.toFixed(2),
+    format: (v) => shift.format(v),
   },
   {
     key: "ttfb",
-    label: "Server answers",
-    hint: "Time to First Byte (TTFB)",
+    label: t({
+      id: "speed.ttfb",
+      defaultMessage: "Server answers",
+      description:
+        "Row in the table of page speed: the time until the server sends the first byte.",
+    }),
+    hint: t({
+      id: "speed.ttfb.hint",
+      defaultMessage: "Time to First Byte (TTFB)",
+      description:
+        "Tooltip of the row “Server answers”: the name of the measure from Google. Keep the English name if your language has none.",
+    }),
     good: 800,
     poor: 1800,
     format: time,
@@ -70,9 +137,36 @@ const measures: {
 ]
 
 const ratings = {
-  good: { label: "Good", icon: CircleCheckIcon, color: "text-good" },
-  fair: { label: "Fair", icon: CircleAlertIcon, color: "text-fair" },
-  poor: { label: "Poor", icon: CircleXIcon, color: "text-destructive" },
+  good: {
+    label: t({
+      id: "speed.good",
+      defaultMessage: "Good",
+      description:
+        "Rating of a page speed measure, read by screen readers next to a green icon.",
+    }),
+    icon: CircleCheckIcon,
+    color: "text-good",
+  },
+  fair: {
+    label: t({
+      id: "speed.fair",
+      defaultMessage: "Fair",
+      description:
+        "Rating of a page speed measure, read by screen readers next to a yellow icon.",
+    }),
+    icon: CircleAlertIcon,
+    color: "text-fair",
+  },
+  poor: {
+    label: t({
+      id: "speed.poor",
+      defaultMessage: "Poor",
+      description:
+        "Rating of a page speed measure, read by screen readers next to a red icon.",
+    }),
+    icon: CircleXIcon,
+    color: "text-destructive",
+  },
 } satisfies Record<string, { label: string; icon: LucideIcon; color: string }>
 
 const rate = (v: number, good: number, poor: number) =>
@@ -89,16 +183,21 @@ function Rated({ v, m }: { v: number; m: (typeof measures)[number] }) {
   )
 }
 
-const head = "h-8 px-2 text-right font-normal text-muted-foreground"
-const cell = "w-px px-2 py-1.5 text-right tabular-nums"
+const head = "h-8 px-2 text-end font-normal text-muted-foreground"
+const cell = "w-px px-2 py-1.5 text-end tabular-nums"
 
 export function Speed({ stats, view }: { stats: Stats; view: View }) {
   const { pace, prevPace, breakdowns } = stats
   if (!pace.views) {
     return (
       <p className="py-6 text-sm text-pretty text-muted-foreground">
-        Nothing measured in this period. The tracking script measures speed by
-        itself; imported visits have none.
+        {t({
+          id: "speed.nothing",
+          defaultMessage:
+            "Nothing measured in this period. The tracking script measures speed by itself; imported visits have none.",
+          description:
+            "Shown instead of the table of page speed when no view in the period has measurements.",
+        })}
       </p>
     )
   }
@@ -111,11 +210,30 @@ export function Speed({ stats, view }: { stats: Stats; view: View }) {
       <Table>
         <TableHeader className="[&_tr]:border-0">
           <TableRow className="hover:bg-transparent">
-            <TableHead className={head + " pl-2 text-left"}>
-              For 3 of 4 views or better
+            <TableHead className={head + " ps-2 text-start"}>
+              {t({
+                id: "speed.quartile",
+                defaultMessage: "For 3 of 4 views",
+                description:
+                  "First column head of the table of page speed: the times shown hold for three of four page views, or better.",
+              })}
             </TableHead>
-            <TableHead className={head}>Now</TableHead>
-            <TableHead className={head}>Before</TableHead>
+            <TableHead className={head}>
+              {t({
+                id: "speed.now",
+                defaultMessage: "This period",
+                description:
+                  "Column head in the table of page speed: values in the chosen period.",
+              })}
+            </TableHead>
+            <TableHead className={head}>
+              {t({
+                id: "speed.before",
+                defaultMessage: "Period before",
+                description:
+                  "Column head in the table of page speed: values in the period before the chosen one.",
+              })}
+            </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -141,7 +259,12 @@ export function Speed({ stats, view }: { stats: Stats; view: View }) {
       {slow.length > 0 && (
         <>
           <h3 className="mt-4 mb-1 px-2 text-sm text-muted-foreground">
-            Slowest pages
+            {t({
+              id: "speed.slowest",
+              defaultMessage: "Slowest pages",
+              description:
+                "Heading of a short list of the pages whose main content appears slowest, below the table of page speed.",
+            })}
           </h3>
           <ul>
             {slow.map((r) => (
@@ -149,10 +272,10 @@ export function Speed({ stats, view }: { stats: Stats; view: View }) {
                 <button
                   type="button"
                   onClick={() => view.setFilter("page", r.value)}
-                  className="flex h-8 w-full cursor-pointer items-center gap-4 rounded-md px-2 text-left text-sm outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
+                  className="flex h-8 w-full cursor-pointer items-center gap-4 rounded-md px-2 text-start text-sm outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
                 >
                   <span className="truncate">{r.title || r.value}</span>
-                  <span className="ml-auto shrink-0 tabular-nums">
+                  <span className="ms-auto shrink-0 tabular-nums">
                     <Rated v={r.lcp!} m={measures[0]} />
                   </span>
                 </button>
@@ -162,7 +285,16 @@ export function Speed({ stats, view }: { stats: Stats; view: View }) {
         </>
       )}
       <p className="mt-2 px-2 text-xs text-muted-foreground">
-        Measured in {count(pace.views)} {pace.views === 1 ? "view" : "views"}.
+        {t(
+          {
+            id: "speed.measuredIn",
+            defaultMessage:
+              "Measured in {views, plural, one {# view} other {# views}}.",
+            description:
+              "Note below the table of page speed. views is the number of page views with measurements, such as 1,204.",
+          },
+          { views: pace.views }
+        )}
       </p>
     </>
   )

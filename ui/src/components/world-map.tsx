@@ -1,7 +1,8 @@
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import { shade } from "@/components/hours"
 import world from "@/assets/world.json"
-import { count, display, type Row } from "@/lib/stats"
+import { display, type Row } from "@/lib/stats"
+import { t } from "@/lib/i18n"
 import type { View } from "@/lib/view"
 
 // Visitors by country. The list of countries next to it has the same numbers
@@ -25,22 +26,46 @@ export default function WorldMap({ rows, view }: { rows: Row[]; view: View }) {
   if (!known.length) {
     return (
       <p className="py-6 text-sm text-muted-foreground">
-        No countries known. Start the server with -geoip to see them.
+        {t({
+          id: "worldMap.noCountries",
+          defaultMessage:
+            "No countries known. Start the server with -geoip to see them.",
+          description:
+            "Shown instead of the world map when no visit has a country. -geoip is a command-line option; do not translate it.",
+        })}
       </p>
     )
   }
   return (
     <div onPointerLeave={() => setAt(undefined)}>
       <p role="status" className="mb-3 text-sm text-muted-foreground">
-        {display("country", shown)},{" "}
-        <span className="text-foreground tabular-nums">
-          {count(visitors.get(shown) ?? 0)} visitors
-        </span>
+        {t(
+          {
+            id: "worldMap.country",
+            defaultMessage:
+              "{country}, <number>{visitors, plural, one {# visitor} other {# visitors}}</number>",
+            description:
+              "Line above the world map for the country under the pointer, or the top country. country is a name such as “Germany”; the part in <number> stands out.",
+          },
+          {
+            country: display("country", shown),
+            visitors: visitors.get(shown) ?? 0,
+            number: (chunks: ReactNode[]) => (
+              <span className="text-foreground tabular-nums">{chunks}</span>
+            ),
+          }
+        )}
       </p>
       <svg
         viewBox={`0 0 ${world.width} ${world.height}`}
         role="img"
-        aria-label="World map of visitors. The Countries tab has the same as a list."
+        aria-label={t({
+          id: "worldMap.label",
+          defaultMessage:
+            "World map of visitors. The Countries tab lists the same numbers.",
+          description:
+            "Read by screen readers for the world map. “Countries” is the name of a tab next to the map.",
+        })}
         className="w-full stroke-background"
         strokeWidth={0.5}
       >

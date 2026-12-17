@@ -2,13 +2,19 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/inter/opsz.css";
+@import "@fontsource/lato/latin-400.css";
+@import "@fontsource/lato/latin-700.css";
+@import "./themes.css";
 
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
   --font-heading: var(--font-sans);
-  --font-sans: "Inter Variable", system-ui, sans-serif;
+  --font-sans: var(--app-font);
+  --color-topbar: var(--topbar);
+  --color-topbar-border: var(--topbar-border);
   --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
   --color-good: var(--good);
   --color-fair: var(--fair);
   --color-ring: var(--ring);
@@ -40,56 +46,17 @@
 
 :root {
   color-scheme: light;
-  --background: #ffffff;
-  --foreground: #21201e;
-  --card: #ffffff;
-  --popover: #ffffff;
-  --primary: #21201e;
-  --secondary: #f3f2f0;
-  --muted: #f5f4f2;
-  --accent: #f3f2f0;
   --destructive: #b82b2c;
-  --border: #eae9e6;
-  --input: #dedcd8;
-  --ring: #257de0;
-  --card-foreground: #21201e;
-  --popover-foreground: #21201e;
-  --primary-foreground: #ffffff;
-  --secondary-foreground: #21201e;
-  --muted-foreground: #6d6a65;
-  --accent-foreground: #21201e;
-  --chart-1: #257de0;
-  --chart-2: #f47230;
   --chart-3: #00b894;
   --chart-4: #f2a600;
   --chart-5: #ee7fac;
   --good: #007a14;
   --fair: #9a5b00;
-  --radius: 0.5rem;
 }
 
 .dark {
   color-scheme: dark;
-  --background: #191918;
-  --foreground: #e9e8e5;
-  --card: #191918;
-  --popover: #242423;
-  --primary: #e9e8e5;
-  --secondary: #2a2a28;
-  --muted: #252524;
-  --accent: #30302e;
   --destructive: #f08a8a;
-  --border: #2d2d2b;
-  --input: #3c3b39;
-  --ring: #338ced;
-  --card-foreground: #e9e8e5;
-  --popover-foreground: #e9e8e5;
-  --primary-foreground: #191918;
-  --secondary-foreground: #e9e8e5;
-  --muted-foreground: #a09d98;
-  --accent-foreground: #e9e8e5;
-  --chart-1: #338ced;
-  --chart-2: #e76624;
   --chart-3: #00a888;
   --chart-4: #d28e05;
   --chart-5: #e24d8b;

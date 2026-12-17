@@ -8,6 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { t } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 import type { Edit } from "@/machines/edit"
 
@@ -19,7 +20,19 @@ export function EditDialog({
   onClose,
   onSave,
   onDelete,
-  verb = { do: "Save", doing: "Saving…" },
+  verb = {
+    do: t({
+      id: "editDialog.save",
+      defaultMessage: "Save",
+      description:
+        "Button at the bottom of a dialog that adds or changes something.",
+    }),
+    doing: t({
+      id: "editDialog.saving",
+      defaultMessage: "Saving…",
+      description: "The Save button of a dialog while it saves.",
+    }),
+  },
   className,
   children,
 }: {
@@ -69,11 +82,23 @@ export function EditDialog({
               <Button
                 type="button"
                 variant="destructive"
-                className="sm:mr-auto"
+                className="sm:me-auto"
                 disabled={busy}
                 onClick={onDelete}
               >
-                {task === "delete" ? "Deleting…" : "Delete"}
+                {task === "delete"
+                  ? t({
+                      id: "editDialog.deleting",
+                      defaultMessage: "Deleting…",
+                      description:
+                        "The Delete button of a dialog while it deletes the thing it shows, such as a goal or a note.",
+                    })
+                  : t({
+                      id: "editDialog.delete",
+                      defaultMessage: "Delete",
+                      description:
+                        "Button at the bottom of a dialog that deletes the thing it shows, such as a goal or a note.",
+                    })}
               </Button>
             )}
             <Button
@@ -82,7 +107,12 @@ export function EditDialog({
               disabled={busy}
               onClick={onClose}
             >
-              Cancel
+              {t({
+                id: "editDialog.cancel",
+                defaultMessage: "Cancel",
+                description:
+                  "Button at the bottom of a dialog that closes it without saving.",
+              })}
             </Button>
             <Button type="submit" disabled={busy}>
               {task === "save" ? verb.doing : verb.do}

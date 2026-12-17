@@ -1,3 +1,4 @@
+import { t } from "./i18n.ts"
 import { post, Told } from "./stats"
 
 // Asks the browser for passkeys. The server makes the questions and checks the
@@ -18,10 +19,34 @@ export function passkeyObstacle(): "address" | "insecure" | "browser" | null {
 function told(e: unknown) {
   const name = e instanceof DOMException ? e.name : ""
   if (name === "InvalidStateError")
-    return new Told("This device has a passkey for GoCounter already.")
+    return new Told(
+      t(
+        {
+          id: "passkeys.already",
+          defaultMessage: "This device already has a passkey for {product}.",
+          description:
+            "Error in the dialog that adds a passkey. product is the program's name, GoCounter.",
+        },
+        { product: "GoCounter" }
+      )
+    )
   if (name === "NotAllowedError" || name === "AbortError")
-    return new Told("No passkey was used. Try again.")
-  return new Told("The browser could not use a passkey here.")
+    return new Told(
+      t({
+        id: "passkeys.notUsed",
+        defaultMessage: "No passkey was used. Try again.",
+        description:
+          "Error below the sign-in form or in the dialog that adds a passkey, when the person closed the browser's passkey dialog.",
+      })
+    )
+  return new Told(
+    t({
+      id: "passkeys.failed",
+      defaultMessage: "The browser could not use a passkey here.",
+      description:
+        "Error below the sign-in form or in the dialog that adds a passkey, when the browser's passkey dialog failed.",
+    })
+  )
 }
 
 async function ask(make: () => Promise<Credential | null>) {
@@ -31,7 +56,15 @@ async function ask(make: () => Promise<Credential | null>) {
   } catch (e) {
     throw told(e)
   }
-  if (!made) throw new Told("No passkey was used. Try again.")
+  if (!made)
+    throw new Told(
+      t({
+        id: "passkeys.notUsed",
+        defaultMessage: "No passkey was used. Try again.",
+        description:
+          "Error below the sign-in form or in the dialog that adds a passkey, when the person closed the browser's passkey dialog.",
+      })
+    )
   return JSON.stringify(made) // Calls its toJSON.
 }
 

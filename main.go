@@ -42,9 +42,12 @@ files of nginx, Apache and Caddy. The files may be gzipped.
 Set the dashboard password in GOCOUNTER_PASSWORD. To count visits from your own
 server, set a key for the API in GOCOUNTER_API_KEY. To get mail from GoCounter,
 set GOCOUNTER_SMTP and -mail-to.
-Reset-signin is for when you cannot sign in any more: it turns authenticator
-codes off, removes all passkeys and ends all sessions. The password stays.
-Stop the server before both: only one process can open the database.
+
+Use reset-signin when you cannot sign in any more: it turns authenticator codes
+off, removes all passkeys and ends all sessions. The password stays.
+Stop the server before you run import or reset-signin: only one process can
+open the database.
+
 Run "gocounter serve -h" or "gocounter import -h" for all flags.
 `
 
@@ -54,7 +57,7 @@ type App struct {
 	sites    []string
 	public   []string // Those of sites that need no sign-in to read.
 	guests   guestLimits
-	search   *SearchConsole // Nil if not connected.
+	search   searchLink
 	counters counters
 }
 
@@ -129,7 +132,7 @@ func resetSignInCmd(args []string) error {
 	if err := errors.Join(ResetSignIn(store), store.Close()); err != nil {
 		return err
 	}
-	fmt.Println("The password alone signs in again.")
+	fmt.Println("You can now sign in with the password alone.")
 	return nil
 }
 
@@ -246,7 +249,9 @@ func serve(args []string) error {
 	if err != nil {
 		return errors.Join(err, store.Close())
 	}
-	srv := &http.Server{Handler: (&App{store: store, auth: auth, sites: sites, public: public, guests: newGuestLimits(), search: search, counters: counters{sites: counted}}).routes(ingest),
+	app := &App{store: store, auth: auth, sites: sites, public: public, guests: newGuestLimits(), search: searchLink{c: search, fixed: search != nil}, counters: counters{sites: counted}}
+	app.loadSearchKey()
+	srv := &http.Server{Handler: app.routes(ingest),
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -329,6 +334,9 @@ func (a *App) routes(ingest *Ingest) http.Handler {
 	mux.HandleFunc("GET /api/stats", a.readable(a.handleStats))
 	mux.HandleFunc("GET /api/compare", a.readable(a.handleCompare))
 	mux.HandleFunc("GET /api/search", a.auth.Require(a.handleSearch))
+	mux.HandleFunc("GET /api/search-console", a.auth.Require(a.handleSearchConsole))
+	mux.HandleFunc("POST /api/search-console", a.auth.Require(a.handleSearchKey))
+	mux.HandleFunc("POST /api/search-console/delete", a.auth.Require(a.handleSearchKeyDelete))
 	mux.HandleFunc("POST /api/settings", a.auth.Require(a.handleSettings))
 	mux.HandleFunc("POST /api/goal", a.auth.Require(a.handleGoal))
 	mux.HandleFunc("POST /api/goal/delete", a.auth.Require(a.handleDeleteGoal))

@@ -114,7 +114,7 @@ func relyingParty(origin string) (*webauthn.WebAuthn, error) {
 	}
 	host := u.Hostname()
 	if net.ParseIP(host) != nil {
-		return nil, refusal{http.StatusBadRequest, "Passkeys need a name, not a number such as " + host + ". On your own computer, open localhost instead."}
+		return nil, refusal{http.StatusBadRequest, "Passkeys need a domain name, not an IP address such as " + host + ". On your own computer, open localhost instead."}
 	}
 	if local := host == "localhost" || strings.HasSuffix(host, ".localhost"); u.Scheme != "https" && !local {
 		return nil, refusal{http.StatusBadRequest, "Passkeys need HTTPS."}
@@ -206,7 +206,7 @@ func (a *Auth) PasskeyAdded(w http.ResponseWriter, r *http.Request) {
 	made.Attestation = webauthn.CredentialAttestation{} // Not needed again, and it can be large.
 	err = a.change(false, func(f *factors) error {
 		if slices.ContainsFunc(f.Passkeys, func(p passkey) bool { return bytes.Equal(p.Key.ID, made.ID) }) {
-			return refusal{http.StatusConflict, "That passkey is here already."}
+			return refusal{http.StatusConflict, "That passkey was added already."}
 		}
 		f.Passkeys = append(slices.Clone(f.Passkeys), passkey{Key: *made, Origin: c.origin,
 			Name: deviceName(r.UserAgent()), Added: time.Now().UTC().Truncate(time.Second)})

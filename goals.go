@@ -189,7 +189,7 @@ func own[T any](a *App, w http.ResponseWriter, r *http.Request, save func(site s
 		http.Error(w, string(bad), http.StatusBadRequest)
 	case err != nil:
 		slog.Error("save", "path", r.URL.Path, "err", err)
-		http.Error(w, "Nothing was changed, because the database reported an error.", http.StatusInternalServerError)
+		http.Error(w, "The database reported an error, so nothing changed.", http.StatusInternalServerError)
 	default:
 		w.WriteHeader(http.StatusNoContent)
 	}

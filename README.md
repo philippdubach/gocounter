@@ -2,11 +2,15 @@
 
 # GoCounter
 
-A modern, privacy-friendly rebuild of [GoatCounter](https://github.com/arp242/goatcounter) in Go. It shows what visitors read, whether they finished, and where they came from.
+A privacy-friendly rebuild of [GoatCounter](https://github.com/arp242/goatcounter) in Go. It shows what visitors read, whether they finished, and where they came from.
 
-- No cookies. IP addresses and full user agents are never stored, and visitor ids change every day.
+- No cookies. GoCounter never stores IP addresses or full user agents, and visitor ids change every day.
 - You host it yourself: one program and one [DuckDB](https://duckdb.org) file.
 - It counts page views, reading time, events, goals and page speed, and compares authors, topics or any other field you add.
+- Sign-in can also ask for a code from an authenticator app, with recovery codes for a lost phone, or use a passkey instead of the password.
+- You choose how the dashboard looks: eight colour themes, one of them GoatCounter's own, a line or bar chart, and the order of its parts.
+- The dashboard speaks English (American and British), German, Spanish, French, Brazilian Portuguese, Indonesian and simplified Chinese.
+- With a key from Google, added in Settings, it shows what people searched for before they came.
 - It imports your GoatCounter history.
 
 ## Screenshots
@@ -50,9 +54,13 @@ Open http://127.0.0.1:8080, then add the script to your site:
 <script defer src="https://stats.example.com/script.js" data-site="example.com"></script>
 ```
 
-The [guide](docs/guide.md) covers HTTPS, countries, goals, mail reports, imports, backups and what each number means.
+The [guide](docs/guide.md) covers HTTPS, codes and passkeys, countries, goals, mail reports, imports, backups and what each number means.
 
-GoCounter is a separate project, not affiliated with GoatCounter.
+GoCounter is not affiliated with GoatCounter.
+
+## Translations
+
+The dashboard speaks seven languages. To add another or improve one, see [Translate the dashboard](docs/guide.md#translate-the-dashboard).
 
 ## License
 

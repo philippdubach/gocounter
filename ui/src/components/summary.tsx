@@ -3,13 +3,14 @@ import { ArrowUpRightIcon, XIcon } from "lucide-react"
 import { PageMenu } from "@/components/page-menu"
 import { Button } from "@/components/ui/button"
 import {
-  count,
   dayMonth,
   filterLabel,
   nameOf,
   parseDay,
+  percent,
   type Stats,
 } from "@/lib/stats"
+import { formats, language, t } from "@/lib/i18n"
 import { hrefWith, type View } from "@/lib/view"
 import type { Settings } from "@/machines/session"
 
@@ -41,15 +42,83 @@ function Fact({
   )
 }
 
-function compare(now: number, before: number, than: string) {
-  if (!before) return null
+// Chinese puts no space after a full stop.
+const gap = language().code === "zh-CN" ? "" : " "
+
+const strong = (chunks: ReactNode[]) => (
+  <span className="text-foreground">{chunks}</span>
+)
+
+// The first sentence: the visitors, and how they compare with the period
+// before.
+function visitorsSentence(now: number, before: number, period: View["period"]) {
+  const values = {
+    visitors: now,
+    period: period.phrase,
+    before: period.before,
+    strong,
+  }
+  if (!before)
+    return t(
+      {
+        id: "summary.visitors",
+        defaultMessage:
+          "<strong>{visitors, plural, one {# visitor} other {# visitors}}</strong> {period}.",
+        description:
+          "The first sentence above the chart. Text in <strong> stands out. period is a phrase such as “in the last 30 days” or “today”; before is one such as “the 30 days before” or “by this time yesterday”.",
+      },
+      values
+    )
   const p = Math.round(((now - before) / before) * 100)
-  if (Math.abs(p) < 3) return `, about the same as ${than}`
+  if (Math.abs(p) < 3)
+    return t(
+      {
+        id: "summary.visitors.same",
+        defaultMessage:
+          "<strong>{visitors, plural, one {# visitor} other {# visitors}}</strong> {period}, about the same as {before}.",
+        description:
+          "The first sentence above the chart. Text in <strong> stands out. period is a phrase such as “in the last 30 days” or “today”; before is one such as “the 30 days before” or “by this time yesterday”.",
+      },
+      values
+    )
   if (p >= 200) {
     const times = Math.round((now / before) * 10) / 10
-    return `, ${times >= 10 ? Math.round(times) : times} times as many as ${than}`
+    return t(
+      {
+        id: "summary.visitors.times",
+        defaultMessage:
+          "<strong>{visitors, plural, one {# visitor} other {# visitors}}</strong> {period}, {times} times as many as {before}.",
+        description:
+          "The first sentence above the chart. Text in <strong> stands out. period is a phrase such as “in the last 30 days” or “today”; before is one such as “the 30 days before” or “yesterday by this time”. times is a number such as 2.5 or 14.",
+      },
+      {
+        ...values,
+        times: formats().formatNumber(times >= 10 ? Math.round(times) : times),
+      }
+    )
   }
-  return `, ${Math.abs(p)}% ${p > 0 ? "more" : "fewer"} than ${than}`
+  const change = percent(Math.abs(p) / 100)
+  return p > 0
+    ? t(
+        {
+          id: "summary.visitors.more",
+          defaultMessage:
+            "<strong>{visitors, plural, one {# visitor} other {# visitors}}</strong> {period}, {change} more than {before}.",
+          description:
+            "The first sentence above the chart. Text in <strong> stands out. period is a phrase such as “in the last 30 days” or “today”; before is one such as “the 30 days before” or “yesterday by this time”. change is a percentage such as 34%.",
+        },
+        { ...values, change }
+      )
+    : t(
+        {
+          id: "summary.visitors.fewer",
+          defaultMessage:
+            "<strong>{visitors, plural, one {# visitor} other {# visitors}}</strong> {period}, {change} fewer than {before}.",
+          description:
+            "The first sentence above the chart. Text in <strong> stands out. period is a phrase such as “in the last 30 days” or “today”; before is one such as “the 30 days before” or “yesterday by this time”. change is a percentage such as 34%.",
+        },
+        { ...values, change }
+      )
 }
 
 export function Summary({
@@ -78,14 +147,34 @@ export function Summary({
   const spike =
     unit === "day" && peak.visitors >= 20 && peak.visitors >= typical * 2
 
-  const heading = <h1 className="sr-only">Statistics for {view.site}</h1>
+  const heading = (
+    <h1 className="sr-only">
+      {t(
+        {
+          id: "summary.heading",
+          defaultMessage: "Statistics for {site}",
+          description:
+            "Heading for screen readers. site is a domain such as example.com.",
+        },
+        { site: view.site }
+      )}
+    </h1>
+  )
   // Nothing to see, so nothing that takes up room either.
   if (words === "hidden" && view.filters.length === 0) return heading
 
   return (
     <div>
       {view.filters.length > 0 && (
-        <ul aria-label="Filters" className="mb-5 flex flex-wrap gap-1.5">
+        <ul
+          aria-label={t({
+            id: "summary.filters",
+            defaultMessage: "Filters",
+            description:
+              "Name of the list of filters that are on, for screen readers.",
+          })}
+          className="mb-5 flex flex-wrap gap-1.5"
+        >
           {view.filters.map(([key, value]) => {
             const text = nameOf(key, value, view.filters, breakdowns.region)
             return (
@@ -94,7 +183,15 @@ export function Summary({
                   variant="secondary"
                   size="sm"
                   className="max-w-full font-normal"
-                  aria-label={`Remove filter: ${filterLabel(key)} ${text}`}
+                  aria-label={t(
+                    {
+                      id: "summary.removeFilter",
+                      defaultMessage: "Remove filter: {filter} {value}",
+                      description:
+                        "Button that removes one filter, for screen readers. filter is its name, such as “Country”, value what it keeps, such as “Germany”.",
+                    },
+                    { filter: filterLabel(key), value: text }
+                  )}
                   onClick={() => view.removeFilter(key)}
                 >
                   <span className="text-muted-foreground">
@@ -114,7 +211,11 @@ export function Summary({
                 className="text-muted-foreground"
                 onClick={view.clearFilters}
               >
-                Clear all
+                {t({
+                  id: "summary.clearFilters",
+                  defaultMessage: "Clear filters",
+                  description: "Button that removes all filters at once.",
+                })}
               </Button>
             </li>
           )}
@@ -132,8 +233,12 @@ export function Summary({
             >
               {pageTitle || page}
               <ArrowUpRightIcon
-                aria-label="Opens the page"
-                className="ml-1 inline size-5 text-muted-foreground"
+                aria-label={t({
+                  id: "common.newTab",
+                  defaultMessage: "Opens in a new tab",
+                  description: "For screen readers, on an icon beside a link.",
+                })}
+                className="ms-1 inline size-5 text-muted-foreground rtl:-scale-x-100"
               />
             </a>
           </h1>
@@ -145,51 +250,103 @@ export function Summary({
 
       {words === "shown" && (
         <p className="max-w-3xl text-xl leading-normal font-medium tracking-tight text-pretty text-muted-foreground sm:text-2xl sm:leading-normal">
-          <span className="text-foreground">
-            {count(totals.visitors)}{" "}
-            {totals.visitors === 1 ? "visitor" : "visitors"}
-          </span>{" "}
-          {view.period.phrase}
-          {compare(totals.visitors, previous.visitors, view.period.before)}.
+          {visitorsSentence(totals.visitors, previous.visitors, view.period)}
           {source && (
             <>
-              {" "}
-              <Fact
-                label={`Show only visitors from ${source.value}`}
-                params={{ "f.source": source.value }}
-                onFollow={() => view.setFilter("source", source.value)}
-              >
-                {source.value}
-              </Fact>{" "}
-              sent the most, {count(source.visitors)}.
+              {gap}
+              {t(
+                {
+                  id: "summary.source",
+                  defaultMessage:
+                    "<fact>{source}</fact> sent the most, {visitors, plural, one {# visitor} other {# visitors}}.",
+                  description:
+                    "Follows the first sentence above the chart. source is a site such as google.com or a newsletter; the link shows only its visitors.",
+                },
+                {
+                  source: source.value,
+                  visitors: source.visitors,
+                  fact: (chunks: ReactNode[]) => (
+                    <Fact
+                      label={t(
+                        {
+                          id: "summary.source.link",
+                          defaultMessage: "Show only visitors from {source}",
+                          description:
+                            "Tooltip of the link on a source in the sentence above the chart.",
+                        },
+                        { source: source.value }
+                      )}
+                      params={{ "f.source": source.value }}
+                      onFollow={() => view.setFilter("source", source.value)}
+                    >
+                      {chunks}
+                    </Fact>
+                  ),
+                }
+              )}
             </>
           )}
           {top && (
             <>
-              {" "}
-              The most visited page was{" "}
-              <Fact
-                label="Show only this page"
-                params={{ "f.page": top.value }}
-                onFollow={() => view.setFilter("page", top.value)}
-              >
-                {top.title || top.value}
-              </Fact>
-              .
+              {gap}
+              {t(
+                {
+                  id: "summary.top",
+                  defaultMessage:
+                    "The most visited page was <fact>{page}</fact>.",
+                  description:
+                    "In the sentences above the chart. page is the title of a page; the link shows only that page.",
+                },
+                {
+                  page: top.title || top.value,
+                  fact: (chunks: ReactNode[]) => (
+                    <Fact
+                      label={t({
+                        id: "common.onlyThisPage",
+                        defaultMessage: "Show only this page",
+                        description:
+                          "Link or button that filters the dashboard to one page.",
+                      })}
+                      params={{ "f.page": top.value }}
+                      onFollow={() => view.setFilter("page", top.value)}
+                    >
+                      {chunks}
+                    </Fact>
+                  ),
+                }
+              )}
             </>
           )}
           {spike && (
             <>
-              {" "}
-              Traffic peaked on{" "}
-              <Fact
-                label="Show only this day"
-                params={{ from: peakDay, to: peakDay }}
-                onFollow={() => view.setDates(peakDay, peakDay)}
-              >
-                {dayMonth(parseDay(peakDay))}
-              </Fact>
-              , with {count(peak.visitors)} visitors.
+              {gap}
+              {t(
+                {
+                  id: "summary.peak",
+                  defaultMessage:
+                    "Traffic peaked on <fact>{day}</fact>, with {visitors, plural, one {# visitor} other {# visitors}}.",
+                  description:
+                    "In the sentences above the chart, when one day had at least twice the usual visitors. day is a date such as “3 May”; the link shows only that day.",
+                },
+                {
+                  day: dayMonth(parseDay(peakDay)),
+                  visitors: peak.visitors,
+                  fact: (chunks: ReactNode[]) => (
+                    <Fact
+                      label={t({
+                        id: "summary.peak.link",
+                        defaultMessage: "Show only this day",
+                        description:
+                          "Tooltip of the link on a day in the sentence above the chart.",
+                      })}
+                      params={{ from: peakDay, to: peakDay }}
+                      onFollow={() => view.setDates(peakDay, peakDay)}
+                    >
+                      {chunks}
+                    </Fact>
+                  ),
+                }
+              )}
             </>
           )}
         </p>

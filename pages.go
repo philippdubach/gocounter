@@ -118,7 +118,7 @@ func (a *App) editPage(w http.ResponseWriter, r *http.Request, edit func(pageEdi
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	case err != nil:
 		slog.Error("edit page", "err", err)
-		http.Error(w, "Nothing was changed, because the database reported an error.", http.StatusInternalServerError)
+		http.Error(w, "The database reported an error, so nothing changed.", http.StatusInternalServerError)
 	case n == 0:
 		http.Error(w, "This page has no visits.", http.StatusNotFound)
 	default:

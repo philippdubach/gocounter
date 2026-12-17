@@ -1,6 +1,9 @@
-import { lazy, Suspense, useState, type ReactNode } from "react"
+import { Fragment, lazy, Suspense, useState, type ReactNode } from "react"
+import { ChevronRightIcon } from "lucide-react"
+import { AnswerPanel } from "@/components/answer-panel"
 import { Compare } from "@/components/compare"
 import { Boundary } from "@/components/failure"
+import { t } from "@/lib/i18n"
 import { Goals } from "@/components/goals"
 import { Hours } from "@/components/hours"
 import { SearchTerms } from "@/components/search-terms"
@@ -32,12 +35,13 @@ import {
   type Row,
   type Stats,
 } from "@/lib/stats"
-import type { View } from "@/lib/view"
+import { useAnswer } from "@/lib/use-answer"
+import { statsURL, type View } from "@/lib/view"
 
 const WorldMap = lazy(() => import("@/components/world-map"))
 
-const head = "h-8 px-2 text-right font-normal text-muted-foreground"
-const cell = "w-px px-2 py-0.5 text-right tabular-nums"
+const head = "h-8 px-2 text-end font-normal text-muted-foreground"
+const cell = "w-px px-2 py-0.5 text-end tabular-nums"
 
 const withReading: (Dimension | Field)[] = [
   "page",
@@ -62,6 +66,9 @@ function Breakdown({
   const rows: Row[] = stats.breakdowns[dim] ?? []
   const goal = stats.goals.find((g) => g.id === stats.goal)
   const [all, setAll] = useState(false)
+  // A page opens under its row, with where its visitors came from.
+  const [open, setOpen] = useState<string | null>(null)
+  const opens = dim === "page"
   // On a phone there is room for one column besides visitors: the goal, if any.
   const reading =
     (isField(dim) || withReading.includes(dim)) && stats.totals.seconds !== null
@@ -69,40 +76,93 @@ function Breakdown({
     return (
       <p className="py-6 text-sm text-muted-foreground">
         {dim === "event"
-          ? "No events yet. Add data-gocounter-event to a button to count clicks."
-          : "Nothing in this period."}
+          ? t({
+              id: "breakdown.noEvents",
+              defaultMessage:
+                "No events yet. Add data-gocounter-event to a button to count clicks.",
+              description:
+                "Shown instead of the list of events when there are none. data-gocounter-event is an HTML attribute; do not translate it.",
+            })
+          : t({
+              id: "breakdown.nothing",
+              defaultMessage: "Nothing in this period.",
+              description:
+                "Shown instead of a list, such as of sources or browsers, when it is empty for the chosen period.",
+            })}
       </p>
     )
   }
   const max = Math.max(...rows.map((r) => r.visitors))
   const shown = all ? rows : rows.slice(0, initial)
+  const columns =
+    2 + 1 + (dim === "page" ? 1 : 0) + (reading ? 2 : 0) + (goal ? 1 : 0)
   return (
     <>
       <Table>
         <TableHeader className="[&_tr]:border-0">
           <TableRow className="hover:bg-transparent">
-            <TableHead className={head + " pl-0 text-left"}>
+            <TableHead className={head + " ps-0 text-start"}>
               <span className="sr-only">{filterLabel(dim)}</span>
             </TableHead>
-            <TableHead className={head}>Visitors</TableHead>
-            <TableHead className={head + " max-sm:hidden"}>Change</TableHead>
+            <TableHead className={head}>
+              {t({
+                id: "breakdown.visitors",
+                defaultMessage: "Visitors",
+                description:
+                  "Column head in a list such as of pages or sources: the number of visitors.",
+              })}
+            </TableHead>
+            <TableHead className={head + " max-sm:hidden"}>
+              {t({
+                id: "breakdown.change",
+                defaultMessage: "Change",
+                description:
+                  "Column head in a list such as of pages or sources: the change of visitors against the period before, such as +12%.",
+              })}
+            </TableHead>
             {dim === "page" && (
-              <TableHead className={head + " max-sm:hidden"}>Views</TableHead>
+              <TableHead className={head + " max-sm:hidden"}>
+                {t({
+                  id: "breakdown.views",
+                  defaultMessage: "Views",
+                  description:
+                    "Column head in the list of pages: the number of page views.",
+                })}
+              </TableHead>
             )}
             {reading && (
               <>
                 <TableHead className={head + " max-sm:hidden"}>
-                  Reading time
+                  {t({
+                    id: "breakdown.readingTime",
+                    defaultMessage: "Reading time",
+                    description:
+                      "Column head in a list such as of pages or sources: the typical time visitors spent reading, such as 1m 20s.",
+                  })}
                 </TableHead>
                 <TableHead className={head + (goal ? " max-sm:hidden" : "")}>
-                  Finished
+                  {t({
+                    id: "breakdown.finished",
+                    defaultMessage: "Finished",
+                    description:
+                      "Column head in a list such as of pages or sources: the share of readers who reached the end of the page, such as 40%.",
+                  })}
                 </TableHead>
               </>
             )}
             {goal && (
               <TableHead
                 className={head + " max-w-28 truncate"}
-                title={`Share of visitors who reached “${goal.name}” that day`}
+                title={t(
+                  {
+                    id: "breakdown.goal.hint",
+                    defaultMessage:
+                      "Share of visitors who reached “{goal}” that day",
+                    description:
+                      "Tooltip of a column head named after a goal, in a list such as of pages. goal is the goal's name, such as “Signed up”.",
+                  },
+                  { goal: goal.name }
+                )}
               >
                 {goal.name}
               </TableHead>
@@ -113,63 +173,118 @@ function Breakdown({
           {shown.map((r) => {
             const name = nameOf(dim, r.value, view.filters, rows)
             const title = dim === "page" ? r.title : undefined
+            const isOpen = opens && open === r.value
+            const panel = `sources-${dim}-${r.value}`
             return (
-              <TableRow
-                key={r.value}
-                className="group border-0 hover:bg-transparent"
-              >
-                <TableCell className="max-w-0 py-0.5 pl-0">
-                  <button
-                    type="button"
-                    title={`Filter by ${title ? title + " " : ""}${name}`}
-                    onClick={() => view.setFilter(dim, r.value)}
-                    className="relative flex h-8 w-full cursor-pointer items-center gap-2 overflow-hidden rounded-md px-2 text-left outline-none group-hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
-                  >
-                    <span
-                      aria-hidden
-                      className="absolute inset-y-0 left-0 rounded-md bg-chart-1/10 dark:bg-chart-1/20"
-                      style={{ width: `${(r.visitors / max) * 100}%` }}
-                    />
-                    <span className="relative truncate">{title || name}</span>
-                    {title && (
-                      <span className="relative min-w-0 shrink-[4] truncate text-muted-foreground max-sm:hidden">
-                        {r.value}
-                      </span>
-                    )}
-                  </button>
-                </TableCell>
-                <TableCell className={cell}>{count(r.visitors)}</TableCell>
-                <TableCell
-                  className={cell + " text-muted-foreground max-sm:hidden"}
+              <Fragment key={r.value}>
+                <TableRow
+                  data-state={opens ? (isOpen ? "open" : "closed") : undefined}
+                  className="group border-0 hover:bg-transparent"
                 >
-                  {change(r.visitors, r.previous)}
-                </TableCell>
-                {dim === "page" && (
-                  <TableCell className={cell + " max-sm:hidden"}>
-                    {count(r.views)}
-                  </TableCell>
-                )}
-                {reading && (
-                  <>
-                    <TableCell className={cell + " max-sm:hidden"}>
-                      {r.seconds === undefined ? "–" : duration(r.seconds)}
-                    </TableCell>
-                    <TableCell
-                      className={cell + (goal ? " max-sm:hidden" : "")}
+                  <TableCell className="max-w-0 py-0.5 ps-0">
+                    <button
+                      type="button"
+                      title={
+                        opens
+                          ? t(
+                              {
+                                id: "breakdown.pageSources",
+                                defaultMessage:
+                                  "Where visitors of {page} came from",
+                                description:
+                                  "Tooltip of a page in the list of pages; clicking opens where its visitors came from. page is a title or a path such as /blog/.",
+                              },
+                              { page: title || name }
+                            )
+                          : t(
+                              {
+                                id: "breakdown.filterBy",
+                                defaultMessage: "Filter by {value}",
+                                description:
+                                  "Tooltip of a value in a list, such as a source or browser; clicking shows only visits with it. value is such as “Firefox” or “google.com”.",
+                              },
+                              { value: title ? `${title} ${name}` : name }
+                            )
+                      }
+                      aria-expanded={opens ? isOpen : undefined}
+                      aria-controls={isOpen ? panel : undefined}
+                      onClick={() =>
+                        opens
+                          ? setOpen(isOpen ? null : r.value)
+                          : view.setFilter(dim, r.value)
+                      }
+                      className="relative flex h-8 w-full cursor-pointer items-center gap-2 overflow-hidden rounded-md px-2 text-start outline-none group-hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
                     >
-                      {r.finished === undefined ? "–" : percent(r.finished)}
-                    </TableCell>
-                  </>
-                )}
-                {goal && (
-                  <TableCell
-                    className={cell}
-                    title={`${count(r.converted ?? 0)} of ${count(r.visitors)}`}
-                  >
-                    {share(r.converted ?? 0, r.visitors)}
+                      <span
+                        aria-hidden
+                        className="absolute inset-y-0 start-0 rounded-md bg-chart-1/10 dark:bg-chart-1/20"
+                        style={{ width: `${(r.visitors / max) * 100}%` }}
+                      />
+                      <span className="relative truncate">{title || name}</span>
+                      {title && (
+                        <span className="relative min-w-0 shrink-[4] truncate text-muted-foreground max-sm:hidden">
+                          {r.value}
+                        </span>
+                      )}
+                      {opens && (
+                        <ChevronRightIcon
+                          aria-hidden
+                          className="relative ms-auto size-4 shrink-0 text-muted-foreground opacity-0 transition-transform group-hover:opacity-100 group-data-[state=open]:rotate-90 group-data-[state=open]:opacity-100 motion-reduce:transition-none rtl:rotate-180"
+                        />
+                      )}
+                    </button>
                   </TableCell>
+                  <TableCell className={cell}>{count(r.visitors)}</TableCell>
+                  <TableCell
+                    className={cell + " text-muted-foreground max-sm:hidden"}
+                  >
+                    {change(r.visitors, r.previous)}
+                  </TableCell>
+                  {dim === "page" && (
+                    <TableCell className={cell + " max-sm:hidden"}>
+                      {count(r.views)}
+                    </TableCell>
+                  )}
+                  {reading && (
+                    <>
+                      <TableCell className={cell + " max-sm:hidden"}>
+                        {r.seconds === undefined ? "–" : duration(r.seconds)}
+                      </TableCell>
+                      <TableCell
+                        className={cell + (goal ? " max-sm:hidden" : "")}
+                      >
+                        {r.finished === undefined ? "–" : percent(r.finished)}
+                      </TableCell>
+                    </>
+                  )}
+                  {goal && (
+                    <TableCell
+                      className={cell}
+                      title={t(
+                        {
+                          id: "breakdown.goal.of",
+                          defaultMessage: "{reached} of {visitors}",
+                          description:
+                            "Tooltip of a share in the goal column of a list: how many of the row's visitors reached the goal, such as “12 of 340”.",
+                        },
+                        { reached: r.converted ?? 0, visitors: r.visitors }
+                      )}
+                    >
+                      {share(r.converted ?? 0, r.visitors)}
+                    </TableCell>
+                  )}
+                </TableRow>
+                {isOpen && (
+                  <TableRow className="border-0 hover:bg-transparent">
+                    <TableCell
+                      colSpan={columns}
+                      className="ps-0 pe-0 pt-1 pb-4"
+                    >
+                      <PageSources id={panel} page={r.value} view={view} />
+                    </TableCell>
+                  </TableRow>
                 )}
-              </TableRow>
+              </Fragment>
             )
           })}
         </TableBody>
@@ -178,14 +293,121 @@ function Breakdown({
         <Button
           variant="ghost"
           size="sm"
-          className="mt-1 -ml-0.5 text-muted-foreground"
+          className="-ms-0.5 mt-1 text-muted-foreground"
           aria-expanded={all}
           onClick={() => setAll(!all)}
         >
-          {all ? "Show fewer" : `Show ${rows.length - initial} more`}
+          {all
+            ? t({
+                id: "common.showFewer",
+                defaultMessage: "Show fewer",
+                description:
+                  "Button below a shortened list, such as of pages or search terms, that shortens it again.",
+              })
+            : t(
+                {
+                  id: "common.showMore",
+                  defaultMessage: "Show {count} more",
+                  description:
+                    "Button below a shortened list, such as of pages or search terms, that shows the rest. count is how many rows are hidden, such as 12.",
+                },
+                { count: rows.length - initial }
+              )}
         </Button>
       )}
     </>
+  )
+}
+
+// Where the visitors of one page came from, as GoatCounter shows it, and the
+// way to everything about the page.
+function PageSources({
+  id,
+  page,
+  view,
+}: {
+  id: string
+  page: string
+  view: View
+}) {
+  const filters = view.filters.filter(([key]) => key !== "page")
+  const url = statsURL({ ...view, filters: [...filters, ["page", page]] })
+  const { answer, retry } = useAnswer<Stats>(url)
+  return (
+    <div id={id} className="ms-2 grid gap-1 border-s-2 border-chart-1/30 ps-4">
+      <AnswerPanel
+        answer={answer}
+        retry={retry}
+        loading={t({
+          id: "breakdown.sourcesLoading",
+          defaultMessage: "Loading where its visitors came from…",
+          description:
+            "Shown under a page in the list of pages while the list of where its visitors came from loads.",
+        })}
+        className="py-2"
+      >
+        {(stats) => {
+          const rows = stats.breakdowns.source ?? []
+          if (!rows.length)
+            return (
+              <p className="py-2 text-sm text-muted-foreground">
+                {t({
+                  id: "breakdown.noSources",
+                  defaultMessage: "No sources in this period.",
+                  description:
+                    "Shown under a page in the list of pages when none of its visitors came from elsewhere.",
+                })}
+              </p>
+            )
+          const max = Math.max(...rows.map((r) => r.visitors))
+          return (
+            <ul
+              aria-label={t({
+                id: "breakdown.pageSources.label",
+                defaultMessage: "Where its visitors came from",
+                description:
+                  "Read by screen readers for the list, under a page, of where that page's visitors came from.",
+              })}
+              className="grid"
+            >
+              {rows.slice(0, 8).map((r) => (
+                <li
+                  key={r.value}
+                  className="relative flex h-7 items-center justify-between gap-4 px-2 text-sm"
+                >
+                  <span
+                    aria-hidden
+                    className="absolute inset-y-0.5 start-0 rounded-sm bg-chart-1/10 dark:bg-chart-1/20"
+                    style={{ width: `${(r.visitors / max) * 70}%` }}
+                  />
+                  <span className="relative truncate">
+                    {nameOf("source", r.value, view.filters, rows)}
+                  </span>
+                  <span className="relative tabular-nums">
+                    {count(r.visitors)}
+                    <span className="ms-3 inline-block w-10 text-end text-muted-foreground">
+                      {share(r.visitors, stats.totals.visitors)}
+                    </span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )
+        }}
+      </AnswerPanel>
+      <Button
+        variant="link"
+        size="sm"
+        className="justify-self-start px-2"
+        onClick={() => view.setFilter("page", page)}
+      >
+        {t({
+          id: "common.onlyThisPage",
+          defaultMessage: "Show only this page",
+          description: "Link or button that filters the dashboard to one page.",
+        })}
+      </Button>
+    </div>
   )
 }
 
@@ -212,7 +434,7 @@ function Tabbed({ label, panels }: { label: string; panels: Panel[] }) {
       <TabsList
         variant="line"
         aria-label={label}
-        className="-ml-2.5 max-w-[calc(100%+--spacing(2.5))] [scrollbar-width:none] justify-start gap-2 overflow-x-auto"
+        className="-ms-2.5 max-w-[calc(100%+--spacing(2.5))] [scrollbar-width:none] justify-start gap-2 overflow-x-auto"
       >
         {panels.map((p) => (
           <TabsTrigger
@@ -260,11 +482,21 @@ export function PartPanel({
     case "pages":
       return (
         <Tabbed
-          label="Pages"
+          label={t({
+            id: "breakdown.section.pages",
+            defaultMessage: "Pages",
+            description:
+              "Name of a part of the dashboard, read by screen readers; the tabs in it look like its heading. The part with the list of pages.",
+          })}
           panels={[
             list("page", 10),
             {
-              label: "First days",
+              label: t({
+                id: "breakdown.tab.firstDays",
+                defaultMessage: "First days",
+                description:
+                  "Tab that looks like a heading above a list or chart on the dashboard. Next to the tab “Pages”; it compares the first days of the newest pages.",
+              }),
               content: <Compare key={view.site} stats={stats} view={view} />,
             },
           ]}
@@ -276,7 +508,12 @@ export function PartPanel({
       if (!fields.length) return null
       return (
         <Tabbed
-          label="Fields"
+          label={t({
+            id: "breakdown.section.fields",
+            defaultMessage: "Custom fields",
+            description:
+              "Name of a part of the dashboard, read by screen readers; the tabs in it look like its heading. The part with lists of custom fields of pages, such as their author.",
+          })}
           panels={fields.map((field) => ({
             label: filterLabel(field),
             content: (
@@ -289,7 +526,12 @@ export function PartPanel({
     case "sources":
       return (
         <Tabbed
-          label="Where visitors came from"
+          label={t({
+            id: "breakdown.section.sources",
+            defaultMessage: "Where visitors came from",
+            description:
+              "Name of a part of the dashboard, read by screen readers; the tabs in it look like its heading.",
+          })}
           panels={[
             list("source"),
             list("channel"),
@@ -301,10 +543,20 @@ export function PartPanel({
     case "goals":
       return (
         <Tabbed
-          label="What visitors did"
+          label={t({
+            id: "breakdown.section.goals",
+            defaultMessage: "What visitors did",
+            description:
+              "Name of a part of the dashboard, read by screen readers; the tabs in it look like its heading. The part with goals and events.",
+          })}
           panels={[
             {
-              label: "Goals",
+              label: t({
+                id: "breakdown.tab.goals",
+                defaultMessage: "Goals",
+                description:
+                  "Tab that looks like a heading above a list or chart on the dashboard.",
+              }),
               content: (
                 <Goals
                   key={view.site}
@@ -323,19 +575,41 @@ export function PartPanel({
     case "devices":
       return (
         <Tabbed
-          label="What visitors use"
+          label={t({
+            id: "breakdown.section.devices",
+            defaultMessage: "What visitors use",
+            description:
+              "Name of a part of the dashboard, read by screen readers; the tabs in it look like its heading. The part with devices, browsers and systems.",
+          })}
           panels={[list("device"), list("browser"), list("os")]}
         />
       )
     case "places":
       return (
         <Tabbed
-          label="Where visitors are"
+          label={t({
+            id: "breakdown.section.places",
+            defaultMessage: "Where visitors are",
+            description:
+              "Name of a part of the dashboard, read by screen readers; the tabs in it look like its heading. The part with a map, countries and languages.",
+          })}
           panels={[
             {
-              label: "Map",
+              label: t({
+                id: "breakdown.tab.map",
+                defaultMessage: "Map",
+                description:
+                  "Tab that looks like a heading above a list or chart on the dashboard. A world map of visitors.",
+              }),
               content: (
-                <Boundary what="The map">
+                <Boundary
+                  message={t({
+                    id: "failure.map",
+                    defaultMessage: "The map could not be shown.",
+                    description:
+                      "Shown when the world map broke while drawing; the button below loads the page again.",
+                  })}
+                >
                   <Suspense fallback={<div className="aspect-[2/1]" />}>
                     <WorldMap rows={stats.breakdowns.country} view={view} />
                   </Suspense>
@@ -350,9 +624,22 @@ export function PartPanel({
     case "times":
       return (
         <Tabbed
-          label="When visitors read"
+          label={t({
+            id: "breakdown.section.times",
+            defaultMessage: "When visitors read",
+            description:
+              "Name of a part of the dashboard, read by screen readers; the tabs in it look like its heading.",
+          })}
           panels={[
-            { label: "Busiest times", content: <Hours hours={stats.hours} /> },
+            {
+              label: t({
+                id: "breakdown.tab.busiest",
+                defaultMessage: "Busiest times",
+                description:
+                  "Tab that looks like a heading above a list or chart on the dashboard. A grid of the hours of the week.",
+              }),
+              content: <Hours hours={stats.hours} />,
+            },
           ]}
         />
       )
@@ -360,19 +647,42 @@ export function PartPanel({
       if (!owner) return null
       return (
         <Tabbed
-          label="What visitors searched for"
+          label={t({
+            id: "breakdown.section.search",
+            defaultMessage: "What visitors searched for",
+            description:
+              "Name of a part of the dashboard, read by screen readers; the tabs in it look like its heading. The part with search terms from Google.",
+          })}
           panels={[
-            { label: "Search terms", content: <SearchTerms view={view} /> },
+            {
+              label: t({
+                id: "breakdown.tab.searchTerms",
+                defaultMessage: "Search terms",
+                description:
+                  "Tab that looks like a heading above a list or chart on the dashboard. What people typed into Google.",
+              }),
+              content: <SearchTerms view={view} />,
+            },
           ]}
         />
       )
     case "speed":
       return (
         <Tabbed
-          label="How fast pages are"
+          label={t({
+            id: "breakdown.section.speed",
+            defaultMessage: "How fast pages are",
+            description:
+              "Name of a part of the dashboard, read by screen readers; the tabs in it look like its heading.",
+          })}
           panels={[
             {
-              label: "Page speed",
+              label: t({
+                id: "breakdown.tab.speed",
+                defaultMessage: "Page speed",
+                description:
+                  "Tab that looks like a heading above a list or chart on the dashboard.",
+              }),
               content: <Speed stats={stats} view={view} />,
             },
           ]}
@@ -382,20 +692,100 @@ export function PartPanel({
 }
 
 const plurals: Record<Dimension, string> = {
-  page: "Pages",
-  channel: "Channels",
-  source: "Sources",
-  ref: "Referring pages",
-  campaign: "Campaigns",
-  entry: "Entry pages",
-  event: "Events",
-  detail: "Details",
-  country: "Countries",
-  region: "Regions",
-  lang: "Languages",
-  device: "Devices",
-  browser: "Browsers",
-  browserVersion: "Versions",
-  os: "Systems",
-  osVersion: "Versions",
+  page: t({
+    id: "breakdown.tab.page",
+    defaultMessage: "Pages",
+    description:
+      "Tab that looks like a heading above a list or chart on the dashboard. A list of pages.",
+  }),
+  channel: t({
+    id: "breakdown.tab.channel",
+    defaultMessage: "Channels",
+    description:
+      "Tab that looks like a heading above a list or chart on the dashboard. A list of channels. Channels are groups of sources, such as search or social.",
+  }),
+  source: t({
+    id: "breakdown.tab.source",
+    defaultMessage: "Sources",
+    description:
+      "Tab that looks like a heading above a list or chart on the dashboard. A list of sources.",
+  }),
+  ref: t({
+    id: "breakdown.tab.ref",
+    defaultMessage: "Referring pages",
+    description:
+      "Tab that looks like a heading above a list or chart on the dashboard. A list of referring pages. Pages on other sites that link here.",
+  }),
+  campaign: t({
+    id: "breakdown.tab.campaign",
+    defaultMessage: "Campaigns",
+    description:
+      "Tab that looks like a heading above a list or chart on the dashboard. A list of campaigns. Marketing campaigns, from utm_campaign.",
+  }),
+  entry: t({
+    id: "breakdown.tab.entry",
+    defaultMessage: "Entry pages",
+    description:
+      "Tab that looks like a heading above a list or chart on the dashboard. A list of entry pages. The first page of a visit.",
+  }),
+  event: t({
+    id: "breakdown.tab.event",
+    defaultMessage: "Events",
+    description:
+      "Tab that looks like a heading above a list or chart on the dashboard. A list of events. Clicks and other events the site counts.",
+  }),
+  detail: t({
+    id: "breakdown.tab.detail",
+    defaultMessage: "Details",
+    description:
+      "Tab that looks like a heading above a list or chart on the dashboard. A list of details. Details of a source.",
+  }),
+  country: t({
+    id: "breakdown.tab.country",
+    defaultMessage: "Countries",
+    description:
+      "Tab that looks like a heading above a list or chart on the dashboard. A list of countries.",
+  }),
+  region: t({
+    id: "breakdown.tab.region",
+    defaultMessage: "Regions",
+    description:
+      "Tab that looks like a heading above a list or chart on the dashboard. A list of regions.",
+  }),
+  lang: t({
+    id: "breakdown.tab.lang",
+    defaultMessage: "Languages",
+    description:
+      "Tab that looks like a heading above a list or chart on the dashboard. A list of languages.",
+  }),
+  device: t({
+    id: "breakdown.tab.device",
+    defaultMessage: "Devices",
+    description:
+      "Tab that looks like a heading above a list or chart on the dashboard. A list of devices. Phone, tablet, desktop and so on.",
+  }),
+  browser: t({
+    id: "breakdown.tab.browser",
+    defaultMessage: "Browsers",
+    description:
+      "Tab that looks like a heading above a list or chart on the dashboard. A list of browsers.",
+  }),
+  browserVersion: t({
+    id: "breakdown.tab.versions",
+    defaultMessage: "Versions",
+    description:
+      "Tab that looks like a heading above a list or chart on the dashboard. A list of versions of a browser or of an operating system.",
+  }),
+  os: t({
+    id: "breakdown.tab.os",
+    defaultMessage: "Systems",
+    description:
+      "Tab that looks like a heading above a list or chart on the dashboard. A list of systems. Operating systems such as Windows or Android.",
+  }),
+  osVersion: t({
+    id: "breakdown.tab.versions",
+    defaultMessage: "Versions",
+    description:
+      "Tab that looks like a heading above a list or chart on the dashboard. A list of versions of a browser or of an operating system.",
+  }),
 }

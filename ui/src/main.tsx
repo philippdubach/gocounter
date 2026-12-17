@@ -1,20 +1,11 @@
-import { StrictMode } from "react"
-import { createRoot } from "react-dom/client"
-
 import "./index.css"
-import App from "./App.tsx"
-import { Boundary } from "@/components/failure"
-import { TooltipProvider } from "@/components/ui/tooltip"
-import { ThemeProvider } from "@/components/theme-provider.tsx"
+import { iconsFollowTheme, showRememberedTheme } from "@/lib/colors"
+import { loadLanguage } from "./load-language"
 
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <ThemeProvider>
-      <TooltipProvider>
-        <Boundary what="The dashboard">
-          <App />
-        </Boundary>
-      </TooltipProvider>
-    </ThemeProvider>
-  </StrictMode>
-)
+showRememberedTheme()
+iconsFollowTheme()
+
+// The texts first, so that every part of the dashboard is built in them.
+loadLanguage()
+  .then(() => import("./start"))
+  .then(({ start }) => start())

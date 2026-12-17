@@ -1,3 +1,5 @@
+import { locale as pageLocale, t } from "./i18n.ts"
+
 export type Totals = {
   visitors: number
   views: number
@@ -53,10 +55,8 @@ export type Stats = {
   depth: { percent: number; share: number }[] | null // Only of one page.
 }
 
-// Sentences are in English, so dates are too; the region follows the browser.
-export const locale = navigator.language.startsWith("en")
-  ? navigator.language
-  : "en-GB"
+// Dates and numbers follow the language of the page.
+export const locale = pageLocale()
 
 const whole = new Intl.NumberFormat(locale)
 const short = new Intl.NumberFormat(locale, {
@@ -65,23 +65,54 @@ const short = new Intl.NumberFormat(locale, {
 })
 export const count = (n: number) => whole.format(n)
 export const compact = (n: number) => (n < 10_000 ? count(n) : short.format(n))
-export const percent = (v: number) => Math.round(v * 100) + "%"
+const wholePercent = new Intl.NumberFormat(locale, {
+  style: "percent",
+  maximumFractionDigits: 0,
+})
+const smallPercent = new Intl.NumberFormat(locale, {
+  style: "percent",
+  maximumFractionDigits: 1,
+})
+const signedPercent = new Intl.NumberFormat(locale, {
+  style: "percent",
+  signDisplay: "exceptZero",
+  maximumFractionDigits: 0,
+})
+export const percent = (v: number) => wholePercent.format(v)
 // Shares that can be small, such as of visitors who sign up.
 export const share = (n: number, of: number) => {
-  const p = of ? (n / of) * 100 : 0
-  if (p > 0 && p < 0.1) return "<0.1%"
-  return (p > 0 && p < 10 ? p.toFixed(1) : Math.round(p)) + "%"
+  const p = of ? n / of : 0
+  if (p > 0 && p < 0.001)
+    return t(
+      {
+        id: "stats.share.tiny",
+        defaultMessage: "<{share}",
+        description:
+          "A share smaller than 0.1%, such as of visitors who reached a goal. share is “0.1%”.",
+      },
+      { share: smallPercent.format(0.001) }
+    )
+  return (p > 0 && p < 0.1 ? smallPercent : wholePercent).format(p)
 }
+const minutes = new Intl.DurationFormat(locale, { style: "narrow" })
 export const duration = (v: number) => {
   const s = Math.round(v)
-  if (s < 60) return `${s}s`
-  return s % 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s / 60}m`
+  return minutes.format(
+    s < 60 ? { seconds: s } : { minutes: Math.floor(s / 60), seconds: s % 60 }
+  )
 }
 
 export function change(now: number, before: number) {
-  if (!before) return now ? "new" : ""
-  const p = Math.round(((now - before) / before) * 100)
-  return p === 0 ? "0%" : `${p > 0 ? "+" : "−"}${count(Math.abs(p))}%`
+  if (!before)
+    return now
+      ? t({
+          id: "stats.change.new",
+          defaultMessage: "new",
+          description:
+            "In the Change column of a list: the value had no visitors in the period before. Short, lower case if the language allows.",
+        })
+      : ""
+  return signedPercent.format(Math.round(((now - before) / before) * 100) / 100)
 }
 
 const names = (type: "region" | "language") => {
@@ -96,22 +127,146 @@ const names = (type: "region" | "language") => {
 }
 
 export const dimensions = {
-  page: { label: "Page" },
-  channel: { label: "Channel", empty: "Direct or unknown" },
-  source: { label: "Source", empty: "Direct or unknown" },
-  ref: { label: "Referring page" },
-  campaign: { label: "Campaign" },
-  entry: { label: "Entry page" },
-  event: { label: "Event" },
-  detail: { label: "Detail" },
-  country: { label: "Country", format: names("region") },
-  region: { label: "Region" },
-  lang: { label: "Language", format: names("language") },
-  device: { label: "Device" },
-  browser: { label: "Browser" },
-  browserVersion: { label: "Browser version" },
-  os: { label: "System" },
-  osVersion: { label: "System version" },
+  page: {
+    label: t({
+      id: "stats.dimension.page",
+      defaultMessage: "Page",
+      description:
+        "Name of a filter and column: A page of the website, as a filter or list name.",
+    }),
+  },
+  channel: {
+    label: t({
+      id: "stats.dimension.channel",
+      defaultMessage: "Channel",
+      description:
+        "Name of a filter and column: The kind of source a visit came from, such as search or social media.",
+    }),
+    empty: t({
+      id: "stats.dimension.channel.empty",
+      defaultMessage: "Direct or unknown",
+      description:
+        "A channel that is not known, because the visit came without one. In lists of sources and channels.",
+    }),
+  },
+  source: {
+    label: t({
+      id: "stats.dimension.source",
+      defaultMessage: "Source",
+      description:
+        "Name of a filter and column: Where a visit came from, such as Google or a newsletter.",
+    }),
+    empty: t({
+      id: "stats.dimension.source.empty",
+      defaultMessage: "Direct or unknown",
+      description:
+        "A source that is not known, because the visit came without one. In lists of sources and channels.",
+    }),
+  },
+  ref: {
+    label: t({
+      id: "stats.dimension.ref",
+      defaultMessage: "Referring page",
+      description:
+        "Name of a filter and column: The page with the link the visitor followed.",
+    }),
+  },
+  campaign: {
+    label: t({
+      id: "stats.dimension.campaign",
+      defaultMessage: "Campaign",
+      description:
+        "Name of a filter and column: A marketing campaign, from utm_campaign.",
+    }),
+  },
+  entry: {
+    label: t({
+      id: "stats.dimension.entry",
+      defaultMessage: "Entry page",
+      description:
+        "Name of a filter and column: The first page a visitor opened.",
+    }),
+  },
+  event: {
+    label: t({
+      id: "stats.dimension.event",
+      defaultMessage: "Event",
+      description:
+        "Name of a filter and column: Something visitors did, such as clicking a button.",
+    }),
+  },
+  detail: {
+    label: t({
+      id: "stats.dimension.detail",
+      defaultMessage: "Detail",
+      description:
+        "Name of a filter and column: More about an event, such as which button.",
+    }),
+  },
+  country: {
+    label: t({
+      id: "stats.dimension.country",
+      defaultMessage: "Country",
+      description: "Name of a filter and column: The visitor's country.",
+    }),
+    format: names("region"),
+  },
+  region: {
+    label: t({
+      id: "stats.dimension.region",
+      defaultMessage: "Region",
+      description:
+        "Name of a filter and column: A region within a country, such as a state.",
+    }),
+  },
+  lang: {
+    label: t({
+      id: "stats.dimension.lang",
+      defaultMessage: "Language",
+      description:
+        "Name of a filter and column: The language of the visitor's browser.",
+    }),
+    format: names("language"),
+  },
+  device: {
+    label: t({
+      id: "stats.dimension.device",
+      defaultMessage: "Device",
+      description: "Name of a filter and column: Phone, tablet or computer.",
+    }),
+  },
+  browser: {
+    label: t({
+      id: "stats.dimension.browser",
+      defaultMessage: "Browser",
+      description:
+        "Name of a filter and column: The visitor's web browser, such as Firefox.",
+    }),
+  },
+  browserVersion: {
+    label: t({
+      id: "stats.dimension.browserVersion",
+      defaultMessage: "Browser version",
+      description:
+        "Name of a filter and column: The version of the web browser.",
+    }),
+  },
+  os: {
+    label: t({
+      id: "stats.dimension.os",
+      defaultMessage: "System",
+      description:
+        "Name of a filter and column: The operating system, such as Android or Windows.",
+    }),
+  },
+  osVersion: {
+    label: t({
+      id: "stats.dimension.osVersion",
+      defaultMessage: "System version",
+      description:
+        "Name of a filter and column: The version of the operating system.",
+    }),
+  },
 } satisfies Record<
   string,
   { label: string; empty?: string; format?: (v: string) => string }
@@ -141,7 +296,13 @@ export type FilterKey = Dimension | Field | "search"
 export type Filter = [FilterKey, string]
 export const filterKeys: FilterKey[] = [...dimensionKeys, "search"]
 export const filterLabel = (key: FilterKey) => {
-  if (key === "search") return "Pages containing"
+  if (key === "search")
+    return t({
+      id: "stats.filter.search",
+      defaultMessage: "Pages containing",
+      description:
+        "Label of a filter that keeps only pages whose address or title contains a text; the text follows.",
+    })
   if (!isField(key)) return dimensions[key].label
   const name = key.slice("field.".length).replace(/[-_]+/g, " ").trim()
   return name.charAt(0).toUpperCase() + name.slice(1)
@@ -171,7 +332,16 @@ export function nameOf(
 export function display(dim: Dimension, value: string) {
   const d: { label: string; empty?: string; format?: (v: string) => string } =
     dimensions[dim]
-  return value === "" ? (d.empty ?? "Unknown") : (d.format?.(value) ?? value)
+  if (value !== "") return d.format?.(value) ?? value
+  return (
+    d.empty ??
+    t({
+      id: "stats.unknown",
+      defaultMessage: "Unknown",
+      description:
+        "A value that is missing, such as a country the server could not tell.",
+    })
+  )
 }
 
 export type MetricKey = keyof Totals | "converted"
@@ -179,37 +349,127 @@ export type Metric = {
   key: MetricKey
   label: string
   hint: string
+  // The name after a value in the chart's tooltip, as in "1,204 visitors".
+  after: (value: number) => string
   format: (v: number) => string
 }
 export const metrics: (Metric & { key: keyof Totals })[] = [
   {
     key: "visitors",
-    label: "Visitors",
-    hint: "Distinct people per day. Someone who returns the next day counts again.",
+    label: t({
+      id: "stats.metric.visitors",
+      defaultMessage: "Visitors",
+      description:
+        "Name of a number above the chart and a column: Number of distinct people.",
+    }),
+    hint: t({
+      id: "stats.metric.visitors.hint",
+      defaultMessage:
+        "Distinct people per day. Someone who returns the next day counts again.",
+      description: "Explains the number “Visitors” in a tooltip.",
+    }),
+    after: (value) =>
+      t(
+        {
+          id: "stats.metric.visitors.after",
+          defaultMessage: "{value, plural, one {visitor} other {visitors}}",
+          description:
+            "The number “visitors” named after its value in a chart tooltip, as in “1,204 visitors”. value is that number; choose the form that follows it. Lower case where the language uses it.",
+        },
+        { value }
+      ),
     format: count,
   },
   {
     key: "views",
-    label: "Views",
-    hint: "Pages opened, including repeat views.",
+    label: t({
+      id: "stats.metric.views",
+      defaultMessage: "Views",
+      description:
+        "Name of a number above the chart and a column: Number of pages opened.",
+    }),
+    hint: t({
+      id: "stats.metric.views.hint",
+      defaultMessage: "Pages opened, including repeat views.",
+      description: "Explains the number “Views” in a tooltip.",
+    }),
+    after: (value) =>
+      t(
+        {
+          id: "stats.metric.views.after",
+          defaultMessage: "{value, plural, one {view} other {views}}",
+          description:
+            "The number “views” named after its value in a chart tooltip, as in “1,204 views”. value is that number; choose the form that follows it. Lower case where the language uses it.",
+        },
+        { value }
+      ),
     format: count,
   },
   {
     key: "seconds",
-    label: "Reading time",
-    hint: "The median time a page was visible, without idle time.",
+    label: t({
+      id: "stats.metric.seconds",
+      defaultMessage: "Reading time",
+      description:
+        "Name of a number above the chart and a column: How long a page was read.",
+    }),
+    hint: t({
+      id: "stats.metric.seconds.hint",
+      defaultMessage: "The median time a page was visible, without idle time.",
+      description: "Explains the number “Reading time” in a tooltip.",
+    }),
+    after: () =>
+      t({
+        id: "stats.metric.seconds.after",
+        defaultMessage: "reading time",
+        description:
+          "The number “seconds” named after its value in a chart tooltip, as in “1m 20s reading time”. Lower case where the language uses it.",
+      }),
     format: duration,
   },
   {
     key: "finished",
-    label: "Finished",
-    hint: "Views where 90% of the article was on screen and the reader stayed at least 10 seconds.",
+    label: t({
+      id: "stats.metric.finished",
+      defaultMessage: "Finished",
+      description:
+        "Name of a number above the chart and a column: Share of views read to the end.",
+    }),
+    hint: t({
+      id: "stats.metric.finished.hint",
+      defaultMessage:
+        "Views where 90% of the article was on screen and the reader stayed at least 10 seconds.",
+      description: "Explains the number “Finished” in a tooltip.",
+    }),
+    after: () =>
+      t({
+        id: "stats.metric.finished.after",
+        defaultMessage: "finished",
+        description:
+          "The number “finished” named after its value in a chart tooltip, as in “42% finished”. Lower case where the language uses it.",
+      }),
     format: percent,
   },
   {
     key: "bounce",
-    label: "One page only",
-    hint: "Visitors who opened one page and did nothing else.",
+    label: t({
+      id: "stats.metric.bounce",
+      defaultMessage: "One page only",
+      description:
+        "Name of a number above the chart and a column: Share of visitors who left after one page (bounce rate).",
+    }),
+    hint: t({
+      id: "stats.metric.bounce.hint",
+      defaultMessage: "Visitors who opened one page and did nothing else.",
+      description: "Explains the number “One page only” in a tooltip.",
+    }),
+    after: () =>
+      t({
+        id: "stats.metric.bounce.after",
+        defaultMessage: "one page only",
+        description:
+          "The number “bounce” named after its value in a chart tooltip, as in “61% one page only”. Lower case where the language uses it.",
+      }),
     format: percent,
   },
 ]
@@ -234,12 +494,66 @@ export const dayMonth = (d: Date) =>
 
 // The key stands in the address bar and in the server's settings.
 export const presets = [
-  { key: "1", days: 1, label: "Today" },
-  { key: "24h", days: 2, label: "Last 24 hours" }, // Touches two days.
-  { key: "7", days: 7, label: "Last 7 days" },
-  { key: "30", days: 30, label: "Last 30 days" },
-  { key: "90", days: 90, label: "Last 90 days" },
-  { key: "365", days: 365, label: "Last 12 months" },
+  {
+    key: "1",
+    days: 1,
+    label: t({
+      id: "stats.period.1",
+      defaultMessage: "Today",
+      description:
+        "A period in the period menu, and the title of the dashboard's period.",
+    }),
+  },
+  {
+    key: "24h",
+    days: 2,
+    label: t({
+      id: "stats.period.24h",
+      defaultMessage: "Last 24 hours",
+      description:
+        "A period in the period menu, and the title of the dashboard's period.",
+    }),
+  }, // Touches two days.
+  {
+    key: "7",
+    days: 7,
+    label: t({
+      id: "stats.period.7",
+      defaultMessage: "Last 7 days",
+      description:
+        "A period in the period menu, and the title of the dashboard's period.",
+    }),
+  },
+  {
+    key: "30",
+    days: 30,
+    label: t({
+      id: "stats.period.30",
+      defaultMessage: "Last 30 days",
+      description:
+        "A period in the period menu, and the title of the dashboard's period.",
+    }),
+  },
+  {
+    key: "90",
+    days: 90,
+    label: t({
+      id: "stats.period.90",
+      defaultMessage: "Last 90 days",
+      description:
+        "A period in the period menu, and the title of the dashboard's period.",
+    }),
+  },
+  {
+    key: "365",
+    days: 365,
+    label: t({
+      id: "stats.period.365",
+      defaultMessage: "Last 12 months",
+      description:
+        "A period in the period menu, and the title of the dashboard's period.",
+    }),
+  },
 ] as const
 export type PresetKey = (typeof presets)[number]["key"]
 
@@ -282,9 +596,34 @@ export function readPeriod(
       label: days === 1 ? fmt.format(start) : fmt.formatRange(start, end),
       phrase:
         days === 1
-          ? `on ${dayMonth(start)}`
-          : `from ${dayMonth(start)} to ${dayMonth(end)}`,
-      before: days === 1 ? "the day before" : `the ${days} days before`,
+          ? t(
+              {
+                id: "stats.phrase.day",
+                defaultMessage: "on {day}",
+                description:
+                  "Ends the sentence “4,318 visitors …” above the chart. day is a date such as “3 May”.",
+              },
+              { day: dayMonth(start) }
+            )
+          : t(
+              {
+                id: "stats.phrase.range",
+                defaultMessage: "from {from} to {to}",
+                description:
+                  "Ends the sentence “4,318 visitors …” above the chart. from and to are dates such as “3 May”.",
+              },
+              { from: dayMonth(start), to: dayMonth(end) }
+            ),
+      before: t(
+        {
+          id: "stats.before.days",
+          defaultMessage:
+            "{days, plural, one {the day before} other {the # days before}}",
+          description:
+            "Ends the comparison “34% more than …” in the sentence above the chart. The same number of days just before the chosen days.",
+        },
+        { days }
+      ),
     }
   }
   const find = (key: string | null) => presets.find((p) => p.key === key)
@@ -297,23 +636,82 @@ export function readPeriod(
     label,
     from: ymd(from),
     to: today,
-    phrase: key === "1" ? "today" : `in the ${label.toLowerCase()}`,
+    phrase: presetPhrase(key),
     before: beforePreset(key),
+  }
+}
+
+function presetPhrase(key: PresetKey) {
+  switch (key) {
+    case "1":
+      return t({
+        id: "stats.phrase.today",
+        defaultMessage: "today",
+        description: "Ends the sentence “4,318 visitors …” above the chart.",
+      })
+    case "24h":
+      return t({
+        id: "stats.phrase.24h",
+        defaultMessage: "in the last 24 hours",
+        description: "Ends the sentence “4,318 visitors …” above the chart.",
+      })
+    case "365":
+      return t({
+        id: "stats.phrase.365",
+        defaultMessage: "in the last 12 months",
+        description: "Ends the sentence “4,318 visitors …” above the chart.",
+      })
+    case "7":
+    case "30":
+    case "90":
+      return t(
+        {
+          id: "stats.phrase.days",
+          defaultMessage: "in the last {days} days",
+          description:
+            "Ends the sentence “4,318 visitors …” above the chart. days is 7, 30 or 90.",
+        },
+        { days: Number(key) }
+      )
   }
 }
 
 function beforePreset(key: PresetKey) {
   switch (key) {
     case "1":
-      return "yesterday by this time"
+      return t({
+        id: "stats.before.today",
+        defaultMessage: "by this time yesterday",
+        description:
+          "Ends the comparison “34% more than …” in the sentence above the chart. Compares today so far with yesterday up to the same hour.",
+      })
     case "24h":
-      return "the 24 hours before"
+      return t({
+        id: "stats.before.24h",
+        defaultMessage: "the 24 hours before",
+        description:
+          "Ends the comparison “34% more than …” in the sentence above the chart.",
+      })
     case "365":
-      return "the year before"
+      return t({
+        id: "stats.before.365",
+        defaultMessage: "the year before",
+        description:
+          "Ends the comparison “34% more than …” in the sentence above the chart.",
+      })
     case "7":
     case "30":
     case "90":
-      return `the ${key} days before`
+      return t(
+        {
+          id: "stats.before.days",
+          defaultMessage:
+            "{days, plural, one {the day before} other {the # days before}}",
+          description:
+            "Ends the comparison “34% more than …” in the sentence above the chart. The same number of days just before the chosen days.",
+        },
+        { days: Number(key) }
+      )
   }
 }
 
@@ -357,7 +755,17 @@ export function pointLabel(start: string, unit: Unit, long: boolean) {
       })
     case "week": {
       const s = d.toLocaleDateString(locale, { day: "numeric", month })
-      return long ? `Week of ${s}` : s
+      return long
+        ? t(
+            {
+              id: "stats.week",
+              defaultMessage: "Week of {day}",
+              description:
+                "Tooltip of a point in a chart by weeks. day is the first day of the week, such as “3 May”.",
+            },
+            { day: s }
+          )
+        : s
     }
     case "month":
       return d.toLocaleDateString(locale, {
@@ -395,4 +803,10 @@ export const post = (url: string, body?: string) =>
 export const reason = (e: unknown) =>
   e instanceof Told && e.message
     ? e.message
-    : "The server did not answer. Check that GoCounter is running."
+    : t({
+        id: "stats.noAnswer",
+        defaultMessage:
+          "The server did not answer. Check that GoCounter is running.",
+        description:
+          "Shown when a request to the server failed without a message.",
+      })

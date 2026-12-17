@@ -316,7 +316,7 @@ func TestCompare(t *testing.T) {
 }
 
 // google is a stand-in for Google that checks what it is sent.
-func google(t *testing.T) (c *SearchConsole, asked *[]string) {
+func google(t *testing.T) (c *SearchConsole, asked *[]string, file []byte) {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -354,7 +354,7 @@ func google(t *testing.T) (c *SearchConsole, asked *[]string) {
 		}
 	})
 	der, _ := x509.MarshalPKCS8PrivateKey(key)
-	file, _ := json.Marshal(map[string]string{"type": "service_account", "client_email": "gc@x.iam", "private_key_id": "1", "token_uri": srv.URL + "/token",
+	file, _ = json.Marshal(map[string]string{"type": "service_account", "client_email": "gc@x.iam", "private_key_id": "1", "token_uri": srv.URL + "/token",
 		"private_key": string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))})
 	path := filepath.Join(t.TempDir(), "key.json")
 	if err := os.WriteFile(path, file, 0o600); err != nil {
@@ -364,11 +364,11 @@ func google(t *testing.T) (c *SearchConsole, asked *[]string) {
 		t.Fatal(err)
 	}
 	c.api = srv.URL + "/api"
-	return c, asked
+	return c, asked, file
 }
 
 func TestSearchConsole(t *testing.T) {
-	c, asked := google(t)
+	c, asked, _ := google(t)
 	q := SearchQuery{"example.com", "2026-11-01", "2026-11-30", "/a.b/", "CH"}
 	for range 2 { // The second answer comes from memory.
 		terms, err := c.Terms(context.Background(), q)
@@ -660,5 +660,33 @@ func TestMailFlags(t *testing.T) {
 	fl.Parse([]string{"-mail-to=me@example.com"})
 	if _, err := from("ftp://user:hunter2@x"); err == nil || strings.Contains(err.Error(), "hunter2") {
 		t.Error("the error shows the password:", err)
+	}
+}
+
+func TestSearchConsoleKey(t *testing.T) {
+	c, _, file := google(t)
+	defer func(api string) { searchAPI = api }(searchAPI)
+	searchAPI = c.api
+	_, srv := testServer(t)
+	owner := signIn(t, srv)
+	if _, body := owner("GET", "/api/search-console", ""); strings.TrimSpace(body) != `{"account":"","fixed":false,"sites":[]}` {
+		t.Error(body)
+	}
+	if code, _ := owner("POST", "/api/search-console", `{"type":"other"}`); code != 400 {
+		t.Error("took a file that is no key:", code)
+	}
+	// Google shows www.example.com to the account, and open.org only unverified.
+	if code, body := owner("POST", "/api/search-console", string(file)); code != 200 || strings.TrimSpace(body) != `{"account":"gc@x.iam","fixed":false,"sites":["example.com"]}` {
+		t.Error(code, body)
+	}
+	const path = "/api/search?site=example.com&from=2026-01-01&to=2026-01-02"
+	if _, body := owner("GET", path, ""); !strings.Contains(body, `"connected":true`) {
+		t.Error(body)
+	}
+	if code, _ := owner("POST", "/api/search-console/delete", ""); code != 204 {
+		t.Error(code)
+	}
+	if _, body := owner("GET", path, ""); !strings.Contains(body, `"connected":false`) {
+		t.Error("still connected:", body)
 	}
 }

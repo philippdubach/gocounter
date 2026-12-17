@@ -6,6 +6,7 @@ import { cn } from "cn"
 
 import { Button } from "@/components/ui/button"
 import { XIcon } from "lucide-react"
+import { t } from "@/lib/i18n"
 
 function Dialog({ ...props }: DialogPrimitive.Root.Props) {
   return <DialogPrimitive.Root data-slot="dialog" {...props} />
@@ -65,13 +66,20 @@ function DialogContent({
             render={
               <Button
                 variant="ghost"
-                className="absolute top-2 right-2"
+                className="absolute end-2 top-2"
                 size="icon-sm"
               />
             }
           >
             <XIcon />
-            <span className="sr-only">Close</span>
+            <span className="sr-only">
+              {t({
+                id: "dialog.close",
+                defaultMessage: "Close",
+                description:
+                  "For screen readers, on the X button in the corner of a dialog.",
+              })}
+            </span>
           </DialogPrimitive.Close>
         )}
       </DialogPrimitive.Popup>

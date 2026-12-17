@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { dayMonth, parseDay, post, ymd, type Note } from "@/lib/stats"
+import { t } from "@/lib/i18n"
 import { useEdit } from "@/lib/use-edit"
 import type { View } from "@/lib/view"
 
@@ -35,7 +36,15 @@ export function Notes({
           variant="ghost"
           size="sm"
           className="max-w-full font-normal"
-          aria-label={`Edit note: ${dayMonth(parseDay(n.day))}, ${n.text}`}
+          aria-label={t(
+            {
+              id: "notes.edit",
+              defaultMessage: "Edit note: {day}, {text}",
+              description:
+                "For screen readers, on a note under the chart that opens it for editing. day is a date such as 3 March; text is what the owner wrote, such as On the front page of Hacker News.",
+            },
+            { day: dayMonth(parseDay(n.day)), text: n.text }
+          )}
           onClick={() => open(n)}
         >
           <span className="text-muted-foreground">
@@ -51,12 +60,35 @@ export function Notes({
         onClick={() => open(fresh)}
       >
         <PlusIcon />
-        Add note
+        {t({
+          id: "notes.add",
+          defaultMessage: "Add note",
+          description:
+            "Button under the chart that opens a dialog to add a note to a day.",
+        })}
       </Button>
       <EditDialog
         edit={edit}
-        title={draft.id ? "Edit note" : "Add note"}
-        description="Marks a day in the chart. Only you see it, also if the site is public."
+        title={
+          draft.id
+            ? t({
+                id: "notes.editTitle",
+                defaultMessage: "Edit note",
+                description: "Title of the dialog that changes a note.",
+              })
+            : t({
+                id: "notes.addTitle",
+                defaultMessage: "Add note",
+                description: "Title of the dialog that adds a note to a day.",
+              })
+        }
+        description={t({
+          id: "notes.dialogDescription",
+          defaultMessage:
+            "Marks a day in the chart. Only you see it, even on a public site.",
+          description:
+            "Line under the title of the note dialog. A public site is a dashboard that anyone may read.",
+        })}
         onClose={close}
         onSave={async (form) => {
           const note = { id: draft.id ?? "", ...Object.fromEntries(form) }
@@ -74,12 +106,23 @@ export function Notes({
         }
       >
         <div className="grid gap-2">
-          <Label htmlFor="note-text">What happened</Label>
+          <Label htmlFor="note-text">
+            {t({
+              id: "notes.text",
+              defaultMessage: "What happened",
+              description: "Label of the text field in the note dialog.",
+            })}
+          </Label>
           <Input
             id="note-text"
             name="text"
             defaultValue={draft.text}
-            placeholder="On the front page of Hacker News"
+            placeholder={t({
+              id: "notes.textPlaceholder",
+              defaultMessage: "On the front page of Hacker News",
+              description:
+                "Example in the empty text field of the note dialog. Hacker News is the name of a website.",
+            })}
             maxLength={200}
             required
             autoComplete="off"
@@ -87,7 +130,13 @@ export function Notes({
           />
         </div>
         <div className="grid gap-2">
-          <Label htmlFor="note-day">Day</Label>
+          <Label htmlFor="note-day">
+            {t({
+              id: "notes.day",
+              defaultMessage: "Day",
+              description: "Label of the date field in the note dialog.",
+            })}
+          </Label>
           <Input
             id="note-day"
             name="day"

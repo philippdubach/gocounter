@@ -4,8 +4,10 @@ import {
   DayPicker,
   getDefaultClassNames,
   type DayButton,
+  type DayPickerLocale,
   type Locale,
 } from "react-day-picker"
+import { enUS } from "react-day-picker/locale/en-US"
 
 import { Button, buttonVariants } from "@/components/ui/button"
 import {
@@ -13,6 +15,40 @@ import {
   ChevronRightIcon,
   ChevronDownIcon,
 } from "lucide-react"
+import { language, type LanguageCode } from "@/lib/i18n"
+
+// Month and weekday names in the language of the page. Only that language's
+// file loads; until it has, the calendar shows English.
+const dayPickerLocales: Record<
+  LanguageCode,
+  () => Promise<Partial<DayPickerLocale>>
+> = {
+  "en-US": async () => enUS,
+  "en-GB": () => import("react-day-picker/locale/en-GB").then((m) => m.enGB),
+  de: () => import("react-day-picker/locale/de").then((m) => m.de),
+  es: () => import("react-day-picker/locale/es").then((m) => m.es),
+  fr: () => import("react-day-picker/locale/fr").then((m) => m.fr),
+  "pt-BR": () => import("react-day-picker/locale/pt-BR").then((m) => m.ptBR),
+  id: () => import("react-day-picker/locale/id").then((m) => m.id),
+  "zh-CN": () => import("react-day-picker/locale/zh-CN").then((m) => m.zhCN),
+}
+
+let pageLocale: Partial<DayPickerLocale> | undefined
+const loadingLocale = dayPickerLocales[language().code]()
+  .then((l) => {
+    pageLocale = l
+  })
+  .catch(() => {
+    // The calendar stays English.
+  })
+
+function usePageLocale() {
+  const [locale, setLocale] = React.useState(pageLocale)
+  React.useEffect(() => {
+    if (!locale) loadingLocale.then(() => setLocale(pageLocale))
+  }, [locale])
+  return locale
+}
 
 function Calendar({
   className,
@@ -20,7 +56,7 @@ function Calendar({
   showOutsideDays = true,
   captionLayout = "label",
   buttonVariant = "ghost",
-  locale,
+  locale: givenLocale,
   formatters,
   components,
   ...props
@@ -28,10 +64,14 @@ function Calendar({
   buttonVariant?: React.ComponentProps<typeof Button>["variant"]
 }) {
   const defaultClassNames = getDefaultClassNames()
+  const loaded = usePageLocale()
+  const locale = givenLocale ?? loaded
+  const page = language()
 
   return (
     <DayPicker
       showOutsideDays={showOutsideDays}
+      dir={"rtl" in page ? "rtl" : "ltr"}
       className={cn(
         "group/calendar bg-background p-2 [--cell-radius:var(--radius-md)] [--cell-size:--spacing(7)] in-data-[slot=card-content]:bg-transparent in-data-[slot=popover-content]:bg-transparent",
         String.raw`rtl:**:[.rdp-button\_next>svg]:rotate-180`,
@@ -105,19 +145,19 @@ function Calendar({
           defaultClassNames.week_number
         ),
         day: cn(
-          "group/day relative aspect-square h-full w-full rounded-(--cell-radius) p-0 text-center select-none [&:last-child[data-selected=true]_button]:rounded-r-(--cell-radius)",
+          "group/day relative aspect-square h-full w-full rounded-(--cell-radius) p-0 text-center select-none [&:last-child[data-selected=true]_button]:rounded-e-(--cell-radius)",
           props.showWeekNumber
-            ? "[&:nth-child(2)[data-selected=true]_button]:rounded-l-(--cell-radius)"
-            : "[&:first-child[data-selected=true]_button]:rounded-l-(--cell-radius)",
+            ? "[&:nth-child(2)[data-selected=true]_button]:rounded-s-(--cell-radius)"
+            : "[&:first-child[data-selected=true]_button]:rounded-s-(--cell-radius)",
           defaultClassNames.day
         ),
         range_start: cn(
-          "relative isolate z-0 rounded-l-(--cell-radius) bg-muted after:absolute after:inset-y-0 after:right-0 after:w-4 after:bg-muted",
+          "relative isolate z-0 rounded-s-(--cell-radius) bg-muted after:absolute after:inset-y-0 after:end-0 after:w-4 after:bg-muted",
           defaultClassNames.range_start
         ),
         range_middle: cn("rounded-none", defaultClassNames.range_middle),
         range_end: cn(
-          "relative isolate z-0 rounded-r-(--cell-radius) bg-muted after:absolute after:inset-y-0 after:left-0 after:w-4 after:bg-muted",
+          "relative isolate z-0 rounded-e-(--cell-radius) bg-muted after:absolute after:inset-y-0 after:start-0 after:w-4 after:bg-muted",
           defaultClassNames.range_end
         ),
         today: cn(
@@ -214,7 +254,7 @@ function CalendarDayButton({
       data-range-end={modifiers.range_end}
       data-range-middle={modifiers.range_middle}
       className={cn(
-        "relative isolate z-10 flex aspect-square size-auto w-full min-w-(--cell-size) flex-col gap-1 border-0 leading-none font-normal group-data-[focused=true]/day:relative group-data-[focused=true]/day:z-10 group-data-[focused=true]/day:border-ring group-data-[focused=true]/day:ring-[3px] group-data-[focused=true]/day:ring-ring/50 data-[range-end=true]:rounded-(--cell-radius) data-[range-end=true]:rounded-r-(--cell-radius) data-[range-end=true]:bg-primary data-[range-end=true]:text-primary-foreground data-[range-middle=true]:rounded-none data-[range-middle=true]:bg-muted data-[range-middle=true]:text-foreground data-[range-start=true]:rounded-(--cell-radius) data-[range-start=true]:rounded-l-(--cell-radius) data-[range-start=true]:bg-primary data-[range-start=true]:text-primary-foreground data-[selected-single=true]:bg-primary data-[selected-single=true]:text-primary-foreground dark:hover:text-foreground [&>span]:text-xs [&>span]:opacity-70",
+        "relative isolate z-10 flex aspect-square size-auto w-full min-w-(--cell-size) flex-col gap-1 border-0 leading-none font-normal group-data-[focused=true]/day:relative group-data-[focused=true]/day:z-10 group-data-[focused=true]/day:border-ring group-data-[focused=true]/day:ring-[3px] group-data-[focused=true]/day:ring-ring/50 data-[range-end=true]:rounded-(--cell-radius) data-[range-end=true]:rounded-e-(--cell-radius) data-[range-end=true]:bg-primary data-[range-end=true]:text-primary-foreground data-[range-middle=true]:rounded-none data-[range-middle=true]:bg-muted data-[range-middle=true]:text-foreground data-[range-start=true]:rounded-(--cell-radius) data-[range-start=true]:rounded-s-(--cell-radius) data-[range-start=true]:bg-primary data-[range-start=true]:text-primary-foreground data-[selected-single=true]:bg-primary data-[selected-single=true]:text-primary-foreground dark:hover:text-foreground [&>span]:text-xs [&>span]:opacity-70",
         defaultClassNames.day,
         className
       )}
