@@ -148,6 +148,9 @@ func ingestFlags(fl *flag.FlagSet) func(*Store) (*Ingest, error) {
 		if in.ignoreIPs, err = parsePrefixes(*ignoreList); err != nil {
 			return nil, fmt.Errorf("-ignore-ip: %w", err)
 		}
+		if err = in.loadIgnored(); err != nil {
+			return nil, fmt.Errorf("addresses left out in Settings: %w", err)
+		}
 		for _, o := range splitList(*omitList) {
 			if !slices.Contains(omittable, o) {
 				return nil, fmt.Errorf("-omit does not know %q; it knows %s", o, strings.Join(omittable, ", "))
@@ -249,8 +252,8 @@ func serve(args []string) error {
 	if err != nil {
 		return errors.Join(err, store.Close())
 	}
-	app := &App{store: store, auth: auth, sites: sites, public: public, guests: newGuestLimits(), search: searchLink{c: search, fixed: search != nil}, counters: counters{sites: counted}}
-	app.loadSearchKey()
+	app := &App{store: store, auth: auth, sites: sites, public: public, guests: newGuestLimits(), counters: counters{sites: counted}}
+	app.loadSearchKey(search)
 	srv := &http.Server{Handler: app.routes(ingest),
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -337,7 +340,11 @@ func (a *App) routes(ingest *Ingest) http.Handler {
 	mux.HandleFunc("GET /api/search-console", a.auth.Require(a.handleSearchConsole))
 	mux.HandleFunc("POST /api/search-console", a.auth.Require(a.handleSearchKey))
 	mux.HandleFunc("POST /api/search-console/delete", a.auth.Require(a.handleSearchKeyDelete))
+	mux.HandleFunc("POST /api/search-console/record", a.auth.Require(a.handleSearchRecord))
+	mux.HandleFunc("POST /api/search-console/verify", a.auth.Require(a.handleSearchVerify))
 	mux.HandleFunc("POST /api/settings", a.auth.Require(a.handleSettings))
+	mux.HandleFunc("GET /api/ignore", a.auth.Require(ingest.handleIgnore))
+	mux.HandleFunc("POST /api/ignore", a.auth.Require(ingest.handleIgnoreSave))
 	mux.HandleFunc("POST /api/goal", a.auth.Require(a.handleGoal))
 	mux.HandleFunc("POST /api/goal/delete", a.auth.Require(a.handleDeleteGoal))
 	mux.HandleFunc("POST /api/note", a.auth.Require(a.handleNote))

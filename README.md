@@ -11,11 +11,12 @@ Privacy-aware open source web analytics platform [GoatCounter](https://github.co
 - You choose how the dashboard looks: eight colour themes, one of them GoatCounter's own, a line or bar chart, and the order of its parts.
 - The dashboard speaks English (American and British), German, Spanish, French, Brazilian Portuguese, Indonesian and simplified Chinese.
 - With a key from Google, added in Settings, it shows what people searched for before they came.
+- Settings leave your own visits out, by browser or by address.
 - It imports your GoatCounter history.
 
 ## Screenshots
 
-Click a page to see where its readers came from and how far they got.
+Click a page to see where its readers came from and how far they got, or a source to see which pages its visitors read.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/article-dark.png">

@@ -58,13 +58,26 @@ func (f factors) owner(origin string) owner {
 }
 
 // A ceremony is the time between a question to a passkey and its answer. Each
-// question is answered at most once, and forgotten after a few minutes.
+// question is answered at most once, and forgotten after a few minutes:
+//
+//	open ──answered in time, by the same kind──▶ gone, and the answer is checked
+//	open ──too late, or another kind──────────▶ gone, and the answer is refused
+//	open ──ceremonyTime passed────────────────▶ gone with the next begin
 type ceremony struct {
 	session webauthn.SessionData
 	origin  string
-	adding  bool
+	kind    ceremonyKind
 	ends    time.Time
 }
+
+// ceremonyKind keeps a question to sign in from being answered as one to add a
+// passkey, and the other way round.
+type ceremonyKind int
+
+const (
+	signingIn ceremonyKind = iota
+	addingKey
+)
 
 type ceremonies struct {
 	mu   sync.Mutex
@@ -76,7 +89,7 @@ const (
 	maxCeremonies = 1000 // Strangers can start them too.
 )
 
-func (c *ceremonies) begin(s *webauthn.SessionData, origin string, adding bool) error {
+func (c *ceremonies) begin(s *webauthn.SessionData, origin string, kind ceremonyKind) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := time.Now()
@@ -91,16 +104,16 @@ func (c *ceremonies) begin(s *webauthn.SessionData, origin string, adding bool) 
 	if len(c.open) >= maxCeremonies {
 		return refusal{http.StatusTooManyRequests, "Too many people are signing in. Wait a few minutes, or use the password."}
 	}
-	c.open[s.Challenge] = ceremony{*s, origin, adding, now.Add(ceremonyTime)}
+	c.open[s.Challenge] = ceremony{*s, origin, kind, now.Add(ceremonyTime)}
 	return nil
 }
 
-func (c *ceremonies) end(challenge string, adding bool) (ceremony, error) {
+func (c *ceremonies) end(challenge string, kind ceremonyKind) (ceremony, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	v, ok := c.open[challenge]
 	delete(c.open, challenge)
-	if !ok || v.adding != adding || time.Now().After(v.ends) {
+	if !ok || v.kind != kind || time.Now().After(v.ends) {
 		return v, refusal{http.StatusForbidden, "That took too long. Try again."}
 	}
 	return v, nil
@@ -164,7 +177,7 @@ func (a *Auth) PasskeyAdd(w http.ResponseWriter, r *http.Request) {
 	o := f.owner(origin)
 	options, session, err := party.BeginRegistration(o, webauthn.WithExclusions(webauthn.Credentials(o.keys).CredentialDescriptors()))
 	if err == nil {
-		err = a.waiting.begin(session, origin, true)
+		err = a.waiting.begin(session, origin, addingKey)
 	}
 	if err != nil {
 		refuse(w, err)
@@ -188,7 +201,7 @@ func (a *Auth) PasskeyAdded(w http.ResponseWriter, r *http.Request) {
 		refuse(w, why("adding a passkey", err, failed))
 		return
 	}
-	c, err := a.waiting.end(answer.Response.CollectedClientData.Challenge, true)
+	c, err := a.waiting.end(answer.Response.CollectedClientData.Challenge, addingKey)
 	if err != nil {
 		refuse(w, err)
 		return
@@ -257,7 +270,7 @@ func (a *Auth) PasskeyAsk(w http.ResponseWriter, r *http.Request) {
 	}
 	options, session, err := party.BeginDiscoverableLogin(webauthn.WithUserVerification(protocol.VerificationRequired))
 	if err == nil {
-		err = a.waiting.begin(session, origin, false)
+		err = a.waiting.begin(session, origin, signingIn)
 	}
 	if err != nil {
 		refuse(w, err)
@@ -279,7 +292,7 @@ func (a *Auth) PasskeyLogin(w http.ResponseWriter, r *http.Request) {
 		refuse(w, why("passkey", err, failed))
 		return
 	}
-	c, err := a.waiting.end(answer.Response.CollectedClientData.Challenge, false)
+	c, err := a.waiting.end(answer.Response.CollectedClientData.Challenge, signingIn)
 	if err != nil {
 		refuse(w, err)
 		return

@@ -1,6 +1,7 @@
-import { useRef, useState, type ReactNode } from "react"
+import { useReducer, useRef, useState, type ReactNode } from "react"
 import { SearchIcon } from "lucide-react"
 import { AnswerPanel } from "@/components/answer-panel"
+import { CopyBlock } from "@/components/copy-block"
 import { Button } from "@/components/ui/button"
 import {
   Item,
@@ -13,14 +14,25 @@ import {
 import { formats, t } from "@/lib/i18n"
 import { post, reason } from "@/lib/stats"
 import { useAnswer } from "@/lib/use-answer"
+import { nextDns } from "@/machines/dns"
 
-type Link = {
-  account: string // Empty if not connected.
-  fixed: boolean // Set with -search-console when the server started.
-  sites: string[] // Those Google shows to the account, after a change.
-}
+// Where the key comes from, as the server says:
+//
+//   none    no key; the owner may add one
+//   stored  added here and kept in the database; the owner may replace or remove it
+//   flag    given with -search-console when the server started; only there can it change
+// sites are those Google shows to the account, missing those it does not.
+type Link =
+  | { state: "none"; account: ""; sites: string[]; missing: string[] }
+  | {
+      state: "stored" | "flag"
+      account: string
+      sites: string[]
+      missing: string[]
+    }
 
-// What the last change did. It has no rules, so it needs no machine.
+// What the last change did. It has no rules, so it needs no machine: the
+// buttons cannot be pressed while one is sending.
 type Change =
   | { state: "none" }
   | { state: "sending" }
@@ -84,119 +96,133 @@ export function SearchConsoleSettings() {
         })}
       >
         {(now) => (
-          <Item variant="outline">
-            <ItemMedia variant="icon">
-              <SearchIcon />
-            </ItemMedia>
-            <ItemContent>
-              <ItemTitle>
-                {now.account
-                  ? t({
-                      id: "searchConsole.connected",
-                      defaultMessage: "Connected",
-                      description:
-                        "Title of the Search Console setting when a key is in place.",
-                    })
-                  : t({
-                      id: "searchConsole.notConnected",
-                      defaultMessage: "Not connected",
-                      description:
-                        "Title of the Search Console setting when there is no key.",
-                    })}
-              </ItemTitle>
-              <ItemDescription className="line-clamp-none break-words">
-                {now.account
-                  ? now.fixed
-                    ? t(
-                        {
-                          id: "searchConsole.fixed",
-                          defaultMessage:
-                            "As {account}. The server was started with this key, so change it there.",
-                          description:
-                            "Text below “Connected” when the key came with the server's -search-console option. account is an email address.",
-                        },
-                        { account: now.account }
-                      )
-                    : t(
-                        {
-                          id: "searchConsole.as",
-                          defaultMessage: "As {account}.",
-                          description:
-                            "Text below “Connected” in the Search Console setting. account is the email address of the service account.",
-                        },
-                        { account: now.account }
-                      )
-                  : t(
-                      {
-                        id: "searchConsole.how",
-                        defaultMessage:
-                          "Add the key file of a Google service account that may read your site in Search Console. <link>The guide</link> says how to make one.",
+          <div className="grid gap-3">
+            <Item variant="outline" data-state={change.state}>
+              <ItemMedia variant="icon">
+                <SearchIcon />
+              </ItemMedia>
+              <ItemContent>
+                <ItemTitle>
+                  {now.state === "none"
+                    ? t({
+                        id: "searchConsole.notConnected",
+                        defaultMessage: "Not connected",
                         description:
-                          "Text below “Not connected” in the Search Console setting. The link opens the guide, which is in English.",
-                      },
-                      { link }
-                    )}
-              </ItemDescription>
-            </ItemContent>
-            {!now.fixed && (
-              <ItemActions>
-                <input
-                  ref={file}
-                  type="file"
-                  accept=".json,application/json"
-                  hidden
-                  onChange={(e) => choose(e.target.files?.[0])}
-                />
-                {now.account && (
+                          "Title of the Search Console setting when there is no key.",
+                      })
+                    : t({
+                        id: "searchConsole.connected",
+                        defaultMessage: "Connected",
+                        description:
+                          "Title of the Search Console setting when a key is in place.",
+                      })}
+                </ItemTitle>
+                <ItemDescription className="line-clamp-none break-words">
+                  <About now={now} />
+                </ItemDescription>
+              </ItemContent>
+              {now.state !== "flag" && (
+                <ItemActions>
+                  <input
+                    ref={file}
+                    type="file"
+                    accept=".json,application/json"
+                    hidden
+                    onChange={(e) => choose(e.target.files?.[0])}
+                  />
+                  {now.state === "stored" && (
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      disabled={change.state === "sending"}
+                      onClick={() => send("/api/search-console/delete")}
+                    >
+                      {t({
+                        id: "searchConsole.remove",
+                        defaultMessage: "Remove",
+                        description:
+                          "Button that removes the Search Console key from GoCounter.",
+                      })}
+                    </Button>
+                  )}
                   <Button
-                    variant="destructive"
+                    variant={now.state === "stored" ? "outline" : "default"}
                     size="sm"
                     disabled={change.state === "sending"}
-                    onClick={() => send("/api/search-console/delete")}
+                    onClick={() => file.current?.click()}
                   >
-                    {t({
-                      id: "searchConsole.remove",
-                      defaultMessage: "Remove",
-                      description:
-                        "Button that removes the Search Console key from GoCounter.",
-                    })}
-                  </Button>
-                )}
-                <Button
-                  variant={now.account ? "outline" : "default"}
-                  size="sm"
-                  disabled={change.state === "sending"}
-                  onClick={() => file.current?.click()}
-                >
-                  {change.state === "sending"
-                    ? t({
-                        id: "searchConsole.checking",
-                        defaultMessage: "Checking with Google…",
-                        description:
-                          "Button label while GoCounter checks a new key with Google.",
-                      })
-                    : now.account
+                    {change.state === "sending"
                       ? t({
-                          id: "searchConsole.replace",
-                          defaultMessage: "Replace key…",
+                          id: "searchConsole.checking",
+                          defaultMessage: "Checking with Google…",
                           description:
-                            "Button that opens a file picker to replace the Search Console key file.",
+                            "Button label while GoCounter checks a new key with Google.",
                         })
-                      : t({
-                          id: "searchConsole.add",
-                          defaultMessage: "Add key file…",
-                          description:
-                            "Button that opens a file picker for the key file (JSON) of a Google service account.",
-                        })}
-                </Button>
-              </ItemActions>
-            )}
-          </Item>
+                      : now.state === "stored"
+                        ? t({
+                            id: "searchConsole.replace",
+                            defaultMessage: "Replace key…",
+                            description:
+                              "Button that opens a file picker to replace the Search Console key file.",
+                          })
+                        : t({
+                            id: "searchConsole.add",
+                            defaultMessage: "Add key file…",
+                            description:
+                              "Button that opens a file picker for the key file (JSON) of a Google service account.",
+                          })}
+                  </Button>
+                </ItemActions>
+              )}
+            </Item>
+            {now.state !== "none" &&
+              now.missing.map((site) => (
+                <VerifySite key={site} site={site} onVerified={retry} />
+              ))}
+          </div>
         )}
       </AnswerPanel>
       <Outcome change={change} />
     </div>
   )
+}
+
+// The line below the title: where the key came from, or how to get one.
+function About({ now }: { now: Link }) {
+  switch (now.state) {
+    case "none":
+      return t(
+        {
+          id: "searchConsole.how",
+          defaultMessage:
+            "Add the key file of a Google service account that may read your site in Search Console. <link>The guide</link> says how to make one.",
+          description:
+            "Text below “Not connected” in the Search Console setting. The link opens the guide, which is in English.",
+        },
+        { link }
+      )
+    case "stored":
+      return t(
+        {
+          id: "searchConsole.as",
+          defaultMessage: "As {account}.",
+          description:
+            "Text below “Connected” in the Search Console setting. account is the email address of the service account.",
+        },
+        { account: now.account }
+      )
+    case "flag":
+      return t(
+        {
+          id: "searchConsole.fixed",
+          defaultMessage:
+            "As {account}. The server was started with this key, so change it there.",
+          description:
+            "Text below “Connected” when the key came with the server's -search-console option. account is an email address.",
+        },
+        { account: now.account }
+      )
+  }
 }
 
 function Outcome({ change }: { change: Change }) {
@@ -228,7 +254,7 @@ function Outcome({ change }: { change: Change }) {
                 {
                   id: "searchConsole.seesNone",
                   defaultMessage:
-                    "Google does not let this account read your sites yet. In Search Console, open Settings, then Users and permissions, and add {account} with restricted access. It can take a few minutes before Google finds a new account.",
+                    "Google does not let this account read your sites yet. Verify a site for it with a DNS record below, or add {account} with restricted access in Search Console, under Settings, then Users and permissions.",
                   description:
                     "Shown after a key was added that may not read any site yet. account is an email address. “Settings” and “Users and permissions” are names in Search Console; use the names Google uses in this language.",
                 },
@@ -237,4 +263,138 @@ function Outcome({ change }: { change: Change }) {
         </p>
       )
   }
+}
+
+// One site that Google does not show to the account. A DNS record proves that
+// the account owns it, because Google's "Add user" refuses many service accounts.
+function VerifySite({
+  site,
+  onVerified,
+}: {
+  site: string
+  onVerified: () => void
+}) {
+  const [dns, dispatch] = useReducer(nextDns, { state: "idle", message: "" })
+  const query = "?" + new URLSearchParams({ site })
+
+  async function ask() {
+    dispatch({ type: "ask" })
+    try {
+      const r = await post("/api/search-console/record" + query)
+      const { record } = (await r.json()) as { record: string }
+      dispatch({ type: "record", record })
+    } catch (e) {
+      dispatch({ type: "failed", message: reason(e) })
+    }
+  }
+
+  async function check() {
+    dispatch({ type: "check" })
+    try {
+      await post("/api/search-console/verify" + query)
+      dispatch({ type: "verified" })
+      onVerified()
+    } catch (e) {
+      dispatch({ type: "failed", message: reason(e) })
+    }
+  }
+
+  const message =
+    dns.state === "idle" || dns.state === "shown" ? dns.message : ""
+  return (
+    <div
+      data-state={dns.state}
+      className="grid gap-2 rounded-lg border px-4 py-3 text-sm"
+    >
+      {dns.state === "verified" ? (
+        <p role="status">
+          {t(
+            {
+              id: "searchConsole.verified",
+              defaultMessage:
+                "{site} is verified. Its search terms show on the dashboard.",
+              description:
+                "Shown in the Search Console setting after Google found the DNS record. site is a domain such as example.com.",
+            },
+            { site }
+          )}
+        </p>
+      ) : dns.state === "shown" || dns.state === "checking" ? (
+        <>
+          <p className="text-pretty">
+            {t(
+              {
+                id: "searchConsole.addRecord",
+                defaultMessage:
+                  "Add this TXT record for {site} where its DNS is managed, then check. Leave it there: Google looks again now and then.",
+                description:
+                  "Instructions above a DNS record in the Search Console setting. site is a domain such as example.com. TXT is a kind of DNS record; keep it as is.",
+              },
+              { site }
+            )}
+          </p>
+          <CopyBlock text={dns.record} />
+          <Button
+            size="sm"
+            className="justify-self-start"
+            disabled={dns.state === "checking"}
+            onClick={check}
+          >
+            {dns.state === "checking"
+              ? t({
+                  id: "searchConsole.checkingRecord",
+                  defaultMessage: "Google is looking…",
+                  description:
+                    "Button label while Google looks up the DNS record in the Search Console setting.",
+                })
+              : t({
+                  id: "searchConsole.check",
+                  defaultMessage: "Check",
+                  description:
+                    "Button in the Search Console setting that asks Google to look up the DNS record that was just added.",
+                })}
+          </Button>
+        </>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <p className="min-w-0 text-pretty text-muted-foreground">
+            {t(
+              {
+                id: "searchConsole.missing",
+                defaultMessage: "Google does not show {site} to this account.",
+                description:
+                  "Shown in the Search Console setting for a site the service account may not read yet. site is a domain such as example.com.",
+              },
+              { site }
+            )}
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={dns.state === "asking"}
+            onClick={ask}
+          >
+            {dns.state === "asking"
+              ? t({
+                  id: "searchConsole.asking",
+                  defaultMessage: "Asking Google…",
+                  description:
+                    "Button label while GoCounter asks Google for a DNS record in the Search Console setting.",
+                })
+              : t({
+                  id: "searchConsole.verify",
+                  defaultMessage: "Verify with a DNS record",
+                  description:
+                    "Button in the Search Console setting that asks Google for a DNS record that proves the service account owns the site.",
+                })}
+          </Button>
+        </div>
+      )}
+      {message && (
+        <p role="alert" className="text-destructive">
+          {message}
+        </p>
+      )}
+    </div>
+  )
 }

@@ -66,9 +66,10 @@ function Breakdown({
   const rows: Row[] = stats.breakdowns[dim] ?? []
   const goal = stats.goals.find((g) => g.id === stats.goal)
   const [all, setAll] = useState(false)
-  // A page opens under its row, with where its visitors came from.
+  // A page opens under its row with where its visitors came from, and a
+  // source with the pages its visitors read.
   const [open, setOpen] = useState<string | null>(null)
-  const opens = dim === "page"
+  const opens = dim === "page" || dim === "source"
   // On a phone there is room for one column besides visitors: the goal, if any.
   const reading =
     (isField(dim) || withReading.includes(dim)) && stats.totals.seconds !== null
@@ -174,7 +175,7 @@ function Breakdown({
             const name = nameOf(dim, r.value, view.filters, rows)
             const title = dim === "page" ? r.title : undefined
             const isOpen = opens && open === r.value
-            const panel = `sources-${dim}-${r.value}`
+            const panel = `inside-${dim}-${r.value}`
             return (
               <Fragment key={r.value}>
                 <TableRow
@@ -185,26 +186,37 @@ function Breakdown({
                     <button
                       type="button"
                       title={
-                        opens
+                        dim === "source"
                           ? t(
                               {
-                                id: "breakdown.pageSources",
+                                id: "breakdown.sourcePages",
                                 defaultMessage:
-                                  "Where visitors of {page} came from",
+                                  "Which pages visitors from {source} read",
                                 description:
-                                  "Tooltip of a page in the list of pages; clicking opens where its visitors came from. page is a title or a path such as /blog/.",
+                                  "Tooltip of a source in the list of sources; clicking opens the pages its visitors read. source is such as “Google” or “news.ycombinator.com”.",
                               },
-                              { page: title || name }
+                              { source: name }
                             )
-                          : t(
-                              {
-                                id: "breakdown.filterBy",
-                                defaultMessage: "Filter by {value}",
-                                description:
-                                  "Tooltip of a value in a list, such as a source or browser; clicking shows only visits with it. value is such as “Firefox” or “google.com”.",
-                              },
-                              { value: title ? `${title} ${name}` : name }
-                            )
+                          : opens
+                            ? t(
+                                {
+                                  id: "breakdown.pageSources",
+                                  defaultMessage:
+                                    "Where visitors of {page} came from",
+                                  description:
+                                    "Tooltip of a page in the list of pages; clicking opens where its visitors came from. page is a title or a path such as /blog/.",
+                                },
+                                { page: title || name }
+                              )
+                            : t(
+                                {
+                                  id: "breakdown.filterBy",
+                                  defaultMessage: "Filter by {value}",
+                                  description:
+                                    "Tooltip of a value in a list, such as a source or browser; clicking shows only visits with it. value is such as “Firefox” or “google.com”.",
+                                },
+                                { value: title ? `${title} ${name}` : name }
+                              )
                       }
                       aria-expanded={opens ? isOpen : undefined}
                       aria-controls={isOpen ? panel : undefined}
@@ -280,7 +292,12 @@ function Breakdown({
                       colSpan={columns}
                       className="ps-0 pe-0 pt-1 pb-4"
                     >
-                      <PageSources id={panel} page={r.value} view={view} />
+                      <Inside
+                        id={panel}
+                        dim={dim === "page" ? "page" : "source"}
+                        value={r.value}
+                        view={view}
+                      />
                     </TableCell>
                   </TableRow>
                 )}
@@ -319,78 +336,119 @@ function Breakdown({
   )
 }
 
-// Where the visitors of one page came from, as GoatCounter shows it, and the
-// way to everything about the page.
-function PageSources({
+// Under a page, where its visitors came from, as GoatCounter shows it; under a
+// source, the pages its visitors read. Then the way to everything about it.
+function Inside({
   id,
-  page,
+  dim,
+  value,
   view,
 }: {
   id: string
-  page: string
+  dim: "page" | "source"
+  value: string
   view: View
 }) {
-  const filters = view.filters.filter(([key]) => key !== "page")
-  const url = statsURL({ ...view, filters: [...filters, ["page", page]] })
+  const inner = dim === "page" ? "source" : "page"
+  const filters = view.filters.filter(([key]) => key !== dim)
+  const url = statsURL({ ...view, filters: [...filters, [dim, value]] })
   const { answer, retry } = useAnswer<Stats>(url)
+  const text =
+    dim === "page"
+      ? {
+          loading: t({
+            id: "breakdown.sourcesLoading",
+            defaultMessage: "Loading where its visitors came from…",
+            description:
+              "Shown under a page in the list of pages while the list of where its visitors came from loads.",
+          }),
+          none: t({
+            id: "breakdown.noSources",
+            defaultMessage: "No sources in this period.",
+            description:
+              "Shown under a page in the list of pages when none of its visitors came from elsewhere.",
+          }),
+          label: t({
+            id: "breakdown.pageSources.label",
+            defaultMessage: "Where its visitors came from",
+            description:
+              "Read by screen readers for the list, under a page, of where that page's visitors came from.",
+          }),
+          only: t({
+            id: "common.onlyThisPage",
+            defaultMessage: "Show only this page",
+            description:
+              "Link or button that filters the dashboard to one page.",
+          }),
+        }
+      : {
+          loading: t({
+            id: "breakdown.pagesLoading",
+            defaultMessage: "Loading the pages its visitors read…",
+            description:
+              "Shown under a source in the list of sources while the list of pages its visitors read loads.",
+          }),
+          none: t({
+            id: "breakdown.noPages",
+            defaultMessage: "No pages in this period.",
+            description:
+              "Shown under a source in the list of sources when its visitors read no page in the period.",
+          }),
+          label: t({
+            id: "breakdown.sourcePages.label",
+            defaultMessage: "Pages its visitors read",
+            description:
+              "Read by screen readers for the list, under a source, of the pages that its visitors read.",
+          }),
+          only: t({
+            id: "common.onlyThisSource",
+            defaultMessage: "Show only this source",
+            description:
+              "Button under a source in the list of sources that filters the dashboard to that source.",
+          }),
+        }
   return (
     <div id={id} className="ms-2 grid gap-1 border-s-2 border-chart-1/30 ps-4">
       <AnswerPanel
         answer={answer}
         retry={retry}
-        loading={t({
-          id: "breakdown.sourcesLoading",
-          defaultMessage: "Loading where its visitors came from…",
-          description:
-            "Shown under a page in the list of pages while the list of where its visitors came from loads.",
-        })}
+        loading={text.loading}
         className="py-2"
       >
         {(stats) => {
-          const rows = stats.breakdowns.source ?? []
+          const rows = stats.breakdowns[inner] ?? []
           if (!rows.length)
             return (
-              <p className="py-2 text-sm text-muted-foreground">
-                {t({
-                  id: "breakdown.noSources",
-                  defaultMessage: "No sources in this period.",
-                  description:
-                    "Shown under a page in the list of pages when none of its visitors came from elsewhere.",
-                })}
-              </p>
+              <p className="py-2 text-sm text-muted-foreground">{text.none}</p>
             )
           const max = Math.max(...rows.map((r) => r.visitors))
           return (
-            <ul
-              aria-label={t({
-                id: "breakdown.pageSources.label",
-                defaultMessage: "Where its visitors came from",
-                description:
-                  "Read by screen readers for the list, under a page, of where that page's visitors came from.",
-              })}
-              className="grid"
-            >
-              {rows.slice(0, 8).map((r) => (
-                <li
-                  key={r.value}
-                  className="relative flex h-7 items-center justify-between gap-4 px-2 text-sm"
-                >
-                  <span
-                    aria-hidden
-                    className="absolute inset-y-0.5 start-0 rounded-sm bg-chart-1/10 dark:bg-chart-1/20"
-                    style={{ width: `${(r.visitors / max) * 70}%` }}
-                  />
-                  <span className="relative truncate">
-                    {nameOf("source", r.value, view.filters, rows)}
-                  </span>
-                  <span className="relative tabular-nums">
-                    {count(r.visitors)}
-                    <span className="ms-3 inline-block w-10 text-end text-muted-foreground">
-                      {share(r.visitors, stats.totals.visitors)}
+            <ul aria-label={text.label} className="grid">
+              {rows.slice(0, 8).map((r) => {
+                const name = nameOf(inner, r.value, view.filters, rows)
+                return (
+                  <li
+                    key={r.value}
+                    title={inner === "page" && r.title ? r.value : undefined}
+                    className="relative flex h-7 items-center justify-between gap-4 px-2 text-sm"
+                  >
+                    <span
+                      aria-hidden
+                      className="absolute inset-y-0.5 start-0 rounded-sm bg-chart-1/10 dark:bg-chart-1/20"
+                      style={{ width: `${(r.visitors / max) * 70}%` }}
+                    />
+                    <span className="relative truncate">
+                      {(inner === "page" && r.title) || name}
                     </span>
-                  </span>
-                </li>
-              ))}
+                    <span className="relative shrink-0 tabular-nums">
+                      {count(r.visitors)}
+                      <span className="ms-3 inline-block w-10 text-end text-muted-foreground">
+                        {share(r.visitors, stats.totals.visitors)}
+                      </span>
+                    </span>
+                  </li>
+                )
+              })}
             </ul>
           )
         }}
@@ -399,13 +457,9 @@ function PageSources({
         variant="link"
         size="sm"
         className="justify-self-start px-2"
-        onClick={() => view.setFilter("page", page)}
+        onClick={() => view.setFilter(dim, value)}
       >
-        {t({
-          id: "common.onlyThisPage",
-          defaultMessage: "Show only this page",
-          description: "Link or button that filters the dashboard to one page.",
-        })}
+        {text.only}
       </Button>
     </div>
   )

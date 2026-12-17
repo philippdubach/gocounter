@@ -47,6 +47,10 @@
     "defaultMessage": "No events yet. Add data-gocounter-event to a button to count clicks.",
     "description": "Shown instead of the list of events when there are none. data-gocounter-event is an HTML attribute; do not translate it."
   },
+  "breakdown.noPages": {
+    "defaultMessage": "No pages in this period.",
+    "description": "Shown under a source in the list of sources when its visitors read no page in the period."
+  },
   "breakdown.noSources": {
     "defaultMessage": "No sources in this period.",
     "description": "Shown under a page in the list of pages when none of its visitors came from elsewhere."
@@ -62,6 +66,10 @@
   "breakdown.pageSources.label": {
     "defaultMessage": "Where its visitors came from",
     "description": "Read by screen readers for the list, under a page, of where that page's visitors came from."
+  },
+  "breakdown.pagesLoading": {
+    "defaultMessage": "Loading the pages its visitors read…",
+    "description": "Shown under a source in the list of sources while the list of pages its visitors read loads."
   },
   "breakdown.readingTime": {
     "defaultMessage": "Reading time",
@@ -102,6 +110,14 @@
   "breakdown.section.times": {
     "defaultMessage": "When visitors read",
     "description": "Name of a part of the dashboard, read by screen readers; the tabs in it look like its heading."
+  },
+  "breakdown.sourcePages": {
+    "defaultMessage": "Which pages visitors from {source} read",
+    "description": "Tooltip of a source in the list of sources; clicking opens the pages its visitors read. source is such as “Google” or “news.ycombinator.com”."
+  },
+  "breakdown.sourcePages.label": {
+    "defaultMessage": "Pages its visitors read",
+    "description": "Read by screen readers for the list, under a source, of the pages that its visitors read."
   },
   "breakdown.sourcesLoading": {
     "defaultMessage": "Loading where its visitors came from…",
@@ -278,6 +294,10 @@
   "common.onlyThisPage": {
     "defaultMessage": "Show only this page",
     "description": "Link or button that filters the dashboard to one page."
+  },
+  "common.onlyThisSource": {
+    "defaultMessage": "Show only this source",
+    "description": "Button under a source in the list of sources that filters the dashboard to that source."
   },
   "common.showFewer": {
     "defaultMessage": "Show fewer",
@@ -514,6 +534,66 @@
   "hours.views": {
     "defaultMessage": "{views, plural, one {# view on average} other {# views on average}}",
     "description": "Average page views in one hour of the week, such as “4.5 views on average”. Shown in the line above the grid of hours and read by screen readers in each cell."
+  },
+  "ignore.add": {
+    "defaultMessage": "Add",
+    "description": "Button next to the field for an IP address or network in the settings; it leaves that address out of the counts."
+  },
+  "ignore.addHere": {
+    "defaultMessage": "Leave it out",
+    "description": "Button in the settings that stops counting visits from the address the browser uses now."
+  },
+  "ignore.addresses": {
+    "defaultMessage": "Addresses",
+    "description": "Heading in the settings above the IP addresses whose visits are not counted."
+  },
+  "ignore.addressesHow": {
+    "defaultMessage": "Visits from these addresses are not counted, on every site. Most homes and phones get a new address now and then, so check it after a while.",
+    "description": "Text in the settings above the list of IP addresses whose visits are not counted."
+  },
+  "ignore.count": {
+    "defaultMessage": "Count it again",
+    "description": "Link next to “Leave this browser out on …” in the settings that counts the browser again."
+  },
+  "ignore.devices": {
+    "defaultMessage": "Devices",
+    "description": "Heading in the settings above the links that leave one phone or computer out of the counts."
+  },
+  "ignore.devicesHow": {
+    "defaultMessage": "Open the link once in each browser you want left out, on every phone and computer. The other link counts that browser again. Private windows forget it, and so does Safari after seven days without a visit.",
+    "description": "Text in the settings above the links that leave a browser out of the counts. The second link counts it again."
+  },
+  "ignore.fixed": {
+    "defaultMessage": "Set with -ignore-ip",
+    "description": "Next to an address in the settings that the server's -ignore-ip option leaves out, so it cannot be removed here. Do not translate -ignore-ip."
+  },
+  "ignore.here": {
+    "defaultMessage": "This browser's address is {address}.",
+    "description": "Shown in the settings with the IP address the browser uses now, which is still counted. address is an IP address or a network such as 2001:db8::/64."
+  },
+  "ignore.hereIgnored": {
+    "defaultMessage": "This browser's address, {address}, is left out.",
+    "description": "Shown in the settings when the address the browser uses now is not counted. address is an IP address or a network such as 2001:db8::/64."
+  },
+  "ignore.list": {
+    "defaultMessage": "Addresses that are not counted",
+    "description": "Read by screen readers for the list of IP addresses whose visits are not counted."
+  },
+  "ignore.loading": {
+    "defaultMessage": "Loading…",
+    "description": "Shown in the settings while the addresses that are not counted load."
+  },
+  "ignore.other": {
+    "defaultMessage": "Another address or network",
+    "description": "Read by screen readers for the field where the owner types an IP address or network, such as 192.0.2.0/24, to leave out."
+  },
+  "ignore.remove": {
+    "defaultMessage": "Count {address} again",
+    "description": "Tooltip and screen reader text of the button that removes an address from those that are not counted. address is an IP address or network."
+  },
+  "ignore.skip": {
+    "defaultMessage": "Leave this browser out on {site}",
+    "description": "Link in the settings that opens the site and leaves the browser that opens it out of the counts. site is a domain such as example.com."
   },
   "login.back": {
     "defaultMessage": "Back to the dashboard",
@@ -939,13 +1019,29 @@
     "defaultMessage": "Add key file…",
     "description": "Button that opens a file picker for the key file (JSON) of a Google service account."
   },
+  "searchConsole.addRecord": {
+    "defaultMessage": "Add this TXT record for {site} where its DNS is managed, then check. Leave it there: Google looks again now and then.",
+    "description": "Instructions above a DNS record in the Search Console setting. site is a domain such as example.com. TXT is a kind of DNS record; keep it as is."
+  },
   "searchConsole.as": {
     "defaultMessage": "As {account}.",
     "description": "Text below “Connected” in the Search Console setting. account is the email address of the service account."
   },
+  "searchConsole.asking": {
+    "defaultMessage": "Asking Google…",
+    "description": "Button label while GoCounter asks Google for a DNS record in the Search Console setting."
+  },
+  "searchConsole.check": {
+    "defaultMessage": "Check",
+    "description": "Button in the Search Console setting that asks Google to look up the DNS record that was just added."
+  },
   "searchConsole.checking": {
     "defaultMessage": "Checking with Google…",
     "description": "Button label while GoCounter checks a new key with Google."
+  },
+  "searchConsole.checkingRecord": {
+    "defaultMessage": "Google is looking…",
+    "description": "Button label while Google looks up the DNS record in the Search Console setting."
   },
   "searchConsole.connected": {
     "defaultMessage": "Connected",
@@ -962,6 +1058,10 @@
   "searchConsole.loading": {
     "defaultMessage": "Loading…",
     "description": "Shown while the Search Console setting loads in the settings."
+  },
+  "searchConsole.missing": {
+    "defaultMessage": "Google does not show {site} to this account.",
+    "description": "Shown in the Search Console setting for a site the service account may not read yet. site is a domain such as example.com."
   },
   "searchConsole.notConnected": {
     "defaultMessage": "Not connected",
@@ -980,8 +1080,16 @@
     "description": "Shown after a key was added. sites is a list of domains, such as “example.com and blog.org”."
   },
   "searchConsole.seesNone": {
-    "defaultMessage": "Google does not let this account read your sites yet. In Search Console, open Settings, then Users and permissions, and add {account} with restricted access. It can take a few minutes before Google finds a new account.",
+    "defaultMessage": "Google does not let this account read your sites yet. Verify a site for it with a DNS record below, or add {account} with restricted access in Search Console, under Settings, then Users and permissions.",
     "description": "Shown after a key was added that may not read any site yet. account is an email address. “Settings” and “Users and permissions” are names in Search Console; use the names Google uses in this language."
+  },
+  "searchConsole.verified": {
+    "defaultMessage": "{site} is verified. Its search terms show on the dashboard.",
+    "description": "Shown in the Search Console setting after Google found the DNS record. site is a domain such as example.com."
+  },
+  "searchConsole.verify": {
+    "defaultMessage": "Verify with a DNS record",
+    "description": "Button in the Search Console setting that asks Google for a DNS record that proves the service account owns the site."
   },
   "searchTerms.clicked": {
     "defaultMessage": "Click rate",
@@ -1258,6 +1366,14 @@
   "settings.hideDescription": {
     "defaultMessage": "Begins with the next part. Filters stay at the top.",
     "description": "Text below the choice Hide: the dashboard begins with the part below the summary."
+  },
+  "settings.ignore": {
+    "defaultMessage": "Leave yourself out",
+    "description": "Heading of the settings section where the owner stops counting their own visits, by device or by IP address."
+  },
+  "settings.ignoreDescription": {
+    "defaultMessage": "Stop counting your own visits. Those counted before stay.",
+    "description": "Text below the heading “Leave yourself out” in the settings."
   },
   "settings.line": {
     "defaultMessage": "Line",

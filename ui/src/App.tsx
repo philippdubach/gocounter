@@ -149,6 +149,7 @@ function Dashboard({
       {screen === "settings" ? (
         <SettingsPage
           settings={viewer.settings}
+          sites={viewer.sites}
           view={view}
           onSaved={onSettingsSaved}
         />

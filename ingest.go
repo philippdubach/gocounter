@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/mileusna/useragent"
@@ -87,7 +88,9 @@ type Ingest struct {
 	apiKey    string
 	geo       *maxminddb.Reader
 	limit     *limiter
-	ignoreIPs []netip.Prefix
+	ignoreIPs []netip.Prefix                 // From -ignore-ip.
+	savedIPs  atomic.Pointer[[]netip.Prefix] // From Settings; see ignore.go.
+	ignoreMu  sync.Mutex                     // Held while those change.
 	omit      map[string]bool
 	salt      salt
 	regions   sync.Map // Codes whose names are stored.
@@ -199,7 +202,8 @@ func (in *Ingest) ignored(ip string) bool {
 		return false
 	}
 	addr = addr.Unmap().WithZone("")
-	return slices.ContainsFunc(in.ignoreIPs, func(p netip.Prefix) bool { return p.Contains(addr) })
+	has := func(p netip.Prefix) bool { return p.Contains(addr) }
+	return slices.ContainsFunc(in.ignoreIPs, has) || slices.ContainsFunc(in.saved(), has)
 }
 
 // parsePrefixes reads addresses and networks, such as 192.0.2.7,2001:db8::/64.

@@ -35,6 +35,7 @@ import {
 } from "../src/machines/answer.ts"
 import { nextEdit, type Edit, type EditEvent } from "../src/machines/edit.ts"
 import { nextSaving, type Saving } from "../src/machines/saving.ts"
+import { nextDns, type Dns, type DnsEvent } from "../src/machines/dns.ts"
 
 // The states passed through, starting from the first one.
 function walk<S extends { state: string }, E>(
@@ -478,6 +479,47 @@ test("the order of the page is read, changed and saved", () => {
 })
 
 // Adding a state without describing it fails here.
+test("dns: a record, a failed check, then verified", () => {
+  const record: DnsEvent = {
+    type: "record",
+    record: "google-site-verification=a",
+  }
+  const failed: DnsEvent = { type: "failed", message: "not yet" }
+  const { names, last } = walk(nextDns, { state: "idle", message: "" } as Dns, [
+    { type: "ask" },
+    { type: "ask" }, // A second click while waiting.
+    record,
+    { type: "check" },
+    failed,
+    { type: "check" },
+    { type: "check" },
+    { type: "verified" },
+  ])
+  assert.deepEqual(names, [
+    "asking",
+    "asking",
+    "shown",
+    "checking",
+    "shown",
+    "checking",
+    "checking",
+    "verified",
+  ])
+  assert.deepEqual(last, { state: "verified" })
+})
+
+test("dns: a failed ask goes back with its message, and late answers change nothing", () => {
+  const idle = nextDns({ state: "asking" }, { type: "failed", message: "off" })
+  assert.deepEqual(idle, { state: "idle", message: "off" })
+  const shown: Dns = { state: "shown", record: "r", message: "not yet" }
+  assert.equal(nextDns(shown, { type: "verified" }), shown)
+  assert.equal(nextDns(shown, { type: "record", record: "x" }), shown)
+  assert.deepEqual(nextDns({ ...shown }, { type: "check" }), {
+    state: "checking",
+    record: "r",
+  })
+})
+
 test("docs/state-machines.md has every state of every machine", () => {
   const root = new URL("../../", import.meta.url)
   const docs = readFileSync(new URL("docs/state-machines.md", root), "utf8")

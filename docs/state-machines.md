@@ -134,6 +134,23 @@ stateDiagram-v2
 
 Asking nothing leads back to `idle` from anywhere. An answer to an earlier question changes nothing.
 
+### DNS record: `ui/src/machines/dns.ts`
+
+Verifying a site for the Search Console account, in Settings, when Google's "Add user" refuses the account. One per site that Google does not show to it.
+
+```mermaid
+stateDiagram-v2
+  [*] --> idle
+  idle --> asking: ask
+  asking --> shown: record
+  asking --> idle: failed (with the reason)
+  shown --> checking: check
+  checking --> verified: verified
+  checking --> shown: failed (with the reason)
+```
+
+`verified` reloads the setting, and the site leaves the list of those to verify.
+
 ### Broken parts: `Boundary` in `ui/src/components/failure.tsx`
 
 `fine` until a part throws while it is drawn, then `broken`, with a button that loads the page again. The map has its own, because its code loads separately; another one holds the whole dashboard.
@@ -145,8 +162,10 @@ Asking nothing leads back to `idle` from anywhere. An answer to an earlier quest
 | Search | `closed`, `open` with its text | `palette.tsx` |
 | Copy button | `idle`, `copied` for two seconds, `failed` | `copy-block.tsx` |
 | Screen | `dashboard`, `settings` (the owner only), from `?screen=` | `lib/view.ts` |
-| Open page | none, or one page with its sources | `breakdown.tsx` |
+| Open row | none, one page with its sources, or one source with its pages | `breakdown.tsx` |
 | Recovery codes | `hidden`, `shown` with the codes | `security.tsx` |
+| Search Console key | `none`, `stored`, `flag`, from the server; the last change `none`, `sending`, `added` or `failed` | `search-console.tsx` |
+| Addresses left out | the last change `none`, `sending` or `failed` | `ignore.tsx` |
 | Chart | `empty`, `chart`, `table` | `metrics-chart.tsx` |
 | Search terms | `notConnected`, `nothing`, `terms` | `search-terms.tsx` |
 | First days | the newest pages, or those `chosen`; forgotten with the site | `compare.tsx` |
@@ -230,7 +249,7 @@ stateDiagram-v2
   ready --> none: hits were deleted, merged, imported or restored
 ```
 
-On a site with up to 200,000 hits, a view waits for `building` to end.
+On a site with up to 200,000 hits, a view waits for `building` to end. Once a `ready` index has added many days, the next view builds a new one; the old one still answers until the new one is `ready`.
 
 ### Mail: `mailState` in `mail.go`
 
@@ -257,6 +276,36 @@ stateDiagram-v2
 ```
 
 After an early refusal, GoCounter signs in and asks once more. If Google refuses a property, GoCounter forgets the list of properties and reads it again with the next question.
+
+### Search Console key: `searchSource` in `search.go`
+
+Where the key comes from. The settings page shows the same three states.
+
+```mermaid
+stateDiagram-v2
+  [*] --> none
+  [*] --> stored: a key in the database
+  [*] --> flag: -search-console
+  none --> stored: the owner adds a key Google accepts
+  stored --> stored: the owner replaces it
+  stored --> none: the owner removes it
+```
+
+In `flag`, Settings cannot change the key, and the server answers 409.
+
+### Passkey questions: `ceremonies` in `passkeys.go`
+
+Each question to a passkey, from the server's question to the browser's answer. A question is either to sign in or to add a passkey (`ceremonyKind`), and only an answer of the same kind counts.
+
+```mermaid
+stateDiagram-v2
+  [*] --> open: the server asks
+  open --> [*]: answered in time, by the same kind
+  open --> [*]: too late, or the other kind (refused)
+  open --> [*]: five minutes passed (dropped with the next question)
+```
+
+At most 1,000 questions are open at once; then the server answers 429.
 
 ### Single steps
 

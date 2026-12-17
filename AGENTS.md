@@ -27,6 +27,7 @@ Web analytics in one Go program with a DuckDB file. `docs/guide.md` says how to 
 | `pages.go` | Deleting and merging pages |
 | `public.go` | What guests may read |
 | `counter.go` | Visitor counter to show on a site |
+| `ignore.go` | Addresses that are not counted, saved in Settings |
 | `spam.go` | Referrer spam; the list is `spammers.txt` |
 | `auth.go`, `static.go` | Sign-in and sessions; files in `web` |
 | `codes.go`, `passkeys.go` | Authenticator and recovery codes; passkeys |
@@ -96,7 +97,7 @@ The dashboard speaks seven languages, English in two forms: English (US and UK),
 - The dashboard is counted twice: in `scan.go`, which is fast, and in `statsSQL`, which answers when the index cannot. A new number goes into both, and into `TestIndexAgrees`, which asks both at random.
 - New hits are saved with `Append`. Whatever changes or deletes hits goes through `change`, which drops the index.
 - Every connection to DuckDB runs in UTC. Open the database only with `OpenStore`.
-- `script.js` runs on other people's pages: no dependencies, nothing stored, no errors thrown, and small. Do not format it with Prettier.
+- `script.js` runs on other people's pages: no dependencies, no errors thrown, and small. It stores nothing, except `gocounter-skip` when someone opens the page with `#gocounter-skip`. Do not format it with Prettier.
 - The server answers a hit only after it is on disk. Keep it that way, and never add a wait to collect a batch: hits that arrive during one commit share the next.
 - The program is called GoCounter in text and `gocounter` in commands and code.
 - A feature people would choose GoCounter for, such as a way to sign in or to change the dashboard, also goes into the short list at the top of `README.md`, and into `docs/guide.md`.

@@ -5,11 +5,13 @@ import (
 	"compress/gzip"
 	"context"
 	"database/sql/driver"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -473,5 +475,46 @@ func TestOnePagePath(t *testing.T) {
 	}
 	if err := s.SaveGoal(t.Context(), "example.com", Goal{Name: "All", Kind: goalPage, Pattern: "*/"}); err == nil {
 		t.Error("a goal for every page accepted")
+	}
+}
+
+// Addresses left out in Settings count at once and after a restart, beside
+// those of -ignore-ip.
+func TestIgnoreSettings(t *testing.T) {
+	s, in, _ := collector(t)
+	in.ignoreIPs, _ = parsePrefixes("9.9.9.9")
+	ask := func(method, body, ip string) (int, ignoreState) {
+		t.Helper()
+		r := httptest.NewRequest(method, "/api/ignore", strings.NewReader(body))
+		r.Header.Set("X-Test-IP", ip)
+		w := httptest.NewRecorder()
+		if method == "GET" {
+			in.handleIgnore(w, r)
+		} else {
+			in.handleIgnoreSave(w, r)
+		}
+		var st ignoreState
+		json.Unmarshal(w.Body.Bytes(), &st)
+		return w.Code, st
+	}
+	if _, st := ask("GET", "", "2001:db8:1:2:3:4:5:6"); st.Here != "2001:db8:1:2::/64" || st.Ignored || len(st.Fixed) != 1 || len(st.Saved) != 0 {
+		t.Errorf("%+v", st)
+	}
+	code, st := ask("POST", `["192.0.2.7", "2001:db8:1:2::/64", "192.0.2.7"]`, "192.0.2.7")
+	if code != 200 || !st.Ignored || st.Here != "192.0.2.7" || !slices.Equal(st.Saved, []string{"192.0.2.7", "2001:db8:1:2::/64"}) {
+		t.Errorf("%d %+v", code, st)
+	}
+	if !in.ignored("2001:db8:1:2:aaaa::1") || in.ignored("2001:db8:1:3::1") || !in.ignored("9.9.9.9") {
+		t.Error("left out the wrong addresses")
+	}
+	if code, _ := ask("POST", `["example.com"]`, "192.0.2.7"); code != 400 || !in.ignored("192.0.2.7") {
+		t.Error("took a name, or forgot the list:", code)
+	}
+	again := &Ingest{store: s}
+	if err := again.loadIgnored(); err != nil || !again.ignored("192.0.2.7") {
+		t.Error("forgot the list after a restart:", err)
+	}
+	if code, st := ask("POST", `[]`, "192.0.2.7"); code != 200 || st.Ignored || len(st.Saved) != 0 {
+		t.Errorf("%d %+v", code, st)
 	}
 }

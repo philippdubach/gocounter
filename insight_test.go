@@ -13,6 +13,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -27,6 +28,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -318,6 +320,14 @@ func TestCompare(t *testing.T) {
 // google is a stand-in for Google that checks what it is sent.
 func google(t *testing.T) (c *SearchConsole, asked *[]string, file []byte) {
 	t.Helper()
+	return googleWith(t, new(bool))
+}
+
+// googleWith also answers the questions that make the account an owner of
+// open.org, once dns says the record is there.
+func googleWith(t *testing.T, dns *bool) (c *SearchConsole, asked *[]string, file []byte) {
+	t.Helper()
+	owner := false
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
@@ -333,24 +343,57 @@ func google(t *testing.T) (c *SearchConsole, asked *[]string, file []byte) {
 		claims, _ := base64.RawURLEncoding.DecodeString(p[1])
 		var got struct{ Iss, Scope, Aud string }
 		json.Unmarshal(claims, &got)
-		if rsa.VerifyPKCS1v15(&key.PublicKey, crypto.SHA256, sum[:], sig) != nil || got.Iss != "gc@x.iam" || got.Aud != srv.URL+"/token" || !strings.HasSuffix(got.Scope, "webmasters.readonly") {
+		if rsa.VerifyPKCS1v15(&key.PublicKey, crypto.SHA256, sum[:], sig) != nil || got.Iss != "gc@x.iam" || got.Aud != srv.URL+"/token" {
 			http.Error(w, "bad assertion", 400)
 			return
 		}
-		io.WriteString(w, `{"access_token":"tok","expires_in":3600}`)
+		switch got.Scope {
+		case searchScope:
+			io.WriteString(w, `{"access_token":"tok","expires_in":3600}`)
+		case ownerScope:
+			io.WriteString(w, `{"access_token":"owner","expires_in":3600}`)
+		default:
+			http.Error(w, "bad scope", 400)
+		}
 	})
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		*asked = append(*asked, r.URL.EscapedPath()+" "+string(b))
 		switch {
+		case r.Method == "PUT" && r.Header.Get("Authorization") == "Bearer owner" && r.URL.EscapedPath() == "/api/sites/sc-domain:open.org" && owner:
+			w.WriteHeader(204)
 		case r.Header.Get("Authorization") != "Bearer tok":
 			http.Error(w, "no", 401)
+		case r.Method == "GET" && owner:
+			io.WriteString(w, `{"siteEntry":[{"siteUrl":"https://www.example.com/","permissionLevel":"siteRestrictedUser"},{"siteUrl":"sc-domain:open.org","permissionLevel":"siteOwner"}]}`)
 		case strings.Contains(r.URL.Path, "gone.org"):
 			http.Error(w, "no", 403)
 		case r.Method == "GET":
 			io.WriteString(w, `{"siteEntry":[{"siteUrl":"https://www.example.com/","permissionLevel":"siteRestrictedUser"},{"siteUrl":"sc-domain:open.org","permissionLevel":"siteUnverifiedUser"}]}`)
 		default:
 			io.WriteString(w, `{"rows":[{"keys":["pragma model"],"clicks":12,"impressions":300,"ctr":0.04,"position":3.2}]}`)
+		}
+	})
+	mux.HandleFunc("POST /verify/token", func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		*asked = append(*asked, "token "+string(b))
+		if r.Header.Get("Authorization") != "Bearer owner" {
+			http.Error(w, "no", 401)
+			return
+		}
+		io.WriteString(w, `{"method":"DNS_TXT","token":"google-site-verification=abc"}`)
+	})
+	mux.HandleFunc("POST /verify/webResource", func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		*asked = append(*asked, "verify "+r.URL.RawQuery+" "+string(b))
+		switch {
+		case r.Header.Get("Authorization") != "Bearer owner":
+			http.Error(w, "no", 401)
+		case !*dns:
+			http.Error(w, `{"error":{"code":400,"message":"The necessary verification token could not be found on your site."}}`, 400)
+		default:
+			owner = true
+			io.WriteString(w, `{"id":"dns%3A%2F%2Fopen.org","owners":["gc@x.iam"]}`)
 		}
 	})
 	der, _ := x509.MarshalPKCS8PrivateKey(key)
@@ -363,7 +406,7 @@ func google(t *testing.T) (c *SearchConsole, asked *[]string, file []byte) {
 	if c, err = OpenSearchConsole(path); err != nil {
 		t.Fatal(err)
 	}
-	c.api = srv.URL + "/api"
+	c.api, c.verifyAPI = srv.URL+"/api", srv.URL+"/verify"
 	return c, asked, file
 }
 
@@ -669,14 +712,14 @@ func TestSearchConsoleKey(t *testing.T) {
 	searchAPI = c.api
 	_, srv := testServer(t)
 	owner := signIn(t, srv)
-	if _, body := owner("GET", "/api/search-console", ""); strings.TrimSpace(body) != `{"account":"","fixed":false,"sites":[]}` {
+	if _, body := owner("GET", "/api/search-console", ""); strings.TrimSpace(body) != `{"state":"none","account":"","sites":[],"missing":[]}` {
 		t.Error(body)
 	}
 	if code, _ := owner("POST", "/api/search-console", `{"type":"other"}`); code != 400 {
 		t.Error("took a file that is no key:", code)
 	}
 	// Google shows www.example.com to the account, and open.org only unverified.
-	if code, body := owner("POST", "/api/search-console", string(file)); code != 200 || strings.TrimSpace(body) != `{"account":"gc@x.iam","fixed":false,"sites":["example.com"]}` {
+	if code, body := owner("POST", "/api/search-console", string(file)); code != 200 || strings.TrimSpace(body) != `{"state":"stored","account":"gc@x.iam","sites":["example.com"],"missing":["open.org"]}` {
 		t.Error(code, body)
 	}
 	const path = "/api/search?site=example.com&from=2026-01-01&to=2026-01-02"
@@ -688,5 +731,82 @@ func TestSearchConsoleKey(t *testing.T) {
 	}
 	if _, body := owner("GET", path, ""); !strings.Contains(body, `"connected":false`) {
 		t.Error("still connected:", body)
+	}
+	if _, body := owner("GET", "/api/search-console", ""); !strings.Contains(body, `"state":"none"`) {
+		t.Error("not none after removing:", body)
+	}
+}
+
+// The key is kept across restarts, and one from -search-console cannot be changed.
+func TestSearchKeySource(t *testing.T) {
+	c, _, file := google(t)
+	store, err := OpenStore(filepath.Join(t.TempDir(), "test.duckdb"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.SetMeta(searchKeyMeta, string(file)); err != nil {
+		t.Fatal(err)
+	}
+	a := &App{store: store}
+	a.loadSearchKey(nil)
+	if got, source := a.search.get(); got == nil || source != searchStored {
+		t.Error("the saved key is not loaded:", source)
+	}
+	a = &App{store: store}
+	a.loadSearchKey(c)
+	if got, source := a.search.get(); got != c || source != searchFlag {
+		t.Error("the flag does not win:", source)
+	}
+	saved := false
+	if err := a.search.set(nil, func() error { saved = true; return nil }); err != errSearchFlag || saved {
+		t.Error("removed the key of the flag:", err, saved)
+	}
+}
+
+// A site Google does not show to the account is added with a DNS record.
+func TestSearchConsoleDNS(t *testing.T) {
+	dns := false
+	c, asked, file := googleWith(t, &dns)
+	defer func(api, verify string) { searchAPI, verifyAPI = api, verify }(searchAPI, verifyAPI)
+	searchAPI, verifyAPI = c.api, c.verifyAPI
+	_, srv := testServer(t)
+	owner := signIn(t, srv)
+	if code, _ := owner("POST", "/api/search-console/record?site=open.org", ""); code != 409 {
+		t.Error("gave a record without a key:", code)
+	}
+	if code, body := owner("POST", "/api/search-console", string(file)); code != 200 || !strings.Contains(body, `"missing":["open.org"]`) {
+		t.Fatal(code, body)
+	}
+	if code, _ := owner("POST", "/api/search-console/record?site=elsewhere.com", ""); code != 400 {
+		t.Error("gave a record for a site it does not count:", code)
+	}
+	code, body := owner("POST", "/api/search-console/record?site=open.org", "")
+	if code != 200 || strings.TrimSpace(body) != `{"record":"google-site-verification=abc","site":"open.org"}` {
+		t.Error(code, body)
+	}
+	if code, body := owner("POST", "/api/search-console/verify?site=open.org", ""); code != 409 || !strings.Contains(body, "did not find the record") {
+		t.Error("verified without the record:", code, body)
+	}
+	dns = true
+	code, body = owner("POST", "/api/search-console/verify?site=open.org", "")
+	if code != 200 || !strings.Contains(body, `"sites":["example.com","open.org"],"missing":[]`) {
+		t.Error(code, body)
+	}
+	for _, want := range []string{`token {"site":{"identifier":"open.org","type":"INET_DOMAIN"},"verificationMethod":"DNS_TXT"}`, `verify verificationMethod=DNS_TXT {"site":{"identifier":"open.org","type":"INET_DOMAIN"}}`, "/api/sites/sc-domain:open.org "} {
+		if !slices.Contains(*asked, want) {
+			t.Errorf("never asked %s in %q", want, *asked)
+		}
+	}
+}
+
+func TestOwnerError(t *testing.T) {
+	off := googleError{403, `www.googleapis.com answered 403 Forbidden: {"error":{"message":"Google Site Verification API has not been used in project 1 before or it is disabled."}}`}
+	var bad badInput
+	if !errors.As(ownerError(off), &bad) || !strings.Contains(string(bad), "turn on the Site Verification API") {
+		t.Error(ownerError(off))
+	}
+	if other := (googleError{500, "x"}); ownerError(other) != error(other) {
+		t.Error("changed another error")
 	}
 }

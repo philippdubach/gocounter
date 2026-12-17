@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/fxamacker/cbor/v2"
+	"github.com/go-webauthn/webauthn/webauthn"
 )
 
 // person is a browser that keeps its cookie.
@@ -405,5 +406,24 @@ func TestCeremonies(t *testing.T) {
 	me.want(200, "POST", "/api/passkey/ask", nil)
 	if n := len(auth.waiting.open); n != 1 {
 		t.Error(n, "are kept")
+	}
+}
+
+// A question to add a passkey is no question to sign in, and each is answered once.
+func TestCeremonyKinds(t *testing.T) {
+	var c ceremonies
+	for _, s := range []string{"a", "b"} {
+		if err := c.begin(&webauthn.SessionData{Challenge: s}, local, addingKey); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := c.end("a", signingIn); err == nil {
+		t.Error("an adding question signed in")
+	}
+	if _, err := c.end("b", addingKey); err != nil {
+		t.Error(err)
+	}
+	if _, err := c.end("b", addingKey); err == nil {
+		t.Error("answered twice")
 	}
 }

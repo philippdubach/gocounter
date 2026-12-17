@@ -9,8 +9,14 @@
 	let endpoint
 	try { endpoint = new URL(script.dataset.endpoint || '/api/event', script.src).href } catch { return }
 	const local = /^(localhost|127\.|10\.|192\.168\.|\[::1\]|$)/.test(location.hostname)
+	// The owner leaves a device out by opening the site once with #gocounter-skip,
+	// and counts it again with #gocounter-count. Nothing else is stored.
 	let skip = false
-	try { skip = localStorage.getItem('gocounter-skip') === '1' } catch {}
+	try {
+		if (location.hash === '#gocounter-skip') localStorage.setItem('gocounter-skip', '1')
+		if (location.hash === '#gocounter-count') localStorage.removeItem('gocounter-skip')
+		skip = localStorage.getItem('gocounter-skip') === '1'
+	} catch {}
 	if (skip || (local && !('allowLocal' in script.dataset))) return
 
 	// Query parameters that make a different page: data-params="id,page".

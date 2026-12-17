@@ -9,6 +9,7 @@ import {
   LoaderCircleIcon,
 } from "lucide-react"
 import { PartOrder } from "@/components/part-order"
+import { IgnoreSettings } from "@/components/ignore"
 import { SearchConsoleSettings } from "@/components/search-console"
 import { SignInSettings } from "@/components/security"
 import { Button } from "@/components/ui/button"
@@ -36,10 +37,12 @@ import type { Settings as Values } from "@/machines/session"
 // Everything the owner can choose, on one page. Choices save at once.
 export function SettingsPage({
   settings,
+  sites,
   view,
   onSaved,
 }: {
   settings: Values
+  sites: string[]
   view: View
   onSaved: (part: Partial<Values>) => void
 }) {
@@ -294,6 +297,25 @@ export function SettingsPage({
           list={partsIn(chosen.order)}
           onChange={(list) => choose({ order: orderOf(list) })}
         />
+      </Section>
+
+      <Section
+        id="ignore"
+        title={t({
+          id: "settings.ignore",
+          defaultMessage: "Leave yourself out",
+          description:
+            "Heading of the settings section where the owner stops counting their own visits, by device or by IP address.",
+        })}
+        description={t({
+          id: "settings.ignoreDescription",
+          defaultMessage:
+            "Stop counting your own visits. Those counted before stay.",
+          description:
+            "Text below the heading “Leave yourself out” in the settings.",
+        })}
+      >
+        <IgnoreSettings sites={sites} />
       </Section>
 
       <Section

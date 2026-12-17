@@ -66,7 +66,14 @@ export class Browser {
   timers = new Map<number, { at: number; every?: number; fn: () => void }>()
   window = new Target()
   document: Target & { title: string; hidden: boolean }
-  location = { href: "", hostname: "example.com", pathname: "/a", search: "" }
+  location = {
+    href: "",
+    hostname: "example.com",
+    pathname: "/a",
+    search: "",
+    hash: "",
+  }
+  storage = new Map<string, string>()
   canonical = ""
   articleHeight = 2000
   articleTop = 0
@@ -93,6 +100,7 @@ export class Browser {
   } = {}) {
     this.canMeasure = canMeasure
     if (hostname) this.location.hostname = hostname
+    if (skip) this.storage.set("gocounter-skip", "1")
     this.canonical = canonical
     this.visit(address)
     // eslint-disable-next-line @typescript-eslint/no-this-alias
@@ -145,7 +153,11 @@ export class Browser {
           return true
         },
       },
-      localStorage: { getItem: () => (skip ? "1" : null) },
+      localStorage: {
+        getItem: (k: string) => this.storage.get(k) ?? null,
+        setItem: (k: string, v: string) => this.storage.set(k, v),
+        removeItem: (k: string) => this.storage.delete(k),
+      },
       innerHeight: 1000,
       innerWidth: 1200,
       addEventListener: this.window.addEventListener,
@@ -154,7 +166,7 @@ export class Browser {
       clearTimeout: (n: number) => this.timers.delete(n),
       Date: { now: () => this.now },
       Element: FakeElement,
-      performance: { 
+      performance: {
         getEntriesByType: (type: string) =>
           type === "navigation"
             ? [navigation]
@@ -186,8 +198,8 @@ export class Browser {
 
   private visit(address: string) {
     const url = new URL(address, `https://${this.location.hostname}`)
-    const { href, pathname, search } = url
-    Object.assign(this.location, { href, pathname, search })
+    const { href, pathname, search, hash } = url
+    Object.assign(this.location, { href, pathname, search, hash })
   }
 
   run(code: string) {

@@ -59,7 +59,7 @@ If your volume has another name, `docker volume ls` shows it.
 
   On a page for missing addresses, `gocounterPage = () => ({ path: '/404' })` puts them all together.
 - Say more about a page, such as its author or topic: see [Custom fields](#custom-fields).
-- Leave yourself out: start the server with `-ignore-ip` and your address, or run `localStorage.setItem('gocounter-skip', '1')` in the browser console on your site.
+- Leave yourself out: in Settings, under "Leave yourself out", open the link for each site once in every browser you use, or add your address. A link opens your site with `#gocounter-skip`, and the script then counts nothing in that browser; `#gocounter-count` counts it again. Private windows forget this, and Safari does after seven days without a visit. For IPv6, "Leave it out" adds the whole /64 network, because devices change the rest of their address every day. Addresses saved in Settings count at once, and `-ignore-ip` still works beside them. Neither changes visits counted before.
 - To serve a copy of the script from your own site, for example with an integrity hash, say where it sends to: `data-endpoint="https://stats.example.com/api/event"`. After an update of GoCounter, update the copy too.
 - `data-omit="reading,speed"` stops the script from measuring reading time, page speed or both. The server's `-omit` only throws away what arrives.
 - The script ignores local addresses unless its tag has `data-allow-local`.
@@ -117,7 +117,7 @@ This counts pages that were delivered, not files, errors or bots. You can import
 ## Choose what to collect
 
 - `-omit country,language` leaves things out for good. It knows `visitor`, `referrer`, `country`, `region`, `language`, `browser`, `system`, `device`, `reading` and `speed`. Without `visitor`, every view counts as a visitor of its own.
-- `-ignore-ip 192.0.2.7,2001:db8:1:2::/64` does not count these addresses and networks. For IPv6, use the network (`/64`), because the rest of the address changes.
+- `-ignore-ip 192.0.2.7,2001:db8:1:2::/64` does not count these addresses and networks. For IPv6, use the network (`/64`), because the rest of the address changes. The addresses saved in Settings are left out too.
 - `-keep-days 400` deletes older hits of all sites, imported ones too, when the server starts and every hour. Only an export brings them back. To compare with the year before, keep at least 730 days.
 
 ## Choose how the dashboard looks
@@ -157,6 +157,7 @@ The secret of the app is in the database, so keep copies of that file as safe as
 - Notes mark a day in the chart, such as "Moved to a new host". Guests of a public site don't see them.
 - "First days", next to Pages, shows how many visitors up to five posts had gathered after the same number of days. It begins with the newest posts.
 - Click a page in the list of pages to see where its visitors came from. "Show only this page" below that shows the dashboard for the page alone.
+- Click a source in the list of sources to see which pages its visitors read. "Show only this source" shows the dashboard for those visitors alone.
 - The dashboard of one page shows how far people read: the share of readers who reached each part of it.
 
 Goals and notes are in the database but not in the CSV export.
@@ -165,9 +166,13 @@ Goals and notes are in the database but not in the CSV export.
 
 Google tells only the owner of a site what people searched for. To see it in the dashboard:
 
-1. In the [Google Cloud console](https://console.cloud.google.com), create a project, turn on the "Google Search Console API", create a service account, and download a key for it (JSON).
-2. In [Search Console](https://search.google.com/search-console), open Settings, then Users and permissions, and add the service account's email address with restricted access.
-3. In GoCounter, open Settings, then Search terms, and add the key file. GoCounter checks the key with Google and says which of your sites the account may read. It can take a few minutes before Search Console accepts a new service account in step 2.
+1. In the [Google Cloud console](https://console.cloud.google.com), create a project, turn on the "Google Search Console API" and the "Google Site Verification API", create a service account, and download a key for it (JSON).
+2. In GoCounter, open Settings, then Search terms, and add the key file. GoCounter checks the key with Google and says which of your sites the account may read.
+3. For each site it may not read yet, click "Verify with a DNS record". GoCounter shows a TXT record; add it where the site's DNS is managed, then click "Check". A new record can take a few minutes, sometimes an hour, before Google sees it.
+
+Search Console's own way, Settings, then Users and permissions, then Add user with restricted access, also works when Google accepts the account. Since 2026 it often refuses new service accounts with "email not found", which is a fault at Google; the DNS record avoids it.
+
+The DNS record makes the account a verified owner of the domain. That is more than reading: whoever has the key could also manage users of the site in Search Console. GoCounter only reads. Keep the record, because Google checks it again now and then; to take the ownership back, delete the record or remove the account under Settings, then Ownership verification, in Search Console.
 
 The key stays in the database, so keep backups of it as safe as a password. Instead of Settings, you can start the server with `-search-console key.json`; the key then comes from that file, and Settings shows it without a way to change it.
 

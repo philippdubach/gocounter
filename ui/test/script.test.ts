@@ -128,6 +128,17 @@ test("does nothing on local addresses or when the reader opted out", () => {
   }
 })
 
+test("a link with #gocounter-skip leaves the device out until #gocounter-count", () => {
+  const out = new Browser({ address: "/a#gocounter-skip" })
+  out.wait(5000)
+  out.hide()
+  assert.deepEqual(out.sent, [])
+  assert.equal(out.storage.get("gocounter-skip"), "1")
+  const back = new Browser({ skip: true, address: "/a#gocounter-count" })
+  assert.deepEqual(back.log(), ["view /a"])
+  assert.equal(back.storage.size, 0)
+})
+
 // These two failed before the script had explicit states.
 test("leaving right after a navigation still counts the new page", () => {
   const b = new Browser()
