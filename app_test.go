@@ -579,6 +579,49 @@ func TestDeleteAndMergePages(t *testing.T) {
 	}
 }
 
+func TestSettings(t *testing.T) {
+	_, srv := testServer(t)
+	owner := signIn(t, srv)
+	for body, want := range map[string]int{`{"period":"24h"}`: 204, `{"period":"2"}`: 400, `{}`: 400, `x`: 400} {
+		if code, _ := owner("POST", "/api/settings", body); code != want {
+			t.Errorf("%s: %d, want %d", body, code, want)
+		}
+	}
+	// Guests open the dashboard the same way.
+	if _, body := call(t, srv, "GET", "/api/viewer", ""); !strings.Contains(body, `"period":"24h"`) {
+		t.Error(body)
+	}
+}
+
+// The last 24 hours are whole ones by the viewer's clock, also where it is half
+// an hour off and where it changes.
+func TestLastDay(t *testing.T) {
+	for _, c := range []struct{ tz, now, start, end string }{
+		{"UTC", "2026-06-02T10:20:30Z", "2026-06-01T11:00:00Z", "2026-06-02T11:00:00Z"},
+		{"Asia/Kolkata", "2026-06-02T10:20:30Z", "2026-06-01T10:30:00Z", "2026-06-02T10:30:00Z"},
+		{"Europe/Zurich", "2026-10-25T10:00:00Z", "2026-10-24T11:00:00Z", "2026-10-25T11:00:00Z"},
+	} {
+		now, _ := time.Parse(time.RFC3339, c.now)
+		q, err := ParseQuery(httptest.NewRequest("GET", "/?site=x&hours=24&unit=day&tz="+c.tz, nil), now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := func(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+		if at(q.Start) != c.start || at(q.FullEnd) != c.end || !q.End.Equal(now) {
+			t.Errorf("%s: %s to %s, until %s", c.tz, at(q.Start), at(q.FullEnd), at(q.End))
+		}
+		if !q.PrevStart.Equal(q.Start.Add(-24*time.Hour)) || !q.PrevEnd.Equal(now.Add(-24*time.Hour)) {
+			t.Errorf("%s: before, %s to %s", c.tz, q.PrevStart, q.PrevEnd)
+		}
+		if unit, starts := q.Buckets(); unit != "hour" || len(starts) != 24 {
+			t.Errorf("%s: %d points by %s", c.tz, len(starts), unit)
+		}
+	}
+	if _, err := ParseQuery(httptest.NewRequest("GET", "/?site=x&hours=5&tz=UTC", nil), time.Now()); err == nil {
+		t.Error("5 hours are no period")
+	}
+}
+
 func TestPublicSite(t *testing.T) {
 	_, srv := testServer(t)
 	const period = "&from=2026-01-01&to=2026-01-02&tz=UTC"
@@ -598,6 +641,18 @@ func TestPublicSite(t *testing.T) {
 		{"GET", "/api/compare?site=open.org&days=30", 200},
 		{"GET", "/api/compare?site=example.com&days=30", 401},
 		{"GET", "/api/search?site=open.org" + period, 401},
+		{"POST", "/api/settings", 401},
+		{"GET", "/api/security", 401},
+		{"GET", "/api/codes/secret", 401},
+		{"POST", "/api/codes/on", 401},
+		{"POST", "/api/codes/off", 401},
+		{"POST", "/api/codes/recovery", 401},
+		{"POST", "/api/passkey/add", 401},
+		{"POST", "/api/passkey/added", 401},
+		{"POST", "/api/passkey/delete", 401},
+		{"GET", "/api/signin", 200},
+		{"POST", "/api/passkey/ask", 400}, // Without an address.
+		{"POST", "/api/passkey/login", 401},
 		{"POST", "/api/goal", 401},
 		{"POST", "/api/goal/delete", 401},
 		{"POST", "/api/note", 401},
@@ -611,10 +666,10 @@ func TestPublicSite(t *testing.T) {
 		}
 	}
 	// The names of the other sites are not public either.
-	if _, body := call(t, srv, "GET", "/api/viewer", ""); strings.TrimSpace(body) != `{"owner":false,"sites":["open.org"]}` {
+	if _, body := call(t, srv, "GET", "/api/viewer", ""); strings.TrimSpace(body) != `{"owner":false,"sites":["open.org"],"period":"30"}` {
 		t.Error("guest:", body)
 	}
-	if _, body := signIn(t, srv)("GET", "/api/viewer", ""); strings.TrimSpace(body) != `{"owner":true,"sites":["example.com","open.org"]}` {
+	if _, body := signIn(t, srv)("GET", "/api/viewer", ""); strings.TrimSpace(body) != `{"owner":true,"sites":["example.com","open.org"],"period":"30"}` {
 		t.Error("owner:", body)
 	}
 	code := 0

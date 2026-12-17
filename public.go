@@ -1,8 +1,11 @@
 package main
 
 import (
+	"encoding/json"
+	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -24,11 +27,16 @@ type viewer struct {
 	Sites []string `json:"sites"`
 }
 
+// periods are what the dashboard can open with: days up to today, or hours.
+var periods = []string{"1", "24h", "7", "30", "90", "365"}
+
+const usualPeriod = "30"
+
 func (a *App) viewer(r *http.Request) viewer {
 	if a.auth.valid(r) {
-		return viewer{true, a.sites}
+		return viewer{Owner: true, Sites: a.sites}
 	}
-	return viewer{false, a.public}
+	return viewer{Sites: a.public}
 }
 
 func (a *App) handleViewer(w http.ResponseWriter, r *http.Request) {
@@ -38,7 +46,34 @@ func (a *App) handleViewer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, signInFirst, http.StatusUnauthorized)
 		return
 	}
-	writeJSON(w, v)
+	period, err := a.store.Meta("period")
+	if err != nil {
+		slog.Error("settings", "err", err)
+	}
+	if !slices.Contains(periods, period) {
+		period = usualPeriod
+	}
+	writeJSON(w, struct {
+		viewer
+		Period string `json:"period"`
+	}{v, period})
+}
+
+// handleSettings saves what the owner chose for the dashboard, guests included.
+func (a *App) handleSettings(w http.ResponseWriter, r *http.Request) {
+	var v struct {
+		Period string `json:"period"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&v); err != nil || !slices.Contains(periods, v.Period) {
+		http.Error(w, "period must be one of "+strings.Join(periods, ", "), http.StatusBadRequest)
+		return
+	}
+	if err := a.store.SetMeta("period", v.Period); err != nil {
+		slog.Error("settings", "err", err)
+		http.Error(w, "Nothing was changed, because the database reported an error.", http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // readable lets the owner through, and guests if the site is public.

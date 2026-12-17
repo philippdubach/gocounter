@@ -8,6 +8,7 @@ import {
   type Filter,
   type FilterKey,
   type Period,
+  type PresetKey,
   type Unit,
 } from "./stats"
 
@@ -31,7 +32,8 @@ export type View = {
   goal: string | null // Its id; without one the server takes the first.
   filters: Filter[]
   setSite: (site: string) => void
-  setDays: (days: number) => void
+  setPreset: (key: PresetKey) => void
+  clearPeriod: () => void // Back to the one from the settings.
   setDates: (from: string, to: string) => void
   setUnit: (unit: Unit) => void
   setGoal: (id: string) => void
@@ -69,11 +71,12 @@ const actions = {
       q.delete("goal")
       q.set("site", site)
     }),
-  setDays: (days: number) =>
+  setPreset: (key: PresetKey) =>
     go((q) => {
       dropPeriod(q)
-      q.set("days", String(days))
+      q.set("days", key)
     }),
+  clearPeriod: () => go(dropPeriod),
   setDates: (from: string, to: string) =>
     go((q) => {
       dropPeriod(q)
@@ -97,7 +100,7 @@ const actions = {
   clearFilters: () => go(dropFilters),
 }
 
-export function useView(sites: string[]): View {
+export function useView(sites: string[], usual: PresetKey): View {
   const search = useSyncExternalStore(subscribe, () => location.search)
   // Checked on every render, so a page left open overnight moves on with the day.
   const today = useSyncExternalStore(subscribe, () => ymd(new Date()))
@@ -106,7 +109,7 @@ export function useView(sites: string[]): View {
     const site = q.get("site")
     return {
       site: site && sites.includes(site) ? site : sites[0],
-      period: readPeriod(q, today),
+      period: readPeriod(q, today, usual),
       unit: q.get("unit"),
       goal: q.get("goal"),
       filters: [
@@ -118,16 +121,20 @@ export function useView(sites: string[]): View {
       }),
       ...actions,
     }
-  }, [search, sites, today])
+  }, [search, sites, today, usual])
 }
 
 export function statsURL(view: View) {
   const q = new URLSearchParams({
     site: view.site,
-    from: view.period.from,
-    to: view.period.to,
     tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
   })
+  const { period } = view
+  if (period.kind === "preset" && period.key === "24h") q.set("hours", "24")
+  else {
+    q.set("from", period.from)
+    q.set("to", period.to)
+  }
   if (view.unit) q.set("unit", view.unit)
   if (view.goal) q.set("goal", view.goal)
   for (const [dim, value] of view.filters) q.set("f." + dim, value)

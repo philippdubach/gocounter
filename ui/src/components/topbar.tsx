@@ -3,9 +3,11 @@ import {
   ChevronDownIcon,
   DownloadIcon,
   EllipsisIcon,
+  KeyRoundIcon,
   LogInIcon,
   LogOutIcon,
   SearchIcon,
+  SettingsIcon,
 } from "lucide-react"
 import { PeriodPicker } from "@/components/period-picker"
 import { useTheme } from "@/components/theme-provider"
@@ -32,12 +34,16 @@ export function Topbar({
   viewer,
   view,
   onSearch,
+  onSettings,
+  onSecurity,
   onSignOut,
   onSignIn,
 }: {
   viewer: Viewer
   view: View
   onSearch: () => void
+  onSettings: () => void
+  onSecurity: () => void
   onSignOut: () => void
   onSignIn: () => void
 }) {
@@ -102,6 +108,14 @@ export function Topbar({
                   <DropdownMenuItem onClick={() => exportSite(view.site)}>
                     <DownloadIcon />
                     Export CSV
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={onSettings}>
+                    <SettingsIcon />
+                    Settings
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={onSecurity}>
+                    <KeyRoundIcon />
+                    Codes and passkeys
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                 </>

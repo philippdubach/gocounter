@@ -28,7 +28,8 @@ Web analytics in one Go program with a DuckDB file. `docs/guide.md` says how to 
 | `public.go` | What guests may read |
 | `counter.go` | Visitor counter to show on a site |
 | `spam.go` | Referrer spam; the list is `spammers.txt` |
-| `auth.go`, `static.go` | Sign-in; files in `web` |
+| `auth.go`, `static.go` | Sign-in and sessions; files in `web` |
+| `codes.go`, `passkeys.go` | Authenticator and recovery codes; passkeys |
 | `ui/src/machines` | Dashboard states, without React |
 | `ui/src/lib` | Requests, address bar, and the hooks that run the machines |
 | `ui/src/components` | What is drawn; `components/ui` comes from shadcn |
@@ -74,6 +75,7 @@ Read `docs/state-machines.md` before changing how something loads, fails, opens 
 ## Other rules
 
 - A new route needs `auth.Require`, unless guests of a public site may use it: then `readable`. Only the counter is open to every site in `-counter`. Add new routes to `TestPublicSite`.
+- Whatever changes how to sign in goes through `Auth.change`, and asks for the password with `confirmed`.
 - Every way to count goes through `Ingest.event`, so that `-omit` always holds. Addresses and user agents are used there and stored nowhere, not even as a hash that could be guessed.
 - A new column in `events` goes at the end of the table, with an `alter table` for older databases. It also goes into `exportColumns`, and old exports must still restore.
 - In `stats.go`, keep text out of temporary tables. DuckDB stores it compressed, and unpacking it made the dashboard three times slower. Copy hashes and look the text up at the end.

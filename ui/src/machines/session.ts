@@ -4,15 +4,26 @@
 //   checking ──refused────▶ signedOut ──submit──▶ signingIn ──sites──▶ ready
 //   checking ──failed─────▶ failed    ──check───▶ retrying
 //   signingIn ─refused/failed▶ rejected ──submit──▶ signingIn
+//   ready ────sites──────▶ ready       (the owner changed a setting)
 //   ready ────refused─────▶ signedOut   (signed out, or the sign-in expired)
 //   ready ────failed──────▶ failed      (signing out did not work)
 //   ready ────signIn──────▶ signedOut   (a guest of a public site wants to)
 //   signedOut, rejected ──back──▶ ready   (the guest changed their mind)
 //
+// With authenticator codes on, the right password leads to a second step:
+//
+//   signingIn ────codeNeeded────▶ codeNeeded ───submit──▶ checkingCode
+//   checkingCode ─sites─────────▶ ready
+//   checkingCode ─failed────────▶ codeRejected ─submit──▶ checkingCode
+//   codeNeeded, codeRejected ──back──▶ ready   (that guest)
+//
 // A guest who signs in but comes back as a guest lost the cookie: rejected.
 
+import type { PresetKey } from "@/lib/stats"
+
 // The owner sees and changes everything. Guests read the public sites.
-export type Viewer = { owner: boolean; sites: string[] }
+// period is what the dashboard opens with.
+export type Viewer = { owner: boolean; sites: string[]; period: PresetKey }
 
 export type Session =
   | { state: "checking" }
@@ -22,11 +33,32 @@ export type Session =
   | { state: "signedOut"; guest?: Viewer }
   | { state: "signingIn"; guest?: Viewer }
   | { state: "rejected"; guest?: Viewer; message: string }
+  | { state: "codeNeeded"; guest?: Viewer }
+  | { state: "checkingCode"; guest?: Viewer }
+  | { state: "codeRejected"; guest?: Viewer; message: string }
   | { state: "ready"; viewer: Viewer }
+
+// The states that show the sign-in form.
+export type SigningIn = Extract<
+  Session,
+  {
+    state:
+      | "signedOut"
+      | "signingIn"
+      | "rejected"
+      | "codeNeeded"
+      | "checkingCode"
+      | "codeRejected"
+  }
+>
+
+export const inCodeStep = ({ state }: Session) =>
+  state === "codeNeeded" || state === "checkingCode" || state === "codeRejected"
 
 export type SessionEvent =
   | { type: "check" } // Try again after a failure.
-  | { type: "submit" } // The password was sent.
+  | { type: "submit" } // The password, a code or a passkey was sent.
+  | { type: "codeNeeded" } // The password is right but not enough.
   | { type: "sites"; viewer: Viewer } // The server has something to show us.
   | { type: "signIn" } // A guest asks for the sign-in form.
   | { type: "back" } // And closes it again.
@@ -40,16 +72,31 @@ const noCookie = (guest?: Viewer): Session => ({
   message: "The browser did not keep the sign-in. Allow cookies for this site.",
 })
 
+// The server is looking at what was sent.
+const waiting = (now: Session) =>
+  now.state === "signingIn" || now.state === "checkingCode"
+
 export function nextSession(now: Session, event: SessionEvent): Session {
   switch (event.type) {
     case "check":
       return now.state === "failed" ? { ...now, state: "retrying" } : now
     case "submit":
-      return now.state === "signedOut" || now.state === "rejected"
-        ? { state: "signingIn", guest: now.guest }
+      switch (now.state) {
+        case "signedOut":
+        case "rejected":
+          return { state: "signingIn", guest: now.guest }
+        case "codeNeeded":
+        case "codeRejected":
+          return { state: "checkingCode", guest: now.guest }
+        default:
+          return now
+      }
+    case "codeNeeded":
+      return now.state === "signingIn" || now.state === "checkingCode"
+        ? { state: "codeNeeded", guest: now.guest }
         : now
     case "sites":
-      return now.state === "signingIn" && !event.viewer.owner
+      return waiting(now) && !event.viewer.owner
         ? noCookie(event.viewer)
         : { state: "ready", viewer: event.viewer }
     case "signIn":
@@ -57,15 +104,19 @@ export function nextSession(now: Session, event: SessionEvent): Session {
         ? { state: "signedOut", guest: now.viewer }
         : now
     case "back":
-      return (now.state === "signedOut" || now.state === "rejected") &&
-        now.guest
+      return "guest" in now && now.guest && !waiting(now)
         ? { state: "ready", viewer: now.guest }
         : now
     case "refused":
-      return now.state === "signingIn" ? noCookie() : { state: "signedOut" }
+      return waiting(now) ? noCookie() : { state: "signedOut" }
     case "failed":
-      return now.state === "signingIn"
-        ? { ...now, state: "rejected", message: event.message }
-        : { state: "failed", message: event.message }
+      switch (now.state) {
+        case "signingIn":
+          return { ...now, state: "rejected", message: event.message }
+        case "checkingCode":
+          return { ...now, state: "codeRejected", message: event.message }
+        default:
+          return { state: "failed", message: event.message }
+      }
   }
 }

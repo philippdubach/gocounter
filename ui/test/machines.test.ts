@@ -3,8 +3,10 @@ import { readdirSync, readFileSync } from "node:fs"
 import test from "node:test"
 import {
   nameOf,
+  readPeriod,
   unitsFor,
   type Filter,
+  type PresetKey,
   type Row,
   type Stats,
 } from "../src/lib/stats.ts"
@@ -47,11 +49,11 @@ const session = (from: Session, ...events: SessionEvent[]) =>
   walk(nextSession, from, events)
 const sites: SessionEvent = {
   type: "sites",
-  viewer: { owner: true, sites: ["a.com"] },
+  viewer: { owner: true, sites: ["a.com"], period: "30" },
 }
 const asGuest: SessionEvent = {
   type: "sites",
-  viewer: { owner: false, sites: ["a.com"] },
+  viewer: { owner: false, sites: ["a.com"], period: "30" },
 }
 const refused: SessionEvent = { type: "refused" }
 const submit: SessionEvent = { type: "submit" }
@@ -75,6 +77,46 @@ test("session: signing in after a wrong password", () => {
     "ready",
     "signedOut",
   ])
+})
+
+test("session: a code after the password", () => {
+  const codeNeeded: SessionEvent = { type: "codeNeeded" }
+  const { names, last } = session(
+    { state: "checking" },
+    asGuest,
+    { type: "signIn" },
+    codeNeeded, // Nothing was sent.
+    submit,
+    codeNeeded,
+    submit,
+    { type: "back" }, // Not while the code is checked.
+    { type: "failed", message: "That code is not right." },
+    submit,
+    sites
+  )
+  assert.deepEqual(names, [
+    "ready",
+    "signedOut",
+    "signedOut",
+    "signingIn",
+    "codeNeeded",
+    "checkingCode",
+    "checkingCode",
+    "codeRejected",
+    "checkingCode",
+    "ready",
+  ])
+  assert.ok(last.state === "ready" && last.viewer.owner)
+  for (const state of ["codeNeeded", "codeRejected"] as const) {
+    const guest = { owner: false, sites: ["a.com"], period: "30" } as const
+    const from = { state, guest: { ...guest, sites: ["a.com"] }, message: "" }
+    assert.equal(nextSession(from, { type: "back" }).state, "ready")
+  }
+  assert.equal(
+    session({ state: "checkingCode" }, refused).last.state,
+    "rejected",
+    "the cookie was dropped"
+  )
 })
 
 test("session: says so when the browser drops the cookie", () => {
@@ -231,6 +273,19 @@ test("chart units give two points or more, and not too many", () => {
   assert.equal(units("2026-03-01", "2026-03-30"), "hour day week")
   assert.equal(units("2026-01-01", "2026-12-31"), "day week month")
   assert.equal(units("2016-01-01", "2026-12-31"), "week month")
+  const day = { key: "24h", from: "2026-03-28", to: "2026-03-29" } as const
+  assert.deepEqual(unitsFor(day), ["hour"])
+})
+
+test("the dashboard opens with the period from the settings", () => {
+  const read = (search: string, usual: PresetKey) =>
+    readPeriod(new URLSearchParams(search), "2026-03-29", usual)
+  assert.equal(read("", "24h").phrase, "in the last 24 hours")
+  assert.equal(read("", "24h").from, "2026-03-28")
+  assert.equal(read("", "7").label, "Last 7 days")
+  assert.equal(read("days=1", "7").label, "Today", "the address goes first")
+  assert.equal(read("days=5", "7").label, "Last 7 days")
+  assert.equal(read("from=2026-03-01&to=2026-03-02", "7").kind, "range")
 })
 
 test("a version is named with its browser, a region by its name", () => {

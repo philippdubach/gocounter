@@ -232,16 +232,19 @@ export const dayMonth = (d: Date) =>
     year: yearIfOther(d),
   })
 
+// The key stands in the address bar and in the server's settings.
 export const presets = [
-  { days: 1, label: "Today" },
-  { days: 7, label: "Last 7 days" },
-  { days: 30, label: "Last 30 days" },
-  { days: 90, label: "Last 90 days" },
-  { days: 365, label: "Last 12 months" },
-]
+  { key: "1", days: 1, label: "Today" },
+  { key: "24h", days: 2, label: "Last 24 hours" }, // Touches two days.
+  { key: "7", days: 7, label: "Last 7 days" },
+  { key: "30", days: 30, label: "Last 30 days" },
+  { key: "90", days: 90, label: "Last 90 days" },
+  { key: "365", days: 365, label: "Last 12 months" },
+] as const
+export type PresetKey = (typeof presets)[number]["key"]
 
 export type Period = (
-  | { kind: "preset"; days: number } // Moves with today.
+  | { kind: "preset"; key: PresetKey } // Moves with the clock.
   | { kind: "range" } // Fixed days.
 ) & {
   from: string
@@ -254,7 +257,12 @@ export type Period = (
 const isDay = (s: string | null): s is string =>
   !!s && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(parseDay(s).getTime())
 
-export function readPeriod(q: URLSearchParams, today: string): Period {
+// Without a period in the address, the one from the settings.
+export function readPeriod(
+  q: URLSearchParams,
+  today: string,
+  usual: PresetKey
+): Period {
   const a = q.get("from")
   const b = q.get("to")
   if (isDay(a) && isDay(b)) {
@@ -279,23 +287,33 @@ export function readPeriod(q: URLSearchParams, today: string): Period {
       before: days === 1 ? "the day before" : `the ${days} days before`,
     }
   }
-  const preset = presets.find((p) => String(p.days) === q.get("days"))
-  const { days, label } = preset ?? presets[2]
+  const find = (key: string | null) => presets.find((p) => p.key === key)
+  const { key, days, label } = find(q.get("days")) ?? find(usual) ?? presets[3]
   const from = parseDay(today)
   from.setDate(from.getDate() - days + 1)
   return {
     kind: "preset",
-    days,
+    key,
     label,
     from: ymd(from),
     to: today,
-    phrase: days === 1 ? "today" : `in the ${label.toLowerCase()}`,
-    before:
-      days === 1
-        ? "yesterday by this time"
-        : days === 365
-          ? "the year before"
-          : `the ${days} days before`,
+    phrase: key === "1" ? "today" : `in the ${label.toLowerCase()}`,
+    before: beforePreset(key),
+  }
+}
+
+function beforePreset(key: PresetKey) {
+  switch (key) {
+    case "1":
+      return "yesterday by this time"
+    case "24h":
+      return "the 24 hours before"
+    case "365":
+      return "the year before"
+    case "7":
+    case "30":
+    case "90":
+      return `the ${key} days before`
   }
 }
 
@@ -308,7 +326,11 @@ const daysPer: Record<Unit, number> = {
 const unitKeys = Object.keys(daysPer) as Unit[]
 
 // The units that give a chart between two and 800 points, the server's limit.
-export function unitsFor({ from, to }: Pick<Period, "from" | "to">) {
+export function unitsFor(
+  period: Pick<Period, "from" | "to"> & { key?: PresetKey }
+): Unit[] {
+  if (period.key === "24h") return ["hour"]
+  const { from, to } = period
   const ms = parseDay(to).getTime() - parseDay(from).getTime()
   const days = Math.round(ms / 86_400_000) + 1
   return unitKeys.filter((u) => {
@@ -345,7 +367,10 @@ export function pointLabel(start: string, unit: Unit, long: boolean) {
   }
 }
 
-export class HTTPError extends Error {
+// An error whose text is for the person who looks.
+export class Told extends Error {}
+
+export class HTTPError extends Told {
   status: number
   constructor(status: number, message: string) {
     super(message)
@@ -368,6 +393,6 @@ export const post = (url: string, body?: string) =>
 
 // Why a request failed, as a sentence.
 export const reason = (e: unknown) =>
-  e instanceof HTTPError && e.message
+  e instanceof Told && e.message
     ? e.message
     : "The server did not answer. Check that GoCounter is running."

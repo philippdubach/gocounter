@@ -14,7 +14,7 @@ import { nextDateRange, rangeWith } from "@/machines/date-range"
 export function PeriodPicker({ view }: { view: View }) {
   const { period } = view
   const [range, dispatch] = useReducer(nextDateRange, { state: "closed" })
-  const preset = period.kind === "preset" ? period.days : undefined
+  const preset = period.kind === "preset" ? period.key : undefined
 
   function pick(day: Date) {
     const dates = rangeWith(range, day)
@@ -42,17 +42,17 @@ export function PeriodPicker({ view }: { view: View }) {
         <div className="grid content-start sm:w-40">
           {presets.map((p) => (
             <Button
-              key={p.days}
+              key={p.key}
               variant="ghost"
               className="justify-between font-normal"
-              aria-pressed={preset === p.days}
+              aria-pressed={preset === p.key}
               onClick={() => {
-                view.setDays(p.days)
+                view.setPreset(p.key)
                 dispatch({ type: "close" })
               }}
             >
               {p.label}
-              {preset === p.days && <CheckIcon />}
+              {preset === p.key && <CheckIcon />}
             </Button>
           ))}
         </div>

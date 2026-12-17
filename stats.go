@@ -126,6 +126,7 @@ type Query struct {
 }
 
 // ParseQuery reads site, from, to (both inclusive days), tz and f.<name>.
+// hours=24 takes the place of from and to: the hour in progress and the 23 before.
 func ParseQuery(r *http.Request, now time.Time) (Query, error) {
 	v := r.URL.Query()
 	q := Query{Site: v.Get("site"), Filters: map[string]string{}}
@@ -133,21 +134,29 @@ func ParseQuery(r *http.Request, now time.Time) (Query, error) {
 	if q.Loc, err = time.LoadLocation(v.Get("tz")); err != nil {
 		return q, errors.New("invalid tz")
 	}
-	from, err := time.ParseInLocation(time.DateOnly, v.Get("from"), q.Loc)
-	if err != nil {
-		return q, errors.New("from must be YYYY-MM-DD")
-	}
-	to, err := time.ParseInLocation(time.DateOnly, v.Get("to"), q.Loc)
-	if err != nil || to.Before(from) {
-		return q, errors.New("to must be YYYY-MM-DD and not before from")
-	}
-	days := 1
-	for d := from; d.Before(to); d = d.AddDate(0, 0, 1) {
-		if days++; days > 366*20 {
-			return q, errors.New("range is too long")
+	switch v.Get("hours") {
+	case "":
+		from, err := time.ParseInLocation(time.DateOnly, v.Get("from"), q.Loc)
+		if err != nil {
+			return q, errors.New("from must be YYYY-MM-DD")
 		}
+		to, err := time.ParseInLocation(time.DateOnly, v.Get("to"), q.Loc)
+		if err != nil || to.Before(from) {
+			return q, errors.New("to must be YYYY-MM-DD and not before from")
+		}
+		days := 1
+		for d := from; d.Before(to); d = d.AddDate(0, 0, 1) {
+			if days++; days > 366*20 {
+				return q, errors.New("range is too long")
+			}
+		}
+		q.Start, q.FullEnd, q.PrevStart = from, to.AddDate(0, 0, 1), from.AddDate(0, 0, -days)
+	case "24":
+		q.Start, q.FullEnd = lastDay(now.In(q.Loc))
+		q.PrevStart = q.Start.Add(-24 * time.Hour)
+	default:
+		return q, errors.New("hours must be 24")
 	}
-	q.Start, q.FullEnd = from, to.AddDate(0, 0, 1)
 	q.End = q.FullEnd
 	if now.Before(q.End) {
 		q.End = now
@@ -155,9 +164,8 @@ func ParseQuery(r *http.Request, now time.Time) (Query, error) {
 	if q.End.Before(q.Start) {
 		q.End = q.Start
 	}
-	// Compare with the same number of days before, cut off at the same point,
-	// so that a day still in progress is not compared with a whole one.
-	q.PrevStart = from.AddDate(0, 0, -days)
+	// The time before is cut off at the same point, so that a day still in
+	// progress is not compared with a whole one.
 	q.PrevEnd = q.PrevStart.Add(q.End.Sub(q.Start))
 	if q.PrevEnd.After(q.Start) {
 		q.PrevEnd = q.Start
@@ -183,7 +191,17 @@ func ParseQuery(r *http.Request, now time.Time) (Query, error) {
 	if !slices.Contains([]string{"", "hour", "day", "week", "month"}, q.Unit) {
 		return q, errors.New("unit must be hour, day, week or month")
 	}
+	if v.Has("hours") {
+		q.Unit = "hour" // The others begin at midnight.
+	}
 	return q, nil
+}
+
+// lastDay is 24 whole hours by the viewer's clock, the last of them in progress.
+func lastDay(now time.Time) (start, end time.Time) {
+	past := time.Duration(now.Minute())*time.Minute + time.Duration(now.Second())*time.Second + time.Duration(now.Nanosecond())
+	end = now.Add(time.Hour - past)
+	return end.Add(-24 * time.Hour), end
 }
 
 // More points than this are no chart, so the unit asked for is not used.
@@ -246,7 +264,7 @@ func (s *Store) Stats(ctx context.Context, q Query) (*Stats, error) {
 
 // own adds what the owner made: notes, and goals without their numbers.
 func (s *Store) own(ctx context.Context, q Query, st *Stats) (err error) {
-	if st.Notes, err = s.Notes(ctx, q.Site, q.Start.Format(time.DateOnly), q.FullEnd.AddDate(0, 0, -1).Format(time.DateOnly)); err != nil {
+	if st.Notes, err = s.Notes(ctx, q.Site, q.Start.Format(time.DateOnly), q.FullEnd.Add(-1).Format(time.DateOnly)); err != nil {
 		return fmt.Errorf("notes: %w", err)
 	}
 	if st.Goals, err = s.Goals(ctx, q.Site); err != nil {

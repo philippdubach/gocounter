@@ -153,6 +153,10 @@ func TestIndexAgrees(t *testing.T) {
 			q.End = q.Start
 		}
 		q.PrevStart = q.Start.AddDate(0, 0, -n)
+		if r.IntN(6) == 0 {
+			q.Start, q.FullEnd = lastDay(now.In(loc))
+			q.End, q.PrevStart, q.Unit = now, q.Start.Add(-24*time.Hour), "hour"
+		}
 		q.PrevEnd = q.PrevStart.Add(q.End.Sub(q.Start))
 		values := map[string][]string{"page": {"/a", "/shop/x", "/none"}, "event": {"signup", "Download"}, "ref": {"", "example.org/x"},
 			"channel": {"", "Search", "Other sites", "Campaigns", "AI assistants"}, "source": {"Google", ""}, "campaign": {"c1"}, "entry": {"/", "/b", ""},

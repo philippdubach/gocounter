@@ -18,6 +18,7 @@ export function EditDialog({
   onClose,
   onSave,
   onDelete,
+  verb = { do: "Save", doing: "Saving…" },
   children,
 }: {
   edit: Edit<unknown>
@@ -26,6 +27,7 @@ export function EditDialog({
   onClose: () => void
   onSave: (form: FormData) => void
   onDelete?: () => void
+  verb?: { do: string; doing: string }
   children: ReactNode
 }) {
   const busy = edit.state === "working"
@@ -76,7 +78,7 @@ export function EditDialog({
               Cancel
             </Button>
             <Button type="submit" disabled={busy}>
-              {task === "save" ? "Saving…" : "Save"}
+              {task === "save" ? verb.doing : verb.do}
             </Button>
           </DialogFooter>
         </form>

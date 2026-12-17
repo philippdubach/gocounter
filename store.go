@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -359,7 +360,12 @@ func (s *Store) Meta(key string) (string, error) {
 	return v, err
 }
 
-func (s *Store) SetMeta(key, value string) error {
-	_, err := s.db.Exec(`insert or replace into meta values (?, ?)`, key, value)
+// SetMeta saves a value, and any further keys and values in the same step.
+func (s *Store) SetMeta(key, value string, more ...string) error {
+	args := []any{key, value}
+	for _, m := range more {
+		args = append(args, m)
+	}
+	_, err := s.db.Exec(`insert or replace into meta values (?, ?)`+strings.Repeat(`, (?, ?)`, len(more)/2), args...)
 	return err
 }

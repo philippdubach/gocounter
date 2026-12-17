@@ -6,10 +6,13 @@ import { MetricsChart } from "@/components/metrics-chart"
 import { NoMatch, NoVisits, Setup } from "@/components/no-data"
 import { Palette, type PaletteState } from "@/components/palette"
 import { ReadingCurve } from "@/components/reading-curve"
+import { Security } from "@/components/security"
+import { Settings } from "@/components/settings"
 import { Summary } from "@/components/summary"
 import { Topbar } from "@/components/topbar"
 import { Skeleton } from "@/components/ui/skeleton"
 import { locale } from "@/lib/stats"
+import { useEdit } from "@/lib/use-edit"
 import { useReport } from "@/lib/use-report"
 import { useSession } from "@/lib/use-session"
 import { useView } from "@/lib/view"
@@ -17,8 +20,7 @@ import { contentOf, type Loaded, type Report } from "@/machines/report"
 import type { Viewer } from "@/machines/session"
 
 export default function App() {
-  const { session, retry, signIn, signOut, askSignIn, back, expired } =
-    useSession()
+  const { session, retry, signIn, passkey, signOut, ...on } = useSession()
   switch (session.state) {
     case "checking":
       return (
@@ -49,14 +51,25 @@ export default function App() {
     case "signedOut":
     case "signingIn":
     case "rejected":
-      return <Login session={session} onSubmit={signIn} onBack={back} />
+    case "codeNeeded":
+    case "checkingCode":
+    case "codeRejected":
+      return (
+        <Login
+          session={session}
+          onSubmit={signIn}
+          onPasskey={passkey}
+          onBack={on.back}
+        />
+      )
     case "ready":
       return (
         <Dashboard
           viewer={session.viewer}
           onSignOut={signOut}
-          onSignIn={askSignIn}
-          onExpired={expired}
+          onSignIn={on.askSignIn}
+          onChanged={on.changed}
+          onExpired={on.expired}
         />
       )
   }
@@ -66,16 +79,22 @@ function Dashboard({
   viewer,
   onSignOut,
   onSignIn,
+  onChanged,
   onExpired,
 }: {
   viewer: Viewer
   onSignOut: () => void
   onSignIn: () => void
+  onChanged: (viewer: Viewer) => void
   onExpired: () => void
 }) {
-  const view = useView(viewer.sites)
+  const view = useView(viewer.sites, viewer.period)
   const { report, retry } = useReport(view, onExpired)
   const [palette, setPalette] = useState<PaletteState>({ state: "closed" })
+  const settings = useEdit(viewer.period)
+  const onSettings = () => settings.open(viewer.period)
+  const [security, setSecurity] = useState<"closed" | "open">("closed")
+  const onSecurity = () => setSecurity("open")
 
   useEffect(() => {
     document.title = `${view.site} – GoCounter`
@@ -87,6 +106,8 @@ function Dashboard({
         viewer={viewer}
         view={view}
         onSearch={() => setPalette({ state: "open", search: "" })}
+        onSettings={onSettings}
+        onSecurity={onSecurity}
         onSignOut={onSignOut}
         onSignIn={onSignIn}
       />
@@ -98,6 +119,19 @@ function Dashboard({
         view={view}
         onSignOut={onSignOut}
         onSignIn={onSignIn}
+        onSettings={onSettings}
+        onSecurity={onSecurity}
+      />
+      <Settings
+        editor={settings}
+        onSaved={(period) => {
+          onChanged({ ...viewer, period })
+          view.clearPeriod() // Show what was chosen.
+        }}
+      />
+      <Security
+        open={security === "open"}
+        onClose={() => setSecurity("closed")}
       />
       <main
         data-state={report.state}

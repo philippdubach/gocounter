@@ -120,6 +120,31 @@ This counts pages that were delivered, not files, errors or bots. You can import
 - `-ignore-ip 192.0.2.7,2001:db8:1:2::/64` does not count these addresses and networks. For IPv6, use the network (`/64`), because the rest of the address changes.
 - `-keep-days 400` deletes older hits of all sites, imported ones too, when the server starts and every hour. They cannot be brought back, except from an export. To compare with the year before, keep at least 730 days.
 
+## Choose what opens first
+
+In the menu at the top right, under Settings, choose the period that the dashboard opens with: today, the last 24 hours, 7, 30 or 90 days, or 12 months. It starts as 30 days, and holds for all sites, on every device and for guests of public sites. A link or bookmark with a period of its own keeps that one.
+
+"Today" begins at midnight. "Last 24 hours" is the hour in progress and the 23 before it; a visitor who was there before and after midnight counts twice in it, because visitors are counted by day.
+
+## Sign in with codes or passkeys
+
+A password alone can leak. Under "Codes and passkeys" in the menu at the top right, add one or both of these. Each change asks for the password.
+
+- **Authenticator codes:** scan the QR code with an app such as 1Password, Google Authenticator or Aegis. From then on the password also needs the six digits that the app shows. You also get eight recovery codes, each of which works once in place of a code, for when you lose your phone.
+- **Passkeys:** sign in with a fingerprint, a face or a device PIN, without password or code. A passkey works only at the address where you added it, so add another one if your address changes. Passkeys need HTTPS, or `localhost` on your own computer: through an SSH tunnel, open http://localhost:8080 instead of http://127.0.0.1:8080.
+
+A passkey does not switch the password off. Turn on codes too, so that a leaked password is not enough.
+
+Turning on codes and removing a passkey sign out your other devices. The key for `GOCOUNTER_API_KEY` is not affected.
+
+If you cannot sign in any more, stop the server and run this. It turns codes off, removes all passkeys and ends all sessions; the password stays:
+
+```bash
+./gocounter reset-signin -db gocounter.duckdb
+```
+
+The secret of the app is in the database, so keep copies of that file as safe as the password.
+
 ## Goals, notes and comparisons
 
 - **Goals**: under Goals, choose Add goal and name an event or a page, such as `/thank-you` or `subscribe*`, where `*` stands for anything. A goal covers the past too. Every list then shows how many of its visitors reached the goal; click another goal to switch. Up to 20 for each site.

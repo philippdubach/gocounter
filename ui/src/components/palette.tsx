@@ -4,8 +4,10 @@ import {
   DownloadIcon,
   FilterXIcon,
   GlobeIcon,
+  KeyRoundIcon,
   LogInIcon,
   LogOutIcon,
+  SettingsIcon,
   SunMoonIcon,
   TextSearchIcon,
 } from "lucide-react"
@@ -43,6 +45,8 @@ export function Palette({
   view,
   onSignOut,
   onSignIn,
+  onSettings,
+  onSecurity,
 }: {
   palette: PaletteState
   setPalette: (next: PaletteState) => void
@@ -51,6 +55,8 @@ export function Palette({
   view: View
   onSignOut: () => void
   onSignIn: () => void
+  onSettings: () => void
+  onSecurity: () => void
 }) {
   const search = palette.state === "open" ? palette.search : ""
   const { theme, setTheme } = useTheme()
@@ -128,9 +134,9 @@ export function Palette({
           <CommandGroup heading="Period">
             {presets.map((p) => (
               <CommandItem
-                key={p.days}
+                key={p.key}
                 value={`period ${p.label}`}
-                onSelect={run(() => view.setDays(p.days))}
+                onSelect={run(() => view.setPreset(p.key))}
               >
                 <CalendarIcon />
                 {p.label}
@@ -168,6 +174,21 @@ export function Palette({
               <CommandItem onSelect={run(() => exportSite(view.site))}>
                 <DownloadIcon />
                 Export CSV
+              </CommandItem>
+            )}
+            {owner && (
+              <CommandItem onSelect={run(onSettings)}>
+                <SettingsIcon />
+                Settings
+              </CommandItem>
+            )}
+            {owner && (
+              <CommandItem
+                keywords={["mfa", "2fa", "security", "authenticator"]}
+                onSelect={run(onSecurity)}
+              >
+                <KeyRoundIcon />
+                Codes and passkeys
               </CommandItem>
             )}
             <CommandItem onSelect={run(owner ? onSignOut : onSignIn)}>

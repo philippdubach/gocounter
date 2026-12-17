@@ -34,6 +34,7 @@ var webFiles embed.FS
 const usage = `Usage:
   gocounter serve  -sites example.com[,other.com] [flags]
   gocounter import -site example.com [flags] file
+  gocounter reset-signin [-db file]
 
 Import reads exports of GoCounter, exports of GoatCounter (JSON or CSV), and log
 files of nginx, Apache and Caddy. The files may be gzipped.
@@ -41,7 +42,9 @@ files of nginx, Apache and Caddy. The files may be gzipped.
 Set the dashboard password in GOCOUNTER_PASSWORD. To count visits from your own
 server, set a key for the API in GOCOUNTER_API_KEY. To get mail from GoCounter,
 set GOCOUNTER_SMTP and -mail-to.
-Stop the server before importing: only one process can open the database.
+Reset-signin is for when you cannot sign in any more: it turns authenticator
+codes off, removes all passkeys and ends all sessions. The password stays.
+Stop the server before both: only one process can open the database.
 Run "gocounter serve -h" or "gocounter import -h" for all flags.
 `
 
@@ -67,6 +70,8 @@ func main() {
 		err = serve(os.Args[2:])
 	case "import":
 		err = importCmd(os.Args[2:])
+	case "reset-signin":
+		err = resetSignInCmd(os.Args[2:])
 	default:
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
@@ -104,6 +109,27 @@ func importCmd(args []string) error {
 		return err
 	}
 	fmt.Println(result)
+	return nil
+}
+
+func resetSignInCmd(args []string) error {
+	fl := flag.NewFlagSet("reset-signin", flag.ExitOnError)
+	dbPath := fl.String("db", "gocounter.duckdb", "database file")
+	fl.Parse(args)
+	if fl.NArg() != 0 {
+		return errors.New("reset-signin takes no arguments besides -db")
+	}
+	if _, err := os.Stat(*dbPath); err != nil {
+		return err // Before a new database is made.
+	}
+	store, err := OpenStore(*dbPath)
+	if err != nil {
+		return err
+	}
+	if err := errors.Join(ResetSignIn(store), store.Close()); err != nil {
+		return err
+	}
+	fmt.Println("The password alone signs in again.")
 	return nil
 }
 
@@ -288,10 +314,22 @@ func (a *App) routes(ingest *Ingest) http.Handler {
 	mux.HandleFunc("GET /counter.json", a.handleCounter)
 	mux.HandleFunc("POST /api/login", a.auth.Login)
 	mux.HandleFunc("POST /api/logout", a.auth.Logout)
+	mux.HandleFunc("GET /api/signin", a.auth.SignInWays)
+	mux.HandleFunc("POST /api/passkey/ask", a.auth.PasskeyAsk)
+	mux.HandleFunc("POST /api/passkey/login", a.auth.PasskeyLogin)
+	mux.HandleFunc("GET /api/security", a.auth.Require(a.auth.Security))
+	mux.HandleFunc("POST /api/passkey/add", a.auth.Require(a.auth.PasskeyAdd))
+	mux.HandleFunc("POST /api/passkey/added", a.auth.Require(a.auth.PasskeyAdded))
+	mux.HandleFunc("POST /api/passkey/delete", a.auth.Require(a.auth.PasskeyDelete))
+	mux.HandleFunc("GET /api/codes/secret", a.auth.Require(a.auth.NewSecret))
+	mux.HandleFunc("POST /api/codes/on", a.auth.Require(a.auth.CodesOn))
+	mux.HandleFunc("POST /api/codes/off", a.auth.Require(a.auth.CodesOff))
+	mux.HandleFunc("POST /api/codes/recovery", a.auth.Require(a.auth.NewRecovery))
 	mux.HandleFunc("GET /api/viewer", a.handleViewer)
 	mux.HandleFunc("GET /api/stats", a.readable(a.handleStats))
 	mux.HandleFunc("GET /api/compare", a.readable(a.handleCompare))
 	mux.HandleFunc("GET /api/search", a.auth.Require(a.handleSearch))
+	mux.HandleFunc("POST /api/settings", a.auth.Require(a.handleSettings))
 	mux.HandleFunc("POST /api/goal", a.auth.Require(a.handleGoal))
 	mux.HandleFunc("POST /api/goal/delete", a.auth.Require(a.handleDeleteGoal))
 	mux.HandleFunc("POST /api/note", a.auth.Require(a.handleNote))

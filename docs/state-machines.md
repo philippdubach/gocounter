@@ -22,14 +22,25 @@ stateDiagram-v2
   rejected --> signingIn: submit
   signingIn --> ready: sites
   signingIn --> rejected: failed, or refused (no cookie)
+  signingIn --> codeNeeded: codeNeeded (the password was right)
+  codeNeeded --> checkingCode: submit
+  codeRejected --> checkingCode: submit
+  checkingCode --> ready: sites
+  checkingCode --> codeRejected: failed
+  checkingCode --> rejected: refused (no cookie)
+  ready --> ready: sites (a setting changed)
   ready --> signedOut: refused (signed out or expired)
   ready --> failed: failed (signing out did not work)
   ready --> signedOut: signIn (a guest of a public site)
   signedOut --> ready: back (that guest)
   rejected --> ready: back (that guest)
+  codeNeeded --> ready: back (that guest)
+  codeRejected --> ready: back (that guest)
 ```
 
-`ready` holds the viewer: the owner, or a guest who can read the public sites. A guest answer while `signingIn` means the browser dropped the cookie, so it leads to `rejected`. The form remembers the guest who opened it, so that they can go back.
+The last three states of signing in exist only while authenticator codes are on. A passkey goes the same way as a password: `submit`, then `sites` or `failed`. It needs no code.
+
+`ready` holds the viewer: the owner, or a guest who can read the public sites. A guest answer while `signingIn` or `checkingCode` means the browser dropped the cookie, so it leads to `rejected`. The form remembers the guest who opened it, so that they can go back.
 
 If the sign-in ends while a dialog or panel is open, its message says so and the typed text stays. The next refresh opens the sign-in form.
 
@@ -72,7 +83,7 @@ stateDiagram-v2
 
 ### Edit: `ui/src/machines/edit.ts`
 
-A dialog that changes something on the server: deleting or merging a page, a goal, a note. `ui/src/lib/use-edit.ts` sends the request; the dialog carries the state.
+A dialog that changes something on the server: deleting or merging a page, a goal, a note, the settings, and how to sign in. `ui/src/lib/use-edit.ts` sends the request; the dialog carries the state.
 
 ```mermaid
 stateDiagram-v2
@@ -115,7 +126,9 @@ Asking nothing leads back to `idle` from anywhere. An answer to an earlier quest
 | What | States | Where |
 |---|---|---|
 | Search | `closed`, `open` with its text | `palette.tsx` |
-| Copy button | `idle`, `copied` for two seconds, `failed` | `no-data.tsx` |
+| Copy button | `idle`, `copied` for two seconds, `failed` | `copy-block.tsx` |
+| Codes and passkeys | `closed`, `open` | `App.tsx` |
+| Recovery codes | `hidden`, `shown` with the codes | `security.tsx` |
 | Chart | `empty`, `chart`, `table` | `metrics-chart.tsx` |
 | Search terms | `notConnected`, `nothing`, `terms` | `search-terms.tsx` |
 | First days | the newest pages, or those `chosen`; forgotten with the site | `compare.tsx` |
