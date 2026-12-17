@@ -94,6 +94,9 @@ func (a *App) handleDeletePage(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleMergePage(w http.ResponseWriter, r *http.Request) {
 	a.editPage(w, r, func(e pageEdit) (int64, error) {
+		if strings.HasPrefix(e.Into, "/") {
+			e.Into = pagePath(e.Into)
+		}
 		if !strings.HasPrefix(e.Into, "/") || e.Into != clip(e.Into, maxPath) || e.Into == e.Path {
 			return 0, errBadTarget
 		}

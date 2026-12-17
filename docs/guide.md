@@ -42,6 +42,7 @@ docker run --rm -v gocounter_data:/data -v ./access.log:/access.log:ro ghcr.io/p
 
 - Single-page apps need nothing extra.
 - A page with a canonical link on the same site counts under that address.
+- `/about` and `/about/` are one page, shown as `/about`.
 - Query parameters are left out, because they can hold private data. If some of them make a different page, name them: `data-params="id,page"`.
 - Count an event with `<button data-gocounter-event="signup">` or `gocounter('signup')`. An event can have one detail, such as which plan: `data-gocounter-detail="yearly"` or `gocounter('signup', 'yearly')`. To see the details, click the event in the dashboard.
 - Let the script count clicks by itself: `data-track="links,downloads,forms"`, or only some of them. They appear as the events "Outbound link", "Download" and "Form". Addresses come without their query parameters, and of a form only its name (or id, or the page it is on) is sent, never what someone typed.
@@ -59,6 +60,8 @@ docker run --rm -v gocounter_data:/data -v ./access.log:/access.log:ro ghcr.io/p
   On a page for missing addresses, `gocounterPage = () => ({ path: '/404' })` puts them all together.
 - Say more about a page, such as its author or topic: see [Custom fields](#custom-fields).
 - Leave yourself out: start the server with `-ignore-ip` and your address, or run `localStorage.setItem('gocounter-skip', '1')` in the browser console on your site.
+- To serve a copy of the script from your own site, for example with an integrity hash, say where it sends to: `data-endpoint="https://stats.example.com/api/event"`. After an update of GoCounter, update the copy too.
+- `data-omit="reading,speed"` stops the script from measuring reading time, page speed or both. The server's `-omit` only throws away what arrives.
 - Local addresses are ignored unless the script tag has `data-allow-local`.
 
 Bots are not counted, nor are visits from the addresses in `spammers.txt`, a [public list](https://github.com/matomo-org/referrer-spam-list) of sites that send fake visits. To update the list, replace the file and build again.
@@ -226,7 +229,7 @@ After a start, a large site needs some seconds to be read into memory (four mill
 
 ## Back up
 
-Stop the server and copy `gocounter.duckdb`. Or use Export CSV in the dashboard, which saves one site. To restore it, stop the server and run:
+Stop the server, copy `gocounter.duckdb`, and start it again. Don't copy it while the server runs: the copy may be broken. Or use Export CSV in the dashboard, which saves one site. To restore it, stop the server and run:
 
 ```bash
 ./gocounter import -site example.com example.com.csv

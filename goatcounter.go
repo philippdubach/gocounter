@@ -224,7 +224,7 @@ func (e *Event) goatPath(path string, isEvent bool) {
 	if isEvent {
 		e.Name = path
 	} else {
-		e.Path = "/" + strings.TrimPrefix(path, "/")
+		e.Path = pagePath("/" + strings.TrimPrefix(path, "/"))
 	}
 }
 

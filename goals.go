@@ -98,6 +98,9 @@ func (e badInput) Error() string { return string(e) }
 // SaveGoal adds a goal, or changes the one with the same id.
 func (s *Store) SaveGoal(ctx context.Context, site string, g Goal) error {
 	g.Name, g.Pattern = strings.TrimSpace(g.Name), strings.TrimSpace(g.Pattern)
+	if g.Kind == goalPage && g.Pattern != "" {
+		g.Pattern = pagePath(g.Pattern)
+	}
 	switch {
 	case g.Name == "" || g.Name != clip(g.Name, 60):
 		return badInput("Give the goal a name of at most 60 characters.")

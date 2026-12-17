@@ -5,7 +5,9 @@
 	const script = document.currentScript
 	if (!script || navigator.webdriver) return
 	const site = script.dataset.site || location.hostname
-	const endpoint = new URL('/api/event', script.src).href
+	// data-endpoint is for sites that serve a copy of this file themselves.
+	let endpoint
+	try { endpoint = new URL(script.dataset.endpoint || '/api/event', script.src).href } catch { return }
 	const local = /^(localhost|127\.|10\.|192\.168\.|\[::1\]|$)/.test(location.hostname)
 	let skip = false
 	try { skip = localStorage.getItem('gocounter-skip') === '1' } catch {}
@@ -13,6 +15,10 @@
 
 	// Query parameters that make a different page: data-params="id,page".
 	const params = (script.dataset.params || '').split(',').map(p => p.trim()).filter(Boolean)
+
+	// What not to measure: data-omit="reading,speed".
+	const omit = (script.dataset.omit || '').split(',').map(o => o.trim())
+	const reading = !omit.includes('reading')
 
 	// What the owner says about the page: data-field-author="Ann". | separates several values.
 	const given = {}
@@ -77,7 +83,7 @@
 	}
 
 	const measure = () => {
-		if (state !== 'reading') return
+		if (!reading || state !== 'reading') return
 		const now = Date.now()
 		if (!document.hidden && now - lastInput < idleAfter) seconds += Math.min(now - lastTick, 2000) / 1000
 		lastTick = now
@@ -101,7 +107,7 @@
 	let loaded, speedSent
 	const speed = {}, shown = () => performance.getEntriesByType('navigation')[0]?.activationStart || 0
 	const watch = () => {
-		if (document.hidden) return // Loaded in the background, at no particular speed.
+		if (omit.includes('speed') || document.hidden) return // Loaded in the background, at no particular speed.
 		const on = (type, fn, options) => {
 			try {
 				const o = new PerformanceObserver(list => list.getEntries().forEach(fn))
@@ -150,10 +156,10 @@
 	// Sent each time the page is hidden; the server keeps the highest values.
 	const flush = () => {
 		sendSpeed()
-		if (!view) return
-		const d = Math.round(seconds), reading = d + ' ' + scroll
-		if (reading === sent) return
-		sent = reading
+		if (!view || !reading) return
+		const d = Math.round(seconds), now = d + ' ' + scroll
+		if (now === sent) return
+		sent = now
 		send({k: 'engage', d, y: scroll})
 	}
 
@@ -241,9 +247,11 @@
 	const begin = () => {
 		start(document.referrer)
 		watch()
-		for (const type of ['scroll', 'pointermove', 'pointerdown', 'keydown'])
-			addEventListener(type, () => { lastInput = Date.now() }, {passive: true, capture: true})
-		setInterval(measure, 1000)
+		if (reading) {
+			for (const type of ['scroll', 'pointermove', 'pointerdown', 'keydown'])
+				addEventListener(type, () => { lastInput = Date.now() }, {passive: true, capture: true})
+			setInterval(measure, 1000)
+		}
 		const leave = () => {
 			settle() // This may be the last chance to count a page just opened.
 			flush()

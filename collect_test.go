@@ -448,3 +448,30 @@ func TestOlderFiles(t *testing.T) {
 		t.Errorf("%+v", e)
 	}
 }
+
+// GoatCounter's history has no slash at the end, but many sites' links do.
+func TestOnePagePath(t *testing.T) {
+	for in, want := range map[string]string{"/": "/", "//": "/", "/a/": "/a", "/a": "/a", "/a/b//": "/a/b", "/a/?id=1/": "/a?id=1/", "/?x=1": "/?x=1"} {
+		if got := pagePath(in); got != want {
+			t.Errorf("%s: %s, want %s", in, got, want)
+		}
+	}
+	s, _, srv := collector(t)
+	post(t, srv, "1.1.1.1", "", `{"k":"view","s":"example.com","v":"aaaaaaaaaaaaaa01","p":"/posts/x/"}`)
+	post(t, srv, "1.1.1.1", "", `{"k":"event","n":"signup","s":"example.com","v":"aaaaaaaaaaaaaa01","p":"/posts/x/"}`)
+	post(t, srv, "1.1.1.2", "", `{"k":"view","s":"example.com","v":"aaaaaaaaaaaaaa02","p":"/posts/x"}`)
+	for _, e := range events(t, s) {
+		if e.Path != "/posts/x" {
+			t.Errorf("stored %s", e.Path)
+		}
+	}
+	if err := s.SaveGoal(t.Context(), "example.com", Goal{Name: "Read x", Kind: goalPage, Pattern: "/posts/x/"}); err != nil {
+		t.Fatal(err)
+	}
+	if st := stats(t, s, nil); st.Goals[0].Visitors != 2 || st.Goals[0].Pattern != "/posts/x" {
+		t.Errorf("%+v", st.Goals)
+	}
+	if err := s.SaveGoal(t.Context(), "example.com", Goal{Name: "All", Kind: goalPage, Pattern: "*/"}); err == nil {
+		t.Error("a goal for every page accepted")
+	}
+}

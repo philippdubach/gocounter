@@ -31,7 +31,7 @@ func TestCounter(t *testing.T) {
 		add("example.com", "/", "", i)
 	}
 	add("example.com", "/", "", 1) // Again.
-	add("example.com", "/über/?id=1&b=2", "", 1)
+	add("example.com", "/über?id=1&b=2", "", 1)
 	add("example.com", "/", "signup", 5000) // Not a view.
 	add("closed.org", "/", "", 1)
 	if err := s.Append("events", rows); err != nil {

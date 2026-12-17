@@ -53,7 +53,7 @@ func (a *App) handleCounter(w http.ResponseWriter, r *http.Request) {
 	}
 	n := c.all
 	if path := q.Get("path"); path != "" {
-		n = c.pages[path]
+		n = c.pages[pagePath(path)]
 	}
 	h.Set("Cache-Control", "public, max-age="+strconv.Itoa(int(counterAge.Seconds())))
 	if r.URL.Path == "/counter.json" {

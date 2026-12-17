@@ -225,7 +225,7 @@ func parsePrefixes(list string) (out []netip.Prefix, err error) {
 // -omit leaves out. Only here are the address and the user agent used.
 func (in *Ingest) event(ts time.Time, h hit, from sender) (Event, error) {
 	e := Event{TS: ts, Site: h.Site, Name: clip(h.Name, 200), ViewID: h.ViewID,
-		Path: clip(h.Path, maxPath), Title: clip(h.Title, 500), Campaign: clip(h.Campaign, 200), Fields: sentFields(h.Fields)}
+		Path: pagePath(clip(h.Path, maxPath)), Title: clip(h.Title, 500), Campaign: clip(h.Campaign, 200), Fields: sentFields(h.Fields)}
 	if h.Name != "" {
 		e.Detail = clip(h.Detail, 500)
 	}
@@ -278,6 +278,18 @@ func (in *Ingest) event(ts time.Time, h hit, from sender) (Event, error) {
 	var err error
 	e.Visitor, err = in.salt.visitor(in.store, now, who...)
 	return e, err
+}
+
+// pagePath gives /about and /about/ one name, as GoatCounter does.
+func pagePath(p string) string {
+	path, query, has := strings.Cut(p, "?")
+	if path = strings.TrimRight(path, "/"); path == "" {
+		path = "/"
+	}
+	if has {
+		path += "?" + query
+	}
+	return path
 }
 
 // version keeps the first parts of a version number: full ones would tell

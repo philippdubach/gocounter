@@ -398,3 +398,34 @@ test("counts links, downloads and forms only when asked", () => {
     "buy: top",
   ])
 })
+
+test("sends to another address if the site serves the script itself", () => {
+  const to = (endpoint: string) => [...new Browser({ endpoint }).sentTo]
+  const own = "https://stats.example.com/api/event"
+  assert.deepEqual(to(""), [own])
+  assert.deepEqual(to("https://other.example/gc/api/event"), [
+    "https://other.example/gc/api/event",
+  ])
+  assert.deepEqual(to("https://"), [], "a broken one stops it without an error")
+})
+
+test("measures nothing that the site leaves out", () => {
+  const b = new Browser({ canMeasure: all, omit: "reading, speed" })
+  assert.equal(b.timers.size, 0, "no timer")
+  assert.equal(b.observers.size, 0, "nothing observed")
+  assert.equal(b.window.listeners.get("scroll"), undefined)
+  b.input()
+  b.wait(20_000)
+  b.hide()
+  b.show()
+  b.go("/b")
+  b.wait(200)
+  b.run(`gocounter("signup")`)
+  b.hide()
+  assert.deepEqual(b.log(), ["view /a", "view /b", "event signup /b"])
+
+  const some = new Browser({ canMeasure: all, omit: "speed" })
+  some.wait(5000)
+  some.hide()
+  assert.deepEqual(some.log(), ["view /a", "engage 5s 50%"])
+})

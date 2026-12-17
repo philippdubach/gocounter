@@ -61,6 +61,7 @@ class Target {
 
 export class Browser {
   sent: Sent[] = []
+  sentTo = new Set<string>()
   now = 1_000_000
   timers = new Map<number, { at: number; every?: number; fn: () => void }>()
   window = new Target()
@@ -82,6 +83,8 @@ export class Browser {
     params = "",
     before = "",
     track = "",
+    endpoint = "",
+    omit = "",
     fields = {} as Record<string, string>,
     hidden = false,
     canMeasure = [] as string[],
@@ -110,6 +113,8 @@ export class Browser {
           site: "example.com",
           ...(params && { params }),
           ...(track && { track }),
+          ...(endpoint && { endpoint }),
+          ...(omit && { omit }),
         },
       },
       documentElement: article,
@@ -133,7 +138,8 @@ export class Browser {
       history: { pushState: visit, replaceState: visit },
       navigator: {
         webdriver: false,
-        sendBeacon: (_: string, body: string) => {
+        sendBeacon: (url: string, body: string) => {
+          this.sentTo.add(url)
           this.sent.push(JSON.parse(body) as Sent)
           return true
         },
