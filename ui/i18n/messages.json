@@ -1111,9 +1111,21 @@
     "defaultMessage": "Asking Google…",
     "description": "Shown while the panel of search terms waits for Google Search Console."
   },
+  "searchTerms.noPages": {
+    "defaultMessage": "Google does not say which pages.",
+    "description": "Shown under a search term when Google names no page for it, which happens with rare searches."
+  },
   "searchTerms.nothing": {
     "defaultMessage": "Google has no search terms for this. Its numbers are two to three days behind.",
     "description": "Shown in the panel of search terms when Google has none for the chosen period and filters."
+  },
+  "searchTerms.pageNumbers": {
+    "defaultMessage": "{clicks, plural, one {# click} other {# clicks}}, shown {times, plural, one {# time} other {# times}}, position {position}",
+    "description": "Line below a page that Google listed for a search term: how often it was clicked, how often Google showed it, and its average position in the results, such as 3.2."
+  },
+  "searchTerms.pages": {
+    "defaultMessage": "Pages Google listed for “{term}”",
+    "description": "Tooltip of a search term; clicking opens the list of pages of the site that Google showed for it. Also read by screen readers for that list. term is what someone typed into Google."
   },
   "searchTerms.place": {
     "defaultMessage": "Position",
@@ -1138,6 +1150,10 @@
   "searchTerms.term": {
     "defaultMessage": "Term",
     "description": "Column head of the search terms, read by screen readers only. A term is what someone typed into Google."
+  },
+  "searchTerms.week": {
+    "defaultMessage": "Latest week from Google, {days}",
+    "description": "Line above the search terms when the chosen period, such as today, is too new for Google. The terms are of its latest seven days instead. days is their range, such as Dec 8 – 14."
   },
   "security.addPasskey": {
     "defaultMessage": "Add a passkey",

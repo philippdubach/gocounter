@@ -647,6 +647,7 @@ func TestPublicSite(t *testing.T) {
 		{"GET", "/api/compare?site=open.org&days=30", 200},
 		{"GET", "/api/compare?site=example.com&days=30", 401},
 		{"GET", "/api/search?site=open.org" + period, 401},
+		{"GET", "/api/search/pages?term=x&site=open.org" + period, 401},
 		{"GET", "/api/search-console", 401},
 		{"POST", "/api/search-console", 401},
 		{"POST", "/api/search-console/delete", 401},

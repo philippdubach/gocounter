@@ -337,6 +337,7 @@ func (a *App) routes(ingest *Ingest) http.Handler {
 	mux.HandleFunc("GET /api/stats", a.readable(a.handleStats))
 	mux.HandleFunc("GET /api/compare", a.readable(a.handleCompare))
 	mux.HandleFunc("GET /api/search", a.auth.Require(a.handleSearch))
+	mux.HandleFunc("GET /api/search/pages", a.auth.Require(a.handleSearchPages))
 	mux.HandleFunc("GET /api/search-console", a.auth.Require(a.handleSearchConsole))
 	mux.HandleFunc("POST /api/search-console", a.auth.Require(a.handleSearchKey))
 	mux.HandleFunc("POST /api/search-console/delete", a.auth.Require(a.handleSearchKeyDelete))

@@ -180,7 +180,7 @@ function Breakdown({
               <Fragment key={r.value}>
                 <TableRow
                   data-state={opens ? (isOpen ? "open" : "closed") : undefined}
-                  className="group border-0 hover:bg-transparent"
+                  className="group border-0 hover:bg-transparent has-aria-expanded:bg-transparent"
                 >
                   <TableCell className="max-w-0 py-0.5 ps-0">
                     <button
@@ -241,7 +241,7 @@ function Breakdown({
                       {opens && (
                         <ChevronRightIcon
                           aria-hidden
-                          className="relative ms-auto size-4 shrink-0 text-muted-foreground opacity-0 transition-transform group-hover:opacity-100 group-data-[state=open]:rotate-90 group-data-[state=open]:opacity-100 motion-reduce:transition-none rtl:rotate-180"
+                          className="relative ms-auto size-4 shrink-0 text-muted-foreground opacity-0 transition-transform group-hover:opacity-100 group-data-[state=open]:rotate-90 group-data-[state=open]:opacity-100 motion-reduce:transition-none rtl:rotate-180 pointer-coarse:opacity-60"
                         />
                       )}
                     </button>

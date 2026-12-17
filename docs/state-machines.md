@@ -168,6 +168,7 @@ stateDiagram-v2
 | Addresses left out | the last change `none`, `sending` or `failed` | `ignore.tsx` |
 | Chart | `empty`, `chart`, `table` | `metrics-chart.tsx` |
 | Search terms | `notConnected`, `nothing`, `terms` | `search-terms.tsx` |
+| Open search term | none, or one term with its pages | `search-terms.tsx` |
 | First days | the newest pages, or those `chosen`; forgotten with the site | `compare.tsx` |
 | Period | `preset` (moves with today), `range` (fixed days) | `lib/stats.ts` |
 

@@ -176,7 +176,7 @@ The DNS record makes the account a verified owner of the domain. That is more th
 
 The key stays in the database, so keep backups of it as safe as a password. Instead of Settings, you can start the server with `-search-console key.json`; the key then comes from that file, and Settings shows it without a way to change it.
 
-GoCounter asks Google when you look, and stores no answers. Google learns which days, page and country you looked at, and nothing about your visitors. Its numbers are two to three days behind, leave out rare searches, and follow only the filters for page and country. Guests don't see them.
+GoCounter asks Google when you look, and stores no answers. Google learns which days, page and country you looked at, and nothing about your visitors. Its numbers are two to three days behind, so a period shorter than a week that ends now, such as today, shows Google's latest seven days instead. The panel says which. Click a term to see which of your pages Google listed for it, and one of those pages to see its dashboard. The numbers leave out rare searches, and follow only the filters for page and country. Guests don't see them.
 
 ## Mail
 

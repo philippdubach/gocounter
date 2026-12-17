@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto"
 	"crypto/rand"
@@ -117,9 +118,59 @@ func ParseSearchConsole(b []byte) (*SearchConsole, error) {
 
 // Terms returns what people searched for before they came, most clicks first.
 func (c *SearchConsole) Terms(ctx context.Context, q SearchQuery) ([]SearchTerm, error) {
+	return c.rows(ctx, q, "")
+}
+
+// SearchPage is a page Google listed for a term.
+type SearchPage struct {
+	Page        string  `json:"page"` // Its path, or the whole address if it is not of the site itself.
+	Own         bool    `json:"own"`  // Whether it is a page of the site, which can be filtered by.
+	Title       string  `json:"title,omitempty"`
+	Clicks      float64 `json:"clicks"`
+	Impressions float64 `json:"impressions"`
+	Position    float64 `json:"position"`
+}
+
+// Pages returns the pages Google listed for one term, most clicks first. Google
+// tells addresses with and without www or #section apart; here they are one page.
+func (c *SearchConsole) Pages(ctx context.Context, q SearchQuery, term string) ([]SearchPage, error) {
+	rows, err := c.rows(ctx, q, term)
+	if err != nil {
+		return nil, err
+	}
+	pages := []SearchPage{}
+	for _, r := range rows {
+		p := SearchPage{Page: r.Term, Clicks: r.Clicks, Impressions: r.Impressions, Position: r.Position}
+		if u, err := url.Parse(r.Term); err == nil && normalizeHost(u.Host) == q.Site {
+			p.Page, p.Own = u.EscapedPath(), true
+			if u.RawQuery != "" {
+				p.Page += "?" + u.RawQuery
+			}
+			p.Page = pagePath(p.Page)
+		}
+		i := slices.IndexFunc(pages, func(o SearchPage) bool { return o.Page == p.Page })
+		if i < 0 {
+			pages = append(pages, p)
+			continue
+		}
+		o := &pages[i]
+		if sum := o.Impressions + p.Impressions; sum > 0 {
+			o.Position = (o.Position*o.Impressions + p.Position*p.Impressions) / sum
+		}
+		o.Clicks, o.Impressions = o.Clicks+p.Clicks, o.Impressions+p.Impressions
+	}
+	slices.SortStableFunc(pages, func(a, b SearchPage) int {
+		return cmp.Or(cmp.Compare(b.Clicks, a.Clicks), cmp.Compare(b.Impressions, a.Impressions))
+	})
+	return pages, nil
+}
+
+// rows asks for all terms or, with a term, for its pages; their addresses are
+// then in place of the term.
+func (c *SearchConsole) rows(ctx context.Context, q SearchQuery, term string) ([]SearchTerm, error) {
 	c.mu.Lock() // One question at a time is enough for one owner.
 	defer c.mu.Unlock()
-	cacheKey := strings.Join([]string{q.Site, q.From, q.To, q.Page, q.Country}, "\x00")
+	cacheKey := strings.Join([]string{q.Site, q.From, q.To, q.Page, q.Country, term}, "\x00")
 	for k, a := range c.answers {
 		if time.Since(a.at) > searchKept {
 			delete(c.answers, k)
@@ -150,7 +201,12 @@ func (c *SearchConsole) Terms(ctx context.Context, q SearchQuery) ([]SearchTerm,
 		}
 		filters = append(filters, filter{"country", "equals", strings.ToLower(region.ISO3())})
 	}
-	ask := map[string]any{"startDate": q.From, "endDate": q.To, "dimensions": []string{"query"}, "rowLimit": 100}
+	dimension := "query"
+	if term != "" {
+		dimension = "page"
+		filters = append(filters, filter{"query", "equals", term})
+	}
+	ask := map[string]any{"startDate": q.From, "endDate": q.To, "dimensions": []string{dimension}, "rowLimit": 100}
 	if len(filters) > 0 {
 		ask["dimensionFilterGroups"] = []any{map[string]any{"filters": filters}}
 	}
@@ -389,37 +445,130 @@ func (c *SearchConsole) do(r *http.Request, answer any) error {
 	return json.Unmarshal(b, answer)
 }
 
-func (a *App) handleSearch(w http.ResponseWriter, r *http.Request) {
+// searchBehind is how many days pass until Google has all of a day's numbers.
+const searchBehind = 3
+
+type searchWeek struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// latestWeek returns the last seven days Google has in full, for a shorter
+// period that ends after them: of today, Google knows nothing yet. Other periods
+// get nil, and are asked for as they are.
+func latestWeek(from, to, now time.Time) *searchWeek {
+	last := now.UTC().Truncate(24*time.Hour).AddDate(0, 0, -searchBehind)
+	if !to.After(last) || !to.AddDate(0, 0, -6).Before(from) {
+		return nil
+	}
+	return &searchWeek{last.AddDate(0, 0, -6).Format(time.DateOnly), last.Format(time.DateOnly)}
+}
+
+// searchQuery reads what a request asks for. It answers the request itself if
+// that makes no sense.
+func (a *App) searchQuery(w http.ResponseWriter, r *http.Request) (q SearchQuery, week *searchWeek, ok bool) {
 	v := r.URL.Query()
-	q := SearchQuery{v.Get("site"), v.Get("from"), v.Get("to"), v.Get("page"), v.Get("country")}
-	_, err1 := time.Parse(time.DateOnly, q.From)
-	_, err2 := time.Parse(time.DateOnly, q.To)
+	q = SearchQuery{v.Get("site"), v.Get("from"), v.Get("to"), v.Get("page"), v.Get("country")}
+	from, err1 := time.Parse(time.DateOnly, q.From)
+	to, err2 := time.Parse(time.DateOnly, q.To)
 	if err1 != nil || err2 != nil || !slices.Contains(a.sites, q.Site) {
 		http.Error(w, "invalid request", http.StatusBadRequest)
+		return q, nil, false
+	}
+	if week = latestWeek(from, to, time.Now()); week != nil {
+		q.From, q.To = week.From, week.To
+	}
+	return q, week, true
+}
+
+func (a *App) handleSearch(w http.ResponseWriter, r *http.Request) {
+	q, week, ok := a.searchQuery(w, r)
+	if !ok {
 		return
 	}
 	type answer struct {
 		Connected bool         `json:"connected"`
 		Terms     []SearchTerm `json:"terms"`
+		Week      *searchWeek  `json:"week,omitempty"` // Set if the terms are of these days instead.
 	}
 	c, _ := a.search.get()
 	if c == nil {
-		writeJSON(w, answer{false, []SearchTerm{}})
+		writeJSON(w, answer{Terms: []SearchTerm{}})
 		return
 	}
 	terms, err := c.Terms(r.Context(), q)
-	var bad badInput
-	switch {
-	case errors.As(err, &bad):
-		http.Error(w, string(bad), http.StatusConflict)
-	case err != nil:
-		if r.Context().Err() == nil {
-			slog.Error("search console", "err", err)
-		}
-		http.Error(w, "Google did not answer as expected. The server's log has the reason.", http.StatusBadGateway)
-	default:
-		writeJSON(w, answer{true, terms})
+	if err != nil {
+		refuseSearch(w, r, err)
+		return
 	}
+	writeJSON(w, answer{true, terms, week})
+}
+
+func refuseSearch(w http.ResponseWriter, r *http.Request, err error) {
+	var bad badInput
+	if errors.As(err, &bad) {
+		http.Error(w, string(bad), http.StatusConflict)
+		return
+	}
+	if r.Context().Err() == nil {
+		slog.Error("search console", "err", err)
+	}
+	http.Error(w, "Google did not answer as expected. The server's log has the reason.", http.StatusBadGateway)
+}
+
+// handleSearchPages tells which pages Google listed for a term, in the same days
+// as handleSearch.
+func (a *App) handleSearchPages(w http.ResponseWriter, r *http.Request) {
+	q, _, ok := a.searchQuery(w, r)
+	if !ok {
+		return
+	}
+	term := r.URL.Query().Get("term")
+	c, _ := a.search.get()
+	if term == "" || c == nil {
+		http.Error(w, "invalid request", http.StatusBadRequest)
+		return
+	}
+	pages, err := c.Pages(r.Context(), q, term)
+	if err == nil {
+		err = a.store.titlePages(r.Context(), q.Site, pages)
+	}
+	if err != nil {
+		refuseSearch(w, r, err)
+		return
+	}
+	writeJSON(w, pages)
+}
+
+// titlePages adds the latest title of each page that was ever visited.
+func (s *Store) titlePages(ctx context.Context, site string, pages []SearchPage) error {
+	args, marks := []any{site}, []string{}
+	for _, p := range pages {
+		if p.Own {
+			args, marks = append(args, p.Page), append(marks, "?")
+		}
+	}
+	if len(marks) == 0 {
+		return nil
+	}
+	rows, err := s.db.QueryContext(ctx, `select path, arg_max(title, ts) from events
+		where site = ? and name = '' and title <> '' and path in (`+strings.Join(marks, ", ")+`) group by path`, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var path, title string
+		if err := rows.Scan(&path, &title); err != nil {
+			return err
+		}
+		for i := range pages {
+			if pages[i].Own && pages[i].Page == path {
+				pages[i].Title = title
+			}
+		}
+	}
+	return rows.Err()
 }
 
 // searchSource says where the key to Search Console comes from. The zero

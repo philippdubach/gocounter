@@ -370,6 +370,12 @@ func googleWith(t *testing.T, dns *bool) (c *SearchConsole, asked *[]string, fil
 			http.Error(w, "no", 403)
 		case r.Method == "GET":
 			io.WriteString(w, `{"siteEntry":[{"siteUrl":"https://www.example.com/","permissionLevel":"siteRestrictedUser"},{"siteUrl":"sc-domain:open.org","permissionLevel":"siteUnverifiedUser"}]}`)
+		case strings.Contains(string(b), `"dimensions":["page"]`):
+			io.WriteString(w, `{"rows":[
+				{"keys":["https://www.example.com/a/"],"clicks":1,"impressions":10,"position":2},
+				{"keys":["https://shop.example.com/a/"],"clicks":2,"impressions":5,"position":1},
+				{"keys":["https://example.com/a/#part"],"clicks":3,"impressions":30,"position":6},
+				{"keys":["https://www.example.com/"],"clicks":0,"impressions":4,"position":9}]}`)
 		default:
 			io.WriteString(w, `{"rows":[{"keys":["pragma model"],"clicks":12,"impressions":300,"ctr":0.04,"position":3.2}]}`)
 		}
@@ -808,5 +814,95 @@ func TestOwnerError(t *testing.T) {
 	}
 	if other := (googleError{500, "x"}); ownerError(other) != error(other) {
 		t.Error("changed another error")
+	}
+}
+
+// Short periods that Google knows nothing of yet show its latest week.
+func TestSearchWeek(t *testing.T) {
+	now := time.Date(2026, 12, 17, 22, 40, 0, 0, time.UTC)
+	for _, c := range []struct {
+		name, from, to string
+		week           bool
+	}{
+		{"today", "2026-12-17", "2026-12-17", true},
+		{"tomorrow, where it is already", "2026-12-18", "2026-12-18", true},
+		{"six days", "2026-12-12", "2026-12-17", true},
+		{"a week", "2026-12-11", "2026-12-17", false},
+		{"a month", "2026-11-18", "2026-12-17", false},
+		{"the last day Google has", "2026-12-14", "2026-12-14", false},
+		{"a day long ago", "2026-03-02", "2026-03-02", false},
+	} {
+		from, _ := time.Parse(time.DateOnly, c.from)
+		to, _ := time.Parse(time.DateOnly, c.to)
+		got := latestWeek(from, to, now)
+		if (got != nil) != c.week || got != nil && *got != (searchWeek{"2026-12-08", "2026-12-14"}) {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+
+	c, asked, file := google(t)
+	defer func(api string) { searchAPI = api }(searchAPI)
+	searchAPI = c.api
+	_, srv := testServer(t)
+	owner := signIn(t, srv)
+	if code, body := owner("POST", "/api/search-console", string(file)); code != 200 {
+		t.Fatal(code, body)
+	}
+	today := time.Now().UTC()
+	day := today.Format(time.DateOnly)
+	first, last := today.AddDate(0, 0, -9).Format(time.DateOnly), today.AddDate(0, 0, -3).Format(time.DateOnly)
+	_, body := owner("GET", "/api/search?site=example.com&from="+day+"&to="+day, "")
+	if !strings.Contains(body, `"week":{"from":"`+first+`","to":"`+last+`"}`) || !strings.Contains(body, "pragma model") {
+		t.Error(body)
+	}
+	if q := (*asked)[len(*asked)-1]; !strings.Contains(q, `"startDate":"`+first+`"`) || !strings.Contains(q, `"endDate":"`+last+`"`) {
+		t.Error("asked Google for", q)
+	}
+	if _, body := owner("GET", "/api/search?site=example.com&from=2026-01-01&to=2026-01-31", ""); strings.Contains(body, "week") {
+		t.Error(body)
+	}
+}
+
+// A term opens to show its pages, with addresses of the same page as one.
+func TestSearchPages(t *testing.T) {
+	c, asked, file := google(t)
+	defer func(api string) { searchAPI = api }(searchAPI)
+	searchAPI = c.api
+	s, srv := testServer(t)
+	owner := signIn(t, srv)
+	const path = "/api/search/pages?site=example.com&from=2026-01-01&to=2026-01-31&country=CH&term=pragma+model"
+	if code, _ := owner("GET", path, ""); code != 400 {
+		t.Error("answered without a key:", code)
+	}
+	if code, body := owner("POST", "/api/search-console", string(file)); code != 200 {
+		t.Fatal(code, body)
+	}
+	day := time.Date(2025, 5, 1, 0, 0, 0, 0, time.UTC)
+	err := s.Append("events", [][]driver.Value{
+		Event{TS: day, Site: "example.com", Visitor: 1, Path: "/a", Title: "Old"}.row(),
+		Event{TS: day.AddDate(0, 0, 1), Site: "example.com", Visitor: 1, Path: "/a", Title: "New"}.row(),
+		Event{TS: day.AddDate(0, 0, 2), Site: "open.org", Visitor: 1, Path: "/a", Title: "Elsewhere"}.row(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, body := owner("GET", path, "")
+	want := `[{"page":"/a","own":true,"title":"New","clicks":4,"impressions":40,"position":5},` +
+		`{"page":"https://shop.example.com/a/","own":false,"clicks":2,"impressions":5,"position":1},` +
+		`{"page":"/","own":true,"clicks":0,"impressions":4,"position":9}]`
+	if code != 200 || strings.TrimSpace(body) != want {
+		t.Errorf("%d %s\nwant %s", code, body, want)
+	}
+	for _, part := range []string{`{"dimension":"query","operator":"equals","expression":"pragma model"}`, `"expression":"che"`, `"startDate":"2026-01-01"`} {
+		if q := (*asked)[len(*asked)-1]; !strings.Contains(q, part) {
+			t.Errorf("%s is not in %s", part, q)
+		}
+	}
+	// The list of terms and a term's pages are kept apart.
+	if _, body := owner("GET", strings.Replace(path, "/pages", "", 1), ""); !strings.Contains(body, `"term":"pragma model"`) {
+		t.Error(body)
+	}
+	if code, _ := owner("GET", strings.TrimSuffix(path, "pragma+model"), ""); code != 400 {
+		t.Error("took no term:", code)
 	}
 }
