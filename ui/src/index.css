@@ -74,6 +74,11 @@
   html {
     @apply font-sans;
   }
+  /* As shadcn's init --pointer: whatever can be pressed shows a hand. */
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

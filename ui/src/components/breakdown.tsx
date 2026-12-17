@@ -488,7 +488,7 @@ function Tabbed({ label, panels }: { label: string; panels: Panel[] }) {
       <TabsList
         variant="line"
         aria-label={label}
-        className="-ms-2.5 max-w-[calc(100%+--spacing(2.5))] [scrollbar-width:none] justify-start gap-2 overflow-x-auto"
+        className="-ms-2.5 max-w-[calc(100%+--spacing(2.5))] scroll-fade-x [scrollbar-width:none] justify-start gap-2 overflow-x-auto"
       >
         {panels.map((p) => (
           <TabsTrigger
