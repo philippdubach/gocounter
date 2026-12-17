@@ -173,8 +173,9 @@ func TestImportGoatParts(t *testing.T) {
 	load(goatHeader+hit("/a", "2025-01-01T10:20:00Z")+hit("/b", "2025-01-01T10:30:00Z"), importOptions{})
 	expect(2 + 3 + 2)
 
-	// What GoCounter counted itself does not count twice.
-	own := Event{TS: time.Date(2025, 6, 1, 12, 0, 0, 0, time.UTC), Site: "example.com", ViewID: "own", Path: "/"}
+	// What GoCounter counted itself does not count twice, not even within the
+	// same second: the export has no fractions of one.
+	own := Event{TS: time.Date(2025, 6, 1, 12, 0, 0, 466_000_000, time.UTC), Site: "example.com", ViewID: "own", Path: "/"}
 	if err := s.Save("events", own.row()); err != nil {
 		t.Fatal(err)
 	}

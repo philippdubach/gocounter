@@ -93,6 +93,10 @@ func (s *Store) ImportGoatCounter(site string, x *goatExport, overlap bool) (goa
 			if err != nil {
 				return err
 			}
+			if x.step == time.Second {
+				// The export has whole seconds: a hit that both counted lies before ours.
+				since.Time = since.Time.Truncate(time.Second)
+			}
 		}
 		// Totals (those without a view_id) lie at the start of their hour.
 		_, err := tx.Exec(`delete from events where site = ? and imported and ts < ?

@@ -104,10 +104,15 @@
 	// left     the page was left once. What appears now no longer says how fast it
 	//          loaded; only reactions and jumps still count.
 	let timing = 'off'
-	let loaded, speedSent
+	let loaded, speedSent, hiddenAt = Infinity
 	const speed = {}, shown = () => performance.getEntriesByType('navigation')[0]?.activationStart || 0
 	const watch = () => {
 		if (omit.includes('speed') || document.hidden) return // Loaded in the background, at no particular speed.
+		// A script that came late asks whether the page was hidden before; only
+		// Chrome and its kin remember. A page loaded ahead is hidden until shown.
+		for (const e of performance.getEntriesByType('visibility-state'))
+			if (e.name === 'hidden' && (e.startTime > shown() || !shown())) hiddenAt = Math.min(hiddenAt, e.startTime)
+		if (hiddenAt <= 0) return
 		const on = (type, fn, options) => {
 			try {
 				const o = new PerformanceObserver(list => list.getEntries().forEach(fn))
@@ -117,7 +122,7 @@
 		}
 		loaded = view
 		timing = 'loading'
-		on('largest-contentful-paint', e => { if (timing === 'loading') speed.lcp = Math.max(0, e.startTime - shown()) })
+		on('largest-contentful-paint', e => { if (timing === 'loading' && e.startTime < hiddenAt) speed.lcp = Math.max(0, e.startTime - shown()) })
 		// Jumps within a second of each other, for five seconds at most, count as one.
 		let sum = 0, first = 0, last = 0
 		on('layout-shift', e => {
@@ -145,7 +150,7 @@
 		if (timing === 'off' || !loaded) return // Nor for a page that is not counted.
 		readers.forEach(read => read())
 		const end = performance.getEntriesByType('navigation')[0]?.loadEventEnd // 0 until then.
-		if (timing === 'loading' && end > 0) speed.load = Math.max(0, end - shown())
+		if (timing === 'loading' && end > 0 && end < hiddenAt) speed.load = Math.max(0, end - shown())
 		timing = 'left'
 		const now = JSON.stringify(speed)
 		if (now === speedSent || now === '{}') return

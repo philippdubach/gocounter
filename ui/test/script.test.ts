@@ -372,6 +372,38 @@ test("does not measure pages opened in the background or by old browsers", () =>
   assert.ok(!old.log().includes("speed"))
 })
 
+test("a late script knows that the page was hidden before", () => {
+  const speed = (
+    visibility: { name: string; startTime: number }[],
+    activationStart = 0
+  ) => {
+    const b = new Browser({
+      canMeasure: all,
+      navigation: { responseStart: 120, loadEventEnd: 5000, activationStart },
+      visibility,
+    })
+    b.measure(
+      "largest-contentful-paint",
+      { startTime: 3400 },
+      { startTime: 60_000 }
+    )
+    b.hide()
+    return b.sent.find((s) => s.k === "speed")
+  }
+  const hidden = (startTime: number) => ({ name: "hidden", startTime })
+  const visible = (startTime: number) => ({ name: "visible", startTime })
+
+  assert.equal(speed([hidden(0), visible(59_000)]), undefined, "background")
+  const left = speed([visible(0), hidden(4000), visible(59_000)])!
+  assert.equal(left.lcp, 3400)
+  assert.equal(left.load, undefined)
+  assert.equal(left.ttfb, 120)
+  // Loaded ahead, and shown after three seconds.
+  const ahead = speed([hidden(0), visible(3000), hidden(50_000)], 3000)!
+  assert.equal(ahead.lcp, 400)
+  assert.equal(ahead.load, 2000)
+})
+
 test("counts links, downloads and forms only when asked", () => {
   const quiet = new Browser()
   quiet.click({ href: "https://other.org/x" })

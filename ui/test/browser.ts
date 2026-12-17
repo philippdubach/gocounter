@@ -89,6 +89,7 @@ export class Browser {
     hidden = false,
     canMeasure = [] as string[],
     navigation = {} as Entry,
+    visibility = [] as Entry[],
   } = {}) {
     this.canMeasure = canMeasure
     if (hostname) this.location.hostname = hostname
@@ -153,7 +154,14 @@ export class Browser {
       clearTimeout: (n: number) => this.timers.delete(n),
       Date: { now: () => this.now },
       Element: FakeElement,
-      performance: { getEntriesByType: () => [navigation] },
+      performance: { 
+        getEntriesByType: (type: string) =>
+          type === "navigation"
+            ? [navigation]
+            : type === "visibility-state"
+              ? visibility
+              : [],
+      },
       PerformanceObserver: class {
         static supportedEntryTypes = canMeasure
         fn: (list: object) => void
