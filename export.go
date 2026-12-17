@@ -22,10 +22,11 @@ import (
 var exportColumns = []string{"ts", "site", "name", "visitor", "view_id", "path", "title", "ref", "source", "campaign",
 	"browser", "os", "device", "country", "lang", "imported", "seconds", "scroll",
 	"region", "browser_version", "os_version",
-	"detail", "lcp", "inp", "cls", "ttfb"}
+	"detail", "lcp", "inp", "cls", "ttfb",
+	"load", "fields"}
 
 // Exports from before columns were added end earlier.
-var exportWidths = []int{18, 21, len(exportColumns)}
+var exportWidths = []int{18, 21, 26, len(exportColumns)}
 
 // exportWidth is the number of columns, or 0 if the header is not of an export.
 func exportWidth(header []string) int {
@@ -38,13 +39,13 @@ func exportWidth(header []string) int {
 
 func (s *Store) Export(ctx context.Context, site string, w io.Writer) error {
 	rows, err := s.db.QueryContext(ctx, `
-		select e.* exclude (region, browser_version, os_version, detail), g.seconds, g.scroll,
-			e.region, e.browser_version, e.os_version, e.detail, p.lcp, p.inp, p.cls, p.ttfb
+		select e.* exclude (region, browser_version, os_version, detail, fields), g.seconds, g.scroll,
+			e.region, e.browser_version, e.os_version, e.detail, p.lcp, p.inp, p.cls, p.ttfb, p.load, e.fields
 		from events e left join (
 			select view_id, max(seconds) as seconds, max(scroll) as scroll
 			from engagement where site = ? group by view_id
 		) g on g.view_id = e.view_id and e.name = '' left join (
-			select view_id, max(lcp) as lcp, max(inp) as inp, max(cls) as cls, max(ttfb) as ttfb
+			select view_id, max(lcp) as lcp, max(inp) as inp, max(cls) as cls, max(ttfb) as ttfb, max(load) as load
 			from speed where site = ? group by view_id
 		) p on p.view_id = e.view_id and e.name = ''
 		where site = ? order by ts`, site, site, site)
@@ -56,10 +57,10 @@ func (s *Store) Export(ctx context.Context, site string, w io.Writer) error {
 	c.Write(exportColumns) // c.Error reports failed writes.
 	for rows.Next() {
 		var e Event
-		var seconds, scroll, lcp, inp, cls, ttfb sql.NullInt32
+		var seconds, scroll, lcp, inp, cls, ttfb, load sql.NullInt32
 		if err := rows.Scan(&e.TS, &e.Site, &e.Name, &e.Visitor, &e.ViewID, &e.Path, &e.Title, &e.Ref, &e.Source, &e.Campaign,
 			&e.Browser, &e.OS, &e.Device, &e.Country, &e.Lang, &e.Imported, &seconds, &scroll,
-			&e.Region, &e.BrowserVersion, &e.OSVersion, &e.Detail, &lcp, &inp, &cls, &ttfb); err != nil {
+			&e.Region, &e.BrowserVersion, &e.OSVersion, &e.Detail, &lcp, &inp, &cls, &ttfb, &load, &e.Fields); err != nil {
 			return err
 		}
 		num := func(n sql.NullInt32) string {
@@ -71,7 +72,7 @@ func (s *Store) Export(ctx context.Context, site string, w io.Writer) error {
 		c.Write([]string{e.TS.Format(time.RFC3339Nano), e.Site, e.Name, strconv.FormatInt(e.Visitor, 10), e.ViewID, e.Path, e.Title,
 			e.Ref, e.Source, e.Campaign, e.Browser, e.OS, e.Device, e.Country, e.Lang, strconv.FormatBool(e.Imported),
 			num(seconds), num(scroll), e.Region, e.BrowserVersion, e.OSVersion,
-			e.Detail, num(lcp), num(inp), num(cls), num(ttfb)})
+			e.Detail, num(lcp), num(inp), num(cls), num(ttfb), num(load), e.Fields})
 	}
 	c.Flush()
 	return errors.Join(rows.Err(), c.Error())
@@ -147,8 +148,15 @@ func exportedHit(site string, f []string) (e Event, g *Engagement, p *Speed, err
 	}
 	if len(f) > 21 {
 		e.Detail = f[21]
-		if strings.Join(f[22:26], "") != "" {
-			p = &Speed{e.TS, site, e.ViewID, num(f[22]), num(f[23]), num(f[24]), num(f[25])}
+		load := ""
+		if len(f) > 26 {
+			load = f[26]
+			var bad error
+			e.Fields, bad = exportedFields(f[27])
+			err = errors.Join(err, bad)
+		}
+		if strings.Join(f[22:26], "")+load != "" {
+			p = &Speed{e.TS, site, e.ViewID, num(f[22]), num(f[23]), num(f[24]), num(f[25]), num(load)}
 		}
 	}
 	return e, g, p, err

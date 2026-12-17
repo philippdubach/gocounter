@@ -32,6 +32,7 @@ export type Pace = {
   inp: number | null
   cls: number | null
   ttfb: number | null
+  load: number | null
 }
 export type Unit = "hour" | "day" | "week" | "month"
 export type Stats = {
@@ -42,7 +43,7 @@ export type Stats = {
   series: Point[]
   // Details, such as the regions of a country, only come with their filter.
   breakdowns: Record<Exclude<Dimension, Detail>, Row[]> &
-    Partial<Record<Detail, Row[]>>
+    Partial<Record<Detail | Field, Row[]>>
   goals: Goal[]
   goal: string // The one that converted is about; empty without goals.
   notes: Note[]
@@ -129,12 +130,22 @@ export type Detail = (typeof details)[keyof typeof details]
 export const detailOf = (key: FilterKey): Detail | undefined =>
   key in details ? details[key as keyof typeof details] : undefined
 
+// What the site says about its pages, such as field.author.
+export type Field = `field.${string}`
+export const isField = (key: string): key is Field => key.startsWith("field.")
+export const fieldsOf = (stats: Stats) =>
+  Object.keys(stats.breakdowns).filter(isField).sort()
+
 // A view can also be narrowed to the pages that contain a text.
-export type FilterKey = Dimension | "search"
+export type FilterKey = Dimension | Field | "search"
 export type Filter = [FilterKey, string]
 export const filterKeys: FilterKey[] = [...dimensionKeys, "search"]
-export const filterLabel = (key: FilterKey) =>
-  key === "search" ? "Pages containing" : dimensions[key].label
+export const filterLabel = (key: FilterKey) => {
+  if (key === "search") return "Pages containing"
+  if (!isField(key)) return dimensions[key].label
+  const name = key.slice("field.".length).replace(/[-_]+/g, " ").trim()
+  return name.charAt(0).toUpperCase() + name.slice(1)
+}
 
 // The name of a value in a list or filter. A version needs its browser or
 // system, a region the name the server knows.
@@ -144,7 +155,7 @@ export function nameOf(
   filters: Filter[],
   rows?: Row[]
 ) {
-  if (key === "search") return value
+  if (key === "search" || isField(key)) return value
   const within = filters.find(([k]) => detailOf(k) === key)?.[1]
   switch (key) {
     case "region":

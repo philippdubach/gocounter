@@ -81,7 +81,7 @@ func (t *tuples[K]) add(k K) int32 {
 }
 
 type (
-	pageKey   struct{ path, title int32 }
+	pageKey   struct{ path, title, fields int32 }
 	originKey struct{ ref, source, campaign, channel int32 }
 	eventKey  struct{ name, detail int32 } // Both 0 for a view.
 	// country, lang, browser, os, device, region, browserVersion, osVersion
@@ -90,7 +90,7 @@ type (
 
 var profileNames = [8]string{"country", "lang", "browser", "os", "device", "region", "browserVersion", "osVersion"}
 
-type speeds [4]int32 // lcp, inp, cls, ttfb
+type speeds [5]int32 // lcp, inp, cls, ttfb, load
 
 func (a *speeds) merge(b speeds) {
 	for i := range a {
@@ -183,6 +183,8 @@ type siteIndex struct {
 	rows     int
 
 	paths, titles, refs, sources, campaigns, channels, names, details *words
+	pairs, fields                                                     *words    // One field with its value, and all of a hit.
+	pairsOf                                                           [][]int32 // Those in fields.
 	facets                                                            [8]*words // As profileNames.
 	pages                                                             tuples[pageKey]
 	origins                                                           tuples[originKey]
@@ -197,13 +199,14 @@ type queued struct {
 
 func newSiteIndex(site string) *siteIndex {
 	x := &siteIndex{site: site, early: map[uint64]measurement{}}
-	for _, w := range []**words{&x.paths, &x.titles, &x.refs, &x.sources, &x.campaigns, &x.channels, &x.names, &x.details} {
+	for _, w := range []**words{&x.paths, &x.titles, &x.refs, &x.sources, &x.campaigns, &x.channels, &x.names, &x.details, &x.pairs, &x.fields} {
 		*w = newWords()
 	}
 	for i := range x.facets {
 		x.facets[i] = newWords()
 	}
 	x.events.add(eventKey{})
+	x.pairsOf = [][]int32{nil}
 	return x
 }
 
@@ -215,8 +218,16 @@ func viewKey(id string) uint64 {
 	return binary.LittleEndian.Uint64(sum[8:]) // As md5_number_lower has it.
 }
 
-func (x *siteIndex) pageOf(path, title string) int32 {
-	return x.pages.add(pageKey{x.paths.add(path), x.titles.add(title)})
+func (x *siteIndex) pageOf(path, title, fields string) int32 {
+	all := x.fields.add(fields)
+	if int(all) == len(x.pairsOf) {
+		var ids []int32
+		for pair := range strings.SplitSeq(fields, "&") {
+			ids = append(ids, x.pairs.add(pair))
+		}
+		x.pairsOf = append(x.pairsOf, ids)
+	}
+	return x.pages.add(pageKey{x.paths.add(path), x.titles.add(title), all})
 }
 
 func (x *siteIndex) originOf(ref, source, campaign string) int32 {
@@ -440,7 +451,7 @@ func (x *siteIndex) read(ctx context.Context, tx *sql.Tx, limit int) error {
 		return ids, rows.Err()
 	}
 	const profileCols = "country, lang, browser, os, device, region, browser_version, os_version"
-	pages, err := texts("path, title", 2, func(v []string) int32 { return x.pageOf(v[0], v[1]) })
+	pages, err := texts("path, title, fields", 3, func(v []string) int32 { return x.pageOf(v[0], v[1], v[2]) })
 	if err != nil {
 		return err
 	}
@@ -463,17 +474,17 @@ func (x *siteIndex) read(ctx context.Context, tx *sql.Tx, limit int) error {
 		rows, err := tx.QueryContext(ctx, `
 			with e as (
 				select epoch_us(ts) as ts, rowid as seq, visitor, case when view_id = '' then 0 else md5_number_lower(view_id) end as view,
-					hash(path, title) as page, hash(ref, source, campaign) as origin, hash(name, detail) as event, hash(`+profileCols+`) as profile
+					hash(path, title, fields) as page, hash(ref, source, campaign) as origin, hash(name, detail) as event, hash(`+profileCols+`) as profile
 				from events where `+in+` and abs(visitor % ?) = ?
 			), g as (
 				select md5_number_lower(view_id) as view, max(seconds) as seconds, max(scroll) as scroll
 				from engagement where site = ? group by 1
 			), p as (
-				select md5_number_lower(view_id) as view, max(lcp) as lcp, max(inp) as inp, max(cls) as cls, max(ttfb) as ttfb, true as measured
+				select md5_number_lower(view_id) as view, max(lcp) as lcp, max(inp) as inp, max(cls) as cls, max(ttfb) as ttfb, max(load) as load, true as measured
 				from speed where site = ? group by 1
 			)
 			select ts, seq, visitor, e.view, page, origin, event, profile, coalesce(seconds, -1), coalesce(scroll, -1),
-				coalesce(measured, false), coalesce(lcp, -1), coalesce(inp, -1), coalesce(cls, -1), coalesce(ttfb, -1)
+				coalesce(measured, false), coalesce(lcp, -1), coalesce(inp, -1), coalesce(cls, -1), coalesce(ttfb, -1), coalesce(load, -1)
 			from e left join g on e.view = g.view left join p on e.view = p.view`, x.site, x.from, parts, part, x.site, x.site)
 		if err != nil {
 			return err
@@ -485,7 +496,7 @@ func (x *siteIndex) read(ctx context.Context, tx *sql.Tx, limit int) error {
 			var some bool
 			var p speeds
 			if err := rows.Scan(&h.ts, &h.seq, &h.visitor, &h.view, &page, &origin, &event, &profile, &h.seconds, &h.scroll,
-				&some, &p[0], &p[1], &p[2], &p[3]); err != nil {
+				&some, &p[0], &p[1], &p[2], &p[3], &p[4]); err != nil {
 				rows.Close()
 				return err
 			}
@@ -509,7 +520,7 @@ func (x *siteIndex) read(ctx context.Context, tx *sql.Tx, limit int) error {
 func (x *siteIndex) readEarly(ctx context.Context, tx *sql.Tx) error {
 	recent := time.Now().UTC().Add(-time.Hour)
 	for _, table := range measurements {
-		cols := map[string]string{"engagement": "seconds, scroll", "speed": "lcp, inp, cls, ttfb"}[table]
+		cols := map[string]string{"engagement": "seconds, scroll", "speed": "lcp, inp, cls, ttfb, load"}[table]
 		rows, err := tx.QueryContext(ctx, `select ts, site, view_id, `+cols+` from `+table+` where site = ? and ts >= ?
 			and view_id not in (select view_id from events where site = ? and ts >= ? and name = '')`, x.site, recent, x.site, recent.Add(-24*time.Hour))
 		if err != nil {
@@ -576,7 +587,7 @@ func measurementOf(table string, row []driver.Value) (uint64, measurement) {
 		return absent
 	}
 	if table == "speed" {
-		m.speed = &speeds{num(row[3]), num(row[4]), num(row[5]), num(row[6])}
+		m.speed = &speeds{num(row[3]), num(row[4]), num(row[5]), num(row[6]), num(row[7])}
 	} else {
 		m.seconds, m.scroll = num(row[3]), num(row[4])
 	}
@@ -696,7 +707,7 @@ func (x *siteIndex) catchUp() bool {
 func (x *siteIndex) hitOf(row []driver.Value) indexHit {
 	t := func(i int) string { return row[i].(string) } // The order of Event.row.
 	return indexHit{ts: row[0].(time.Time).UnixMicro(), visitor: row[3].(int64), view: viewKey(t(4)),
-		event: x.eventOf(t(2), t(19)), page: x.pageOf(t(5), t(6)), origin: x.originOf(t(7), t(8), t(9)),
+		event: x.eventOf(t(2), t(19)), page: x.pageOf(t(5), t(6), t(20)), origin: x.originOf(t(7), t(8), t(9)),
 		profile: x.profileOf([8]string{t(13), t(14), t(10), t(11), t(12), t(16), t(17), t(18)}), seconds: absent, scroll: absent}
 }
 

@@ -36,13 +36,15 @@ create table if not exists events (
 	region       varchar   default '', -- code, such as CH-ZH
 	browser_version varchar default '',
 	os_version   varchar   default '',
-	detail       varchar   default '' -- of an event, such as the address a link leads to
+	detail       varchar   default '', -- of an event, such as the address a link leads to
+	fields       varchar   default '' -- what the owner says about the page, see fields.go
 );
 -- Databases from before these columns existed. New columns go at the end.
 alter table events add column if not exists region varchar default '';
 alter table events add column if not exists browser_version varchar default '';
 alter table events add column if not exists os_version varchar default '';
 alter table events add column if not exists detail varchar default '';
+alter table events add column if not exists fields varchar default '';
 create table if not exists regions (code varchar primary key, name varchar not null);
 create table if not exists engagement (
 	ts       timestamp not null,
@@ -59,8 +61,10 @@ create table if not exists speed (
 	lcp      integer, -- milliseconds until the largest part was on screen
 	inp      integer, -- milliseconds the slowest reaction to an input took
 	cls      integer, -- how much the page jumped about, times 1000
-	ttfb     integer  -- milliseconds until the server began to answer
+	ttfb     integer, -- milliseconds until the server began to answer
+	load     integer  -- milliseconds until everything was there, pictures too
 );
+alter table speed add column if not exists load integer;
 create table if not exists goals (
 	id       varchar primary key,
 	site     varchar not null,
@@ -90,13 +94,13 @@ type Event struct {
 	Browser, OS, Device, Country, Lang string
 	Imported                           bool
 	Region, BrowserVersion, OSVersion  string
-	Detail                             string
+	Detail, Fields                     string
 }
 
 func (e Event) row() []driver.Value {
 	return []driver.Value{e.TS, e.Site, e.Name, e.Visitor, e.ViewID, e.Path, e.Title,
 		e.Ref, e.Source, e.Campaign, e.Browser, e.OS, e.Device, e.Country, e.Lang, e.Imported,
-		e.Region, e.BrowserVersion, e.OSVersion, e.Detail}
+		e.Region, e.BrowserVersion, e.OSVersion, e.Detail, e.Fields}
 }
 
 type Engagement struct {
@@ -111,14 +115,14 @@ func (e Engagement) row() []driver.Value {
 
 // Speed holds what a browser measured; -1 is what it could not.
 type Speed struct {
-	TS                  time.Time
-	Site, ViewID        string
-	LCP, INP, CLS, TTFB int32
+	TS                        time.Time
+	Site, ViewID              string
+	LCP, INP, CLS, TTFB, Load int32
 }
 
 func (p Speed) row() []driver.Value {
 	row := []driver.Value{p.TS, p.Site, p.ViewID}
-	for _, n := range []int32{p.LCP, p.INP, p.CLS, p.TTFB} {
+	for _, n := range []int32{p.LCP, p.INP, p.CLS, p.TTFB, p.Load} {
 		if n < 0 {
 			row = append(row, nil)
 		} else {

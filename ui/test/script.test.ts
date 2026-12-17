@@ -268,10 +268,42 @@ test("a broken gocounterPage does not stop the counting", () => {
 
 const all = ["largest-contentful-paint", "layout-shift", "event", "first-input"]
 
+test("sends what the site says about the page", () => {
+  const b = new Browser({
+    fields: { author: "Ann", topic: "Go|SQL" },
+    before: `gocounterPage = ({ path }) => path === "/a" ? undefined
+      : { fields: { topic: ["Maps", 3], member: true, author: null } }`,
+  })
+  b.run(`gocounter("signup")`)
+  b.go("/b")
+  b.run(`gocounter("early")`) // The site has not named this page yet.
+  b.wait(200)
+  b.run(`gocounter("signup")`)
+  const first = { author: "Ann", topic: "Go|SQL" }
+  const second = { author: "", topic: "Maps|3", member: "true" }
+  assert.deepEqual(
+    b.sent.filter((s) => "p" in s).map((s) => s.f),
+    [first, first, first, second, second]
+  )
+})
+
+test("says nothing of the load time if the reader left before its end", () => {
+  const navigation = { responseStart: 100, loadEventEnd: 0 }
+  const b = new Browser({ canMeasure: all, navigation })
+  b.hide()
+  b.show()
+  navigation.loadEventEnd = 90_000
+  b.measure("event", { interactionId: 1, duration: 90 })
+  b.hide()
+  const speed = b.sent.filter((s) => s.k === "speed")
+  assert.equal(speed.length, 2)
+  assert.ok(speed.every((s) => s.load === undefined))
+})
+
 test("measures the speed of the page that was loaded", () => {
   const b = new Browser({
     canMeasure: all,
-    navigation: { responseStart: 120 },
+    navigation: { responseStart: 120, loadEventEnd: 1500 },
   })
   b.measure("largest-contentful-paint", { startTime: 400 }, { startTime: 900 })
   // Two groups of jumps: the worse one counts, not their sum.
@@ -296,6 +328,7 @@ test("measures the speed of the page that was loaded", () => {
   assert.equal(speed[0].lcp, 900)
   assert.equal(speed[0].inp, 120)
   assert.equal(speed[0].ttfb, 120)
+  assert.equal(speed[0].load, 1500)
   assert.ok(Math.abs(speed[0].cls! - 0.15) < 1e-9)
 
   b.hide()

@@ -149,9 +149,9 @@ type scan struct {
 	goalEvents [][]bool
 
 	// Which values pass the filters; nil if all do.
-	paths, origins, events, profiles []bool // Of a hit.
-	visits                           []bool // Origins a visit may begin with.
-	entry                            int32  // Path, or any if negative.
+	paths, pages, origins, events, profiles []bool // Of a hit.
+	visits                                  []bool // Origins a visit may begin with.
+	entry                                   int32  // Path, or any if negative.
 }
 
 // tally is what one worker counted.
@@ -164,6 +164,7 @@ type tally struct {
 	depth     [21]int
 
 	page, ref, event, detail, entry, channel, source, campaign *group
+	pair                                                       *group // Of fields.
 	pageViews                                                  []int32
 	pageLCP                                                    [][]int32
 	title                                                      []int32 // By path, with its time.
@@ -173,7 +174,7 @@ type tally struct {
 	profile *group
 	facets  []*group
 
-	pace   [2][4][]int32
+	pace   [2][len(speeds{})][]int32
 	paced  [2]int
 	goals  [][2]int
 	passed []int32 // Hits of the current visitor that pass.
@@ -185,7 +186,7 @@ func (c *scan) newTally() *tally {
 	t := &tally{points: make([]sums, len(c.starts)), converted: make([]int32, len(c.starts)), hours: make([]int32, c.quarters),
 		page: newGroup(n, true), ref: newGroup(len(x.refs.text), false), event: newGroup(len(x.names.text), false),
 		entry: newGroup(n, false), channel: newGroup(len(x.channels.text), true), source: newGroup(len(x.sources.text), true),
-		campaign: newGroup(len(x.campaigns.text), true), profile: newGroup(len(x.profiles.list), false),
+		campaign: newGroup(len(x.campaigns.text), true), pair: newGroup(len(x.pairs.text), true), profile: newGroup(len(x.profiles.list), false),
 		pageViews: make([]int32, n), pageLCP: make([][]int32, n), title: make([]int32, n), titleAt: make([]int64, n), goals: make([][2]int, len(c.goals))}
 	if c.byDetail {
 		t.detail = newGroup(len(x.details.text), false)
@@ -200,7 +201,7 @@ func (c *scan) newTally() *tally {
 }
 
 func (t *tally) groups() []*group {
-	list := append([]*group{t.page, t.ref, t.event, t.entry, t.channel, t.source, t.campaign, t.profile}, t.facets...)
+	list := append([]*group{t.page, t.ref, t.event, t.entry, t.channel, t.source, t.campaign, t.pair, t.profile}, t.facets...)
 	if t.detail != nil {
 		list = append(list, t.detail)
 	}
@@ -263,7 +264,7 @@ func (c *scan) visit(t *tally, g *segment, i, j int32, period int) {
 	}
 	t.passed = t.passed[:0]
 	for k := i; k < j; k++ {
-		if (c.paths == nil || c.paths[x.pages.list[g.page[k]].path]) && (c.origins == nil || c.origins[g.origin[k]]) &&
+		if (c.paths == nil || c.paths[x.pages.list[g.page[k]].path]) && (c.pages == nil || c.pages[g.page[k]]) && (c.origins == nil || c.origins[g.origin[k]]) &&
 			(c.events == nil || c.events[g.event[k]]) && (c.profiles == nil || c.profiles[g.profile[k]]) {
 			t.passed = append(t.passed, k)
 		}
@@ -329,6 +330,12 @@ func (c *scan) visit(t *tally, g *segment, i, j int32, period int) {
 				}
 			}
 		}
+		page := &x.pages.list[g.page[k]]
+		if page.fields != 0 {
+			for _, pair := range x.pairsOf[page.fields] {
+				t.pair.count(pair, me, period, hasWon)
+			}
+		}
 		if !isView {
 			e := x.events.list[event]
 			t.event.count(e.name, me, period, hasWon)
@@ -337,7 +344,7 @@ func (c *scan) visit(t *tally, g *segment, i, j int32, period int) {
 			}
 			continue
 		}
-		path := x.pages.list[g.page[k]].path
+		path := page.path
 		t.page.count(path, me, period, hasWon)
 		total.views++
 		seconds, scroll := g.seconds[k], g.scroll[k]
@@ -379,6 +386,9 @@ func (c *scan) visit(t *tally, g *segment, i, j int32, period int) {
 			t.channel.read(began.channel, seconds, finished)
 			t.source.read(began.source, seconds, finished)
 			t.campaign.read(began.campaign, seconds, finished)
+			for _, pair := range x.pairsOf[page.fields] {
+				t.pair.read(pair, seconds, finished)
+			}
 			if c.byPage {
 				t.depth[scroll/5]++
 			}
@@ -436,6 +446,11 @@ func (x *siteIndex) prepare(q Query, goals []Goal, open string) *scan {
 		return math.MaxInt32 // No hit has it.
 	}
 	for name, value := range q.Filters {
+		if pair, ok := filteredPair(name, value); ok {
+			v := id(x.pairs, pair)
+			pass(&c.pages, len(x.pages.list), func(i int) bool { return slices.Contains(x.pairsOf[x.pages.list[i].fields], v) })
+			continue
+		}
 		switch name {
 		case "page":
 			v := id(x.paths, value)
@@ -611,7 +626,7 @@ func (x *siteIndex) stats(ctx context.Context, q Query, st *Stats) error {
 	}
 	for p, to := range []*Pace{cur: &st.Pace, prev: &st.PrevPace} {
 		of := &t.pace[p]
-		*to = Pace{Views: t.paced[p], LCP: quantile(of[0], 0.75), INP: quantile(of[1], 0.75), CLS: quantile(of[2], 0.75), TTFB: quantile(of[3], 0.75)}
+		*to = Pace{Views: t.paced[p], LCP: quantile(of[0], 0.75), INP: quantile(of[1], 0.75), CLS: quantile(of[2], 0.75), TTFB: quantile(of[3], 0.75), Load: quantile(of[4], 0.75)}
 		if to.CLS != nil {
 			*to.CLS /= 1000
 		}
@@ -644,6 +659,7 @@ func (x *siteIndex) stats(ctx context.Context, q Query, st *Stats) error {
 	for i, f := range c.facets {
 		put(profileNames[f], t.facets[i], x.facets[f], true)
 	}
+	st.putFields(t.pair.rows(x.pairs, false, math.MaxInt))
 	return nil
 }
 

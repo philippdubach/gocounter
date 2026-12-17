@@ -18,21 +18,29 @@ import type { View } from "@/lib/view"
 const time = (ms: number) =>
   ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`
 
+const goodLCP = 2500
+
 // The limits are those of web.dev/articles/vitals.
 const measures: {
   key: Exclude<keyof Pace, "views">
   label: string
   hint: string
-  good: number
-  poor: number
+  good?: number // Google has no limits for all of them.
+  poor?: number
   format: (v: number) => string
 }[] = [
   {
     key: "lcp",
     label: "Main content appears",
     hint: "Largest Contentful Paint (LCP)",
-    good: 2500,
+    good: goodLCP,
     poor: 4000,
+    format: time,
+  },
+  {
+    key: "load",
+    label: "Everything has loaded",
+    hint: "The load event, after all pictures and scripts of the page",
     format: time,
   },
   {
@@ -67,11 +75,12 @@ const ratings = {
   poor: { label: "Poor", icon: CircleXIcon, color: "text-destructive" },
 } satisfies Record<string, { label: string; icon: LucideIcon; color: string }>
 
-const rate = (v: number, m: { good: number; poor: number }) =>
-  ratings[v <= m.good ? "good" : v <= m.poor ? "fair" : "poor"]
+const rate = (v: number, good: number, poor: number) =>
+  ratings[v <= good ? "good" : v <= poor ? "fair" : "poor"]
 
 function Rated({ v, m }: { v: number; m: (typeof measures)[number] }) {
-  const { label, icon: Icon, color } = rate(v, m)
+  if (m.good === undefined || m.poor === undefined) return m.format(v)
+  const { label, icon: Icon, color } = rate(v, m.good, m.poor)
   return (
     <span className="inline-flex items-center gap-1.5">
       <Icon aria-label={label} className={`size-4 ${color}`} />
@@ -94,7 +103,7 @@ export function Speed({ stats, view }: { stats: Stats; view: View }) {
     )
   }
   const slow = breakdowns.page
-    .filter((r) => r.lcp !== undefined && r.lcp > measures[0].good)
+    .filter((r) => r.lcp !== undefined && r.lcp > goodLCP)
     .sort((a, b) => b.lcp! - a.lcp!)
     .slice(0, 4)
   return (

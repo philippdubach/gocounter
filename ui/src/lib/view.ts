@@ -2,6 +2,7 @@ import { useMemo, useSyncExternalStore } from "react"
 import {
   detailOf,
   filterKeys,
+  isField,
   readPeriod,
   ymd,
   type Filter,
@@ -55,7 +56,7 @@ export function hrefWith(params: Record<string, string>) {
 }
 
 const dropFilters = (q: URLSearchParams) =>
-  filterKeys.forEach((k) => q.delete("f." + k))
+  [...q.keys()].filter((k) => k.startsWith("f.")).forEach((k) => q.delete(k))
 
 const dropPeriod = (q: URLSearchParams) =>
   // The unit was chosen for the old period.
@@ -108,7 +109,10 @@ export function useView(sites: string[]): View {
       period: readPeriod(q, today),
       unit: q.get("unit"),
       goal: q.get("goal"),
-      filters: filterKeys.flatMap((k): Filter[] => {
+      filters: [
+        ...filterKeys,
+        ...new Set([...q.keys()].map((k) => k.slice(2)).filter(isField)),
+      ].flatMap((k): Filter[] => {
         const v = q.get("f." + k)
         return v === null ? [] : [[k, v]]
       }),

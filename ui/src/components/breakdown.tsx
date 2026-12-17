@@ -19,12 +19,15 @@ import {
   change,
   count,
   detailOf,
-  dimensions,
   duration,
+  fieldsOf,
+  filterLabel,
+  isField,
   nameOf,
   percent,
   share,
   type Dimension,
+  type Field,
   type Row,
   type Stats,
 } from "@/lib/stats"
@@ -35,7 +38,12 @@ const WorldMap = lazy(() => import("@/components/world-map"))
 const head = "h-8 px-2 text-right font-normal text-muted-foreground"
 const cell = "w-px px-2 py-0.5 text-right tabular-nums"
 
-const withReading: Dimension[] = ["page", "channel", "source", "campaign"]
+const withReading: (Dimension | Field)[] = [
+  "page",
+  "channel",
+  "source",
+  "campaign",
+]
 
 // One list of values. Pages and sources also show how well they were read, and
 // with a goal, every list shows how many of its visitors reached it.
@@ -45,7 +53,7 @@ function Breakdown({
   view,
   initial,
 }: {
-  dim: Dimension
+  dim: Dimension | Field
   stats: Stats
   view: View
   initial: number
@@ -54,7 +62,8 @@ function Breakdown({
   const goal = stats.goals.find((g) => g.id === stats.goal)
   const [all, setAll] = useState(false)
   // On a phone there is room for one column besides visitors: the goal, if any.
-  const reading = withReading.includes(dim) && stats.totals.seconds !== null
+  const reading =
+    (isField(dim) || withReading.includes(dim)) && stats.totals.seconds !== null
   if (!rows.length) {
     return (
       <p className="py-6 text-sm text-muted-foreground">
@@ -72,7 +81,7 @@ function Breakdown({
         <TableHeader className="[&_tr]:border-0">
           <TableRow className="hover:bg-transparent">
             <TableHead className={head + " pl-0 text-left"}>
-              <span className="sr-only">{dimensions[dim].label}</span>
+              <span className="sr-only">{filterLabel(dim)}</span>
             </TableHead>
             <TableHead className={head}>Visitors</TableHead>
             <TableHead className={head + " max-sm:hidden"}>Change</TableHead>
@@ -246,6 +255,23 @@ export function Pages({ stats, view }: Props) {
           content: <Compare key={view.site} stats={stats} view={view} />,
         },
       ]}
+    />
+  )
+}
+
+// What the site says about its pages, if it says anything.
+export function Fields({ stats, view }: Props) {
+  const fields = fieldsOf(stats)
+  if (!fields.length) return null
+  return (
+    <Tabbed
+      label="Fields"
+      panels={fields.map((field) => ({
+        label: filterLabel(field),
+        content: (
+          <Breakdown dim={field} stats={stats} view={view} initial={7} />
+        ),
+      }))}
     />
   )
 }

@@ -43,6 +43,8 @@ type Sent = {
   inp?: number
   cls?: number
   ttfb?: number
+  load?: number
+  f?: Record<string, string>
   d?: number
   y?: number
 }
@@ -80,6 +82,7 @@ export class Browser {
     params = "",
     before = "",
     track = "",
+    fields = {} as Record<string, string>,
     hidden = false,
     canMeasure = [] as string[],
     navigation = {} as Entry,
@@ -99,6 +102,10 @@ export class Browser {
     this.document = Object.assign(new Target(), {
       currentScript: {
         src: "https://stats.example.com/script.js",
+        attributes: Object.entries(fields).map(([name, value]) => ({
+          name: `data-field-${name}`,
+          value,
+        })),
         dataset: {
           site: "example.com",
           ...(params && { params }),

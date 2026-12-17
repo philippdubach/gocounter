@@ -57,14 +57,37 @@ docker run --rm -v gocounter_data:/data -v ./access.log:/access.log:ro ghcr.io/p
   ```
 
   On a page for missing addresses, `gocounterPage = () => ({ path: '/404' })` puts them all together.
+- Say more about a page, such as its author or topic: see [Custom fields](#custom-fields).
 - Leave yourself out: start the server with `-ignore-ip` and your address, or run `localStorage.setItem('gocounter-skip', '1')` in the browser console on your site.
 - Local addresses are ignored unless the script tag has `data-allow-local`.
 
 Bots are not counted, nor are visits from the addresses in `spammers.txt`, a [public list](https://github.com/matomo-org/referrer-spam-list) of sites that send fake visits. To update the list, replace the file and build again.
 
+### Custom fields
+
+Say what you like about a page or its reader, and the dashboard shows visitors, reading time and goals for each value:
+
+```html
+<script defer src="https://stats.example.com/script.js" data-site="example.com"
+  data-field-author="Ann Meier" data-field-topic="Maps|Data"></script>
+```
+
+- `|` separates several values. The visitor then counts for each of them.
+- Click a value to see only those visits. Events on the page have its fields too, so you can see which author's readers sign up.
+- In a single-page app, or if JavaScript knows the value, use `gocounterPage`, which adds to the fields of the script tag:
+
+  ```html
+  <script>
+    gocounterPage = () => ({ fields: { topic: ['Maps', 'Data'], member: isSignedIn() ? 'yes' : 'no' } })
+  </script>
+  ```
+
+- A page can have up to 20 values, and the dashboard shows the 12 fields with the most visitors. Fields begin to count when you add them, not for earlier visits.
+- Don't send names, email addresses or customer numbers of your readers. GoCounter stores fields as they are, and guests of a public site see them.
+
 ## Count without the script
 
-**A picture**, for readers without JavaScript. It cannot measure reading time. `path` is required; `title`, `ref`, `source` and `campaign` are optional. Inside `noscript`, nobody counts twice:
+**A picture**, for readers without JavaScript. It cannot measure reading time. `path` is required; `title`, `ref`, `source`, `campaign` and fields, such as `field.author=Ann`, are optional. Inside `noscript`, nobody counts twice:
 
 ```html
 <noscript><img src="https://stats.example.com/pixel.gif?site=example.com&path=/about" alt=""></noscript>
@@ -78,7 +101,7 @@ curl https://stats.example.com/api/hits \
   -d '{"site": "example.com", "hits": [{"path": "/buy", "event": "paid", "ip": "192.0.2.7", "userAgent": "Mozilla/5.0 …"}]}'
 ```
 
-Up to 1000 hits per request; if one is wrong, none is counted. Each needs a `path`. Optional are `title`, `event` (without it, the hit is a page view), `detail` of the event, `ref`, `source`, `campaign`, `language`, `width` and `time` (such as `2026-12-15T10:00:00Z`). To tell visitors apart, send `ip` and `userAgent`, which also joins the hit to what the script counted that day, or a `visitor` id of your own. With none of them, every hit is a new visitor.
+Up to 1000 hits per request; if one is wrong, none is counted. Each needs a `path`. Optional are `title`, `event` (without it, the hit is a page view), `detail` of the event, `ref`, `source`, `campaign`, `fields` (such as `{"author": "Ann"}`), `language`, `width` and `time` (such as `2026-12-15T10:00:00Z`). To tell visitors apart, send `ip` and `userAgent`, which also joins the hit to what the script counted that day, or a `visitor` id of your own. With none of them, every hit is a new visitor.
 
 **From log files** of nginx and Apache (common and combined format) or Caddy (JSON), also gzipped. Stop the server, then:
 
@@ -180,7 +203,7 @@ What is different about imported hits:
 - **From JSON**, someone who reads three pages counts as three visitors, as in GoatCounter. Visitors therefore drop where GoCounter's own count begins. Bounce rate and entry pages are unknown.
 - **From JSON**, the numbers for each page, browser, country and so on are exact, but GoatCounter does not say which belong together. If you filter by two of them, such as Firefox and Germany, the result is an estimate.
 - **From CSV**, languages are missing.
-- **From both**, reading times, page speed and the names in `utm_campaign` are missing; `utm_source` is there as the source.
+- **From both**, reading times, page speed, fields and the names in `utm_campaign` are missing; `utm_source` is there as the source.
 
 ## What the numbers mean
 
@@ -189,7 +212,7 @@ What is different about imported hits:
 - **Finished**: 90% of the article was on screen and the reader stayed at least 10 seconds. The script measures the page's only `<article>`, or the whole page if there are none or several.
 - **Goal**: visitors who reached it, each counted once a day. The share beside a source or page means those of its visitors who reached the goal the same day. If someone returns on another day to sign up, GoCounter cannot connect the two visits.
 - **Channel**: sources in groups, such as Search, Social, Newsletters and AI assistants. The list is in `channels.go`. Many apps and some assistants don't say where a click came from; those visits are under "Direct or unknown".
-- **Page speed**: three of four views were this fast or faster. The green, yellow and red marks follow Google's limits. Browsers differ in what they measure, and only the first page of a visit is measured.
+- **Page speed**: three of four views were this fast or faster. The green, yellow and red marks follow Google's limits. "Everything has loaded" is the time until the last picture and script were there; Google has no limit for it, and readers who left earlier are not in it. Browsers differ in what they measure, and only the first page of a visit is measured.
 - **Busiest times**: views in an average week, in your browser's time zone.
 - **Source**: how the visit began. A filter on "Hacker News" includes every page those visitors read that day.
 

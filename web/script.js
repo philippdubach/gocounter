@@ -14,6 +14,11 @@
 	// Query parameters that make a different page: data-params="id,page".
 	const params = (script.dataset.params || '').split(',').map(p => p.trim()).filter(Boolean)
 
+	// What the owner says about the page: data-field-author="Ann". | separates several values.
+	const given = {}
+	for (const {name, value} of script.attributes)
+		if (name.startsWith('data-field-')) given[name.slice(11)] = value
+
 	const idleAfter = 60_000 // Stop counting reading time after this long without input.
 
 	// waiting  prerendered and not shown yet. Nothing is sent.
@@ -25,7 +30,7 @@
 	//
 	// Hidden, idle and left are not states here: the browser and the clock know.
 	let state = 'waiting'
-	let view, address, page, title, canonical, seconds, scroll, sent, lastInput, lastTick, settling
+	let view, address, page, title, fields, canonical, seconds, scroll, sent, lastInput, lastTick, settling
 
 	const send = data => {
 		const body = JSON.stringify({s: site, v: view, ...data})
@@ -55,13 +60,19 @@
 		return here()
 	}
 
-	// The site can change what is counted: gocounterPage = ({path, title}) => ({path: '/404'}).
+	// The site can change what is counted: gocounterPage = ({path, title}) => ({path: '/404'}),
+	// or say more about the page: ({fields: {author: 'Ann', topic: ['Go', 'SQL']}}).
 	// What it leaves out stays as it is; false means not to count the page.
 	const custom = () => {
 		let own
 		try { own = window.gocounterPage?.({path: page, title: document.title}) } catch {}
 		if (own?.path) page = String(own.path)
 		title = own?.title ? String(own.title) : document.title
+		fields = {...given}
+		try {
+			for (const [name, value] of Object.entries(own?.fields || {}))
+				fields[name] = Array.isArray(value) ? value.join('|') : String(value ?? '')
+		} catch {}
 		return own !== false
 	}
 
@@ -78,7 +89,7 @@
 	}
 
 	// How fast the page was, in the browser's own terms: milliseconds until its
-	// largest part was on screen (lcp), the slowest reaction to an input (inp), how
+	// largest part was on screen (lcp) and everything had loaded (load), the slowest reaction to an input (inp), how
 	// far things jumped about (cls), and the server's first answer (ttfb). Only for
 	// the page that was loaded, not for moves within an app.
 	//
@@ -127,6 +138,8 @@
 	const sendSpeed = () => {
 		if (timing === 'off' || !loaded) return // Nor for a page that is not counted.
 		readers.forEach(read => read())
+		const end = performance.getEntriesByType('navigation')[0]?.loadEventEnd // 0 until then.
+		if (timing === 'loading' && end > 0) speed.load = Math.max(0, end - shown())
 		timing = 'left'
 		const now = JSON.stringify(speed)
 		if (now === speedSent || now === '{}') return
@@ -157,7 +170,7 @@
 		seconds = scroll = 0
 		sent = ''
 		lastInput = lastTick = Date.now()
-		if (counted) send({k: 'view', p: page, t: title, r: ref, w: innerWidth,
+		if (counted) send({k: 'view', p: page, t: title, f: fields, r: ref, w: innerWidth,
 			us: q.get('utm_source') || q.get('ref') || '', uc: q.get('utm_campaign') || ''})
 	}
 
@@ -195,7 +208,7 @@
 	window.gocounter = (name, detail) => {
 		if (!view || !name) return
 		const same = here() === address
-		send({k: 'event', n: String(name), x: String(detail ?? ''), p: same ? page : here(), t: same ? title : document.title, w: innerWidth})
+		send({k: 'event', n: String(name), x: String(detail ?? ''), p: same ? page : here(), t: same ? title : document.title, f: same ? fields : given, w: innerWidth})
 	}
 	document.addEventListener('click', e => {
 		const el = e.target instanceof Element && e.target.closest('[data-gocounter-event]')

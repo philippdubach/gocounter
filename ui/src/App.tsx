@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { Pages, Panels } from "@/components/breakdown"
+import { Fields, Pages, Panels } from "@/components/breakdown"
 import { Failure } from "@/components/failure"
 import { Login } from "@/components/login"
 import { MetricsChart } from "@/components/metrics-chart"
@@ -189,6 +189,7 @@ function Content({
           ) : (
             <Pages {...props} />
           )}
+          <Fields {...props} />
           <Panels {...props} />
         </div>
       )

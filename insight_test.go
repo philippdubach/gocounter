@@ -191,14 +191,14 @@ func TestSpeedAndDepth(t *testing.T) {
 			path = "/slow"
 		}
 		post(t, srv, "1.1.1.1", "", `{"k":"view","s":"example.com","v":"`+view(i)+`","p":"`+path+`"}`)
-		post(t, srv, "1.1.1.1", "", fmt.Sprintf(`{"k":"speed","s":"example.com","v":%q,"lcp":%d,"cls":0.05,"ttfb":100.4}`, view(i), 1000*(i+1)))
+		post(t, srv, "1.1.1.1", "", fmt.Sprintf(`{"k":"speed","s":"example.com","v":%q,"lcp":%d,"cls":0.05,"ttfb":100.4,"load":%d}`, view(i), 1000*(i+1), 2000*(i+1)))
 		post(t, srv, "1.1.1.1", "", fmt.Sprintf(`{"k":"engage","s":"example.com","v":%q,"d":20,"y":%d}`, view(i), []int{0, 50, 52, 100}[i]))
 	}
 	// Sent again later, with more known; and nonsense.
 	post(t, srv, "1.1.1.1", "", `{"k":"speed","s":"example.com","v":"`+view(0)+`","lcp":1000,"inp":80,"cls":0.2,"ttfb":100.4}`)
 	post(t, srv, "1.1.1.1", "", `{"k":"speed","s":"example.com","v":"`+view(9)+`","lcp":1e300,"inp":-5}`)
 	st := stats(t, s, nil)
-	if p := st.Pace; p.Views != 4 || *p.LCP != 3250 || *p.INP != 80 || math.Abs(*p.CLS-0.0875) > 1e-9 || *p.TTFB != 100 {
+	if p := st.Pace; p.Views != 4 || *p.LCP != 3250 || *p.INP != 80 || math.Abs(*p.CLS-0.0875) > 1e-9 || *p.TTFB != 100 || *p.Load != 6500 {
 		b, _ := json.Marshal(p)
 		t.Errorf("pace: %s", b)
 	}
@@ -222,7 +222,7 @@ func TestSpeedAndDepth(t *testing.T) {
 	if n, err := other.Restore("example.com", strings.NewReader(file), false); n != 4 || err != nil {
 		t.Fatal(n, err)
 	}
-	if a, b := stats(t, s, nil).Pace, stats(t, other, nil).Pace; *a.LCP != *b.LCP || *a.INP != *b.INP || *a.CLS != *b.CLS {
+	if a, b := stats(t, s, nil).Pace, stats(t, other, nil).Pace; *a.LCP != *b.LCP || *a.INP != *b.INP || *a.CLS != *b.CLS || *a.Load != *b.Load {
 		t.Error("speed differs after restoring")
 	}
 	if _, err := s.DeletePage(context.Background(), "example.com", "/slow"); err != nil {

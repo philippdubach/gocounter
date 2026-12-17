@@ -20,6 +20,7 @@ Web analytics in one Go program with a DuckDB file. `docs/guide.md` says how to 
 | `export.go` | CSV export, and restoring it |
 | `channels.go` | Groups of sources |
 | `goals.go` | Goals and notes |
+| `fields.go` | Custom fields of a page, such as its author |
 | `compare.go` | First days of several pages |
 | `search.go` | Search terms from Google Search Console |
 | `mail.go`, `mail.html` | Weekly report and alerts |

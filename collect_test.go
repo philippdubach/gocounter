@@ -49,7 +49,7 @@ func events(t *testing.T, s *Store) []Event {
 	for rows.Next() {
 		var e Event
 		if err := rows.Scan(&e.TS, &e.Site, &e.Name, &e.Visitor, &e.ViewID, &e.Path, &e.Title, &e.Ref, &e.Source, &e.Campaign, &e.Browser,
-			&e.OS, &e.Device, &e.Country, &e.Lang, &e.Imported, &e.Region, &e.BrowserVersion, &e.OSVersion, &e.Detail); err != nil {
+			&e.OS, &e.Device, &e.Country, &e.Lang, &e.Imported, &e.Region, &e.BrowserVersion, &e.OSVersion, &e.Detail, &e.Fields); err != nil {
 			t.Fatal(err)
 		}
 		out = append(out, e)
@@ -403,7 +403,7 @@ func TestSearchAndUnits(t *testing.T) {
 	}
 }
 
-// A database and an export from before regions and versions were stored.
+// A database and an export from before some columns were there.
 func TestOlderFiles(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "old.duckdb")
 	s, err := OpenStore(path)
@@ -414,8 +414,8 @@ func TestOlderFiles(t *testing.T) {
 	if err := s.Append("events", [][]driver.Value{old.row()}); err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []string{"region", "browser_version", "os_version", "detail"} {
-		if _, err := s.db.Exec(`alter table events drop column ` + c); err != nil {
+	for _, c := range []string{"events drop region", "events drop browser_version", "events drop os_version", "events drop detail", "events drop fields", "speed drop load"} {
+		if _, err := s.db.Exec(`alter table ` + c); err != nil {
 			t.Fatal(err)
 		}
 	}

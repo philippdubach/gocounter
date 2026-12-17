@@ -6,7 +6,7 @@ A modern, privacy-friendly rebuild of [GoatCounter](https://github.com/arp242/go
 
 - No cookies. IP addresses and full user agents are never stored, and visitor ids change every day.
 - You host it yourself: one program and one [DuckDB](https://duckdb.org) file.
-- It counts page views, reading time, events, goals and page speed.
+- It counts page views, reading time, events, goals and page speed, and compares authors, topics or any other field you add.
 - It imports your GoatCounter history.
 
 ## Screenshots

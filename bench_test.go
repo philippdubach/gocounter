@@ -49,13 +49,14 @@ func benchStore(b *testing.B) *Store {
 			case when who % 3 = 0 then 'site' || (who % 200) || '.com' else '' end,
 			case when who % 50 = 0 then 'campaign ' || (who % 7) else '' end,
 			'Browser ' || (who % 6), 'OS ' || (who % 5), ['phone', 'tablet', 'desktop'][(1 + who % 3)::int],
-			chr((65 + who % 11)::int) || chr((65 + who % 9)::int), 'l' || (who % 30), false, 'R-' || (who % 90), (who % 12)::varchar, (who % 9)::varchar, ''
+			chr((65 + who % 11)::int) || chr((65 + who % 9)::int), 'l' || (who % 30), false, 'R-' || (who % 90), (who % 12)::varchar, (who % 9)::varchar, '',
+			'author=Author+' || (500 * r * r * r)::int % 7 || '&topic=Topic+' || (500 * r * r * r)::int % 20
 		from gen order by i`, `
 		insert into engagement
 		select e.ts + to_seconds(k * 20), site, view_id, (k * (hash(view_id) % 90))::int, (hash(view_id, k) % 101)::int
 		from events e, range(1, 3) t(k) where name = '' and hash(view_id, k) % 10 < 7 order by 1`, `
 		insert into speed
-		select ts + to_seconds(5), site, view_id, 500 + (hash(view_id) % 4000)::int, (hash(view_id, 5) % 400)::int, (hash(view_id, 6) % 300)::int, (hash(view_id, 7) % 900)::int
+		select ts + to_seconds(5), site, view_id, 500 + (hash(view_id) % 4000)::int, (hash(view_id, 5) % 400)::int, (hash(view_id, 6) % 300)::int, (hash(view_id, 7) % 900)::int, 700 + (hash(view_id) % 9000)::int
 		from events where name = '' and hash(view_id, 8) % 10 < 7 order by 1`, `
 		insert into goals values ('goal', 'example.com', 'Event 3', 'event', 'event 3', now()::timestamp)`,
 		`drop table gen`, `checkpoint`} {

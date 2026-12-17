@@ -49,11 +49,14 @@ type hit struct {
 	Seconds  int     `json:"d"`
 	Scroll   int     `json:"y"`
 	Detail   string  `json:"x"` // Of an event.
+	// What the owner says about the page. | separates several values.
+	Fields map[string]string `json:"f"`
 	// Of a page's speed; missing if the browser could not measure it.
 	LCP  *float64 `json:"lcp"`
 	INP  *float64 `json:"inp"`
 	CLS  *float64 `json:"cls"`
 	TTFB *float64 `json:"ttfb"`
+	Load *float64 `json:"load"`
 }
 
 // measured rounds what a browser sent. Anyone can send anything, so values no
@@ -148,7 +151,7 @@ func (in *Ingest) save(h hit, origin string, from sender) (code int, err error) 
 		}
 		const most = 10 * 60 * 1000
 		err = in.store.Save("speed", Speed{now, h.Site, h.ViewID,
-			measured(h.LCP, 1, most), measured(h.INP, 1, most), measured(h.CLS, 1000, 100_000), measured(h.TTFB, 1, most)}.row())
+			measured(h.LCP, 1, most), measured(h.INP, 1, most), measured(h.CLS, 1000, 100_000), measured(h.TTFB, 1, most), measured(h.Load, 1, most)}.row())
 	default:
 		if err := h.check(); err != nil {
 			return http.StatusBadRequest, err
@@ -222,7 +225,7 @@ func parsePrefixes(list string) (out []netip.Prefix, err error) {
 // -omit leaves out. Only here are the address and the user agent used.
 func (in *Ingest) event(ts time.Time, h hit, from sender) (Event, error) {
 	e := Event{TS: ts, Site: h.Site, Name: clip(h.Name, 200), ViewID: h.ViewID,
-		Path: clip(h.Path, maxPath), Title: clip(h.Title, 500), Campaign: clip(h.Campaign, 200)}
+		Path: clip(h.Path, maxPath), Title: clip(h.Title, 500), Campaign: clip(h.Campaign, 200), Fields: sentFields(h.Fields)}
 	if h.Name != "" {
 		e.Detail = clip(h.Detail, 500)
 	}

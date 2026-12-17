@@ -31,8 +31,14 @@ func (in *Ingest) Pixel(w http.ResponseWriter, r *http.Request) {
 		code = http.StatusTooManyRequests
 	case isbot.Is(isbot.Bot(r)) || in.ignored(ip):
 	default:
+		fields := map[string]string{}
+		for name := range q {
+			if field, ok := strings.CutPrefix(name, fieldFilter); ok {
+				fields[field] = q.Get(name)
+			}
+		}
 		h := hit{Kind: kindView, Site: q.Get("site"), ViewID: newViewID(), Path: q.Get("path"), Title: q.Get("title"),
-			Ref: q.Get("ref"), Source: q.Get("source"), Campaign: q.Get("campaign")}
+			Ref: q.Get("ref"), Source: q.Get("source"), Campaign: q.Get("campaign"), Fields: fields}
 		// Browsers send no Origin with pictures, but most say which site shows it.
 		var err error
 		if code, err = in.save(h, r.Referer(), requestSender(r, ip)); err != nil {
@@ -64,6 +70,8 @@ type apiHit struct {
 	Visitor   string    `json:"visitor"`
 	Width     int       `json:"width"`
 	Time      time.Time `json:"time"` // Now, if missing.
+	// Such as {"author": "Ann"}; | separates several values.
+	Fields map[string]string `json:"fields"`
 }
 
 const maxAPIHits = 1000
@@ -102,7 +110,7 @@ func (in *Ingest) API(w http.ResponseWriter, r *http.Request) {
 	var rows [][]driver.Value
 	for i, a := range req.Hits {
 		h := hit{Kind: kindView, Site: req.Site, ViewID: newViewID(), Path: a.Path, Title: a.Title, Name: a.Event, Detail: a.Detail,
-			Ref: a.Ref, Source: a.Source, Campaign: a.Campaign, Width: a.Width}
+			Ref: a.Ref, Source: a.Source, Campaign: a.Campaign, Width: a.Width, Fields: a.Fields}
 		if a.Event != "" {
 			h.Kind = kindEvent
 		}

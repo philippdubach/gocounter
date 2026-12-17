@@ -23,7 +23,8 @@ import { exportSite } from "@/lib/actions"
 import {
   count,
   dimensionKeys,
-  dimensions,
+  fieldsOf,
+  filterLabel,
   nameOf,
   presets,
   type Stats,
@@ -74,7 +75,9 @@ export function Palette({
     (theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches)
 
   // Before typing, show a few suggestions; typing searches every value.
-  const dims = search ? dimensionKeys : (["page", "source"] as const)
+  const dims = search
+    ? [...dimensionKeys, ...(stats ? fieldsOf(stats) : [])]
+    : (["page", "source"] as const)
   const text = search.trim()
   const limit = search ? Infinity : 4
 
@@ -102,14 +105,14 @@ export function Palette({
             const rows = (stats?.breakdowns[dim] ?? []).slice(0, limit)
             if (!rows.length) return null
             return (
-              <CommandGroup key={dim} heading={dimensions[dim].label}>
+              <CommandGroup key={dim} heading={filterLabel(dim)}>
                 {rows.map((r) => {
                   const name = nameOf(dim, r.value, view.filters, rows)
                   return (
                     <CommandItem
                       key={r.value}
                       value={`${dim} ${r.value}`}
-                      keywords={[name, r.title ?? "", dimensions[dim].label]}
+                      keywords={[name, r.title ?? "", filterLabel(dim)]}
                       onSelect={run(() => view.setFilter(dim, r.value))}
                     >
                       <span className="truncate">{r.title || name}</span>

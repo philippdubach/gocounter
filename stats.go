@@ -55,7 +55,7 @@ type Row struct {
 	Visitors int    `json:"visitors"`
 	Previous int    `json:"previous"`
 	Views    int    `json:"views,omitempty"` // Only for pages.
-	// Only for pages and for where visits came from.
+	// Only for pages, fields and where visits came from.
 	Seconds  *float64 `json:"seconds,omitempty"`
 	Finished *float64 `json:"finished,omitempty"`
 	// How many of the visitors reached the goal that day.
@@ -70,6 +70,7 @@ type Pace struct {
 	INP   *float64 `json:"inp"`
 	CLS   *float64 `json:"cls"`
 	TTFB  *float64 `json:"ttfb"`
+	Load  *float64 `json:"load"`
 }
 
 const paceSample = 200_000
@@ -170,7 +171,7 @@ func ParseQuery(r *http.Request, now time.Time) (Query, error) {
 			q.Search = strings.TrimSpace(vals[0])
 			continue
 		}
-		if _, ok := breakdowns[name]; !ok {
+		if _, ok := breakdowns[name]; !ok && !strings.HasPrefix(name, fieldFilter) {
 			return q, fmt.Errorf("unknown filter %q", name)
 		}
 		q.Filters[name] = vals[0]
@@ -281,6 +282,7 @@ func (s *Store) nameRegions(ctx context.Context, st *Stats) error {
 //	people  how many visitors have each profile
 //	sample  the views whose speed is known, or some of them if there are very many
 //	pace    those of them in fact
+//	tagged  which fields, each a name with a value, belong together
 //	origins which channel, source and campaign belong together
 //	reached who reached which goal, and when first, whatever the filters
 //	won     the hits that pass the filters, of visitors who reached the open goal;
@@ -295,7 +297,7 @@ func (s *Store) statsSQL(ctx context.Context, q Query) (*Stats, error) {
 	defer conn.ExecContext(context.WithoutCancel(ctx), `
 		drop table if exists temp.visit; drop table if exists temp.fact; drop table if exists temp.reading;
 		drop table if exists temp.profile; drop table if exists temp.people; drop table if exists temp.sample; drop table if exists temp.pace;
-		drop table if exists temp.origins; drop table if exists temp.reached; drop table if exists temp.won`)
+		drop table if exists temp.tagged; drop table if exists temp.origins; drop table if exists temp.reached; drop table if exists temp.won`)
 
 	// The hits of both periods, without filters.
 	const hits = `(
@@ -327,6 +329,11 @@ func (s *Store) statsSQL(ctx context.Context, q Query) (*Stats, error) {
 	args := slices.Clone(hitArgs)
 	var where strings.Builder
 	for name, val := range q.Filters {
+		if pair, ok := filteredPair(name, val); ok {
+			where.WriteString(" and list_contains(string_split(e.fields, '&'), ?)")
+			args = append(args, pair)
+			continue
+		}
 		fmt.Fprintf(&where, " and %s = ?", breakdowns[name])
 		args = append(args, val)
 	}
@@ -345,7 +352,7 @@ func (s *Store) statsSQL(ctx context.Context, q Query) (*Stats, error) {
 	_, err = conn.ExecContext(ctx, `
 		create or replace temp table fact as
 		select e.ts, cur, visitor, e.name, e.name = '' as is_view, case when view_id <> '' then visit.hits = 1 end as only_hit,
-			hash(e.path) as path, hash(e.ref) as ref, `+profileHash+` as profile, hash(view_id) as view, origin, `+detail+` as detail
+			hash(e.path) as path, hash(e.ref) as ref, `+profileHash+` as profile, hash(view_id) as view, origin, hash(e.fields) as fields, `+detail+` as detail
 		from `+hits+` join visit using (visitor, cur)
 		where true`+where.String(), args...)
 	if err != nil {
@@ -358,7 +365,7 @@ func (s *Store) statsSQL(ctx context.Context, q Query) (*Stats, error) {
 	// On its own: joined in the step above, DuckDB carries the text along.
 	_, err = conn.ExecContext(ctx, `
 		create or replace temp table reading as
-		select ts, cur, origin, path, seconds, scroll
+		select ts, cur, origin, path, fields, seconds, scroll
 		from (
 			select hash(view_id) as view, max(seconds) as seconds, max(scroll) as scroll
 			from engagement where site = ? and ts >= ?`+measured+` group by 1
@@ -384,12 +391,12 @@ func (s *Store) statsSQL(ctx context.Context, q Query) (*Stats, error) {
 	}
 	_, err = conn.ExecContext(ctx, `
 		create or replace temp table sample as
-		select hash(view_id) as view, max(lcp) as lcp, max(inp) as inp, max(cls) as cls, max(ttfb) as ttfb
+		select hash(view_id) as view, max(lcp) as lcp, max(inp) as inp, max(cls) as cls, max(ttfb) as ttfb, max(load) as load
 		from speed where site = ? and ts >= ? and view_id < ?`+measured+` group by 1`, q.Site, q.PrevStart.UTC(), below)
 	if err == nil { // Two steps, so that DuckDB knows how small the sample is.
 		_, err = conn.ExecContext(ctx, `
 			create or replace temp table pace as
-			select cur, path, lcp, inp, cls, ttfb from sample join fact using (view) where is_view`)
+			select cur, path, lcp, inp, cls, ttfb, load from sample join fact using (view) where is_view`)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("pace: %w", err)
@@ -517,7 +524,43 @@ func (s *Store) statsSQL(ctx context.Context, q Query) (*Stats, error) {
 			st.Breakdowns[name][i].Converted = converted[[2]string{name, r.Value}]
 		}
 	}
+	if err := fieldRows(ctx, conn, st, hits, hitArgs, converted); err != nil {
+		return nil, fmt.Errorf("fields: %w", err)
+	}
 	return st, s.nameRegions(ctx, st)
+}
+
+// fieldRows adds a breakdown for each field.
+func fieldRows(ctx context.Context, conn *sql.Conn, st *Stats, hits string, hitArgs []any, converted map[[2]string]int) error {
+	_, err := conn.ExecContext(ctx, `
+		create or replace temp table tagged as
+		select hash(fields) as fields, unnest(string_split(fields, '&')) as pair
+		from (select distinct fields from `+hits+` where fields <> '')`, hitArgs...)
+	if err != nil {
+		return err
+	}
+	rows, err := conn.QueryContext(ctx, `
+		select pair, visitors, previous, seconds, finished from (
+			select pair, `+countVisitors+`
+			from (select distinct pair, visitor, cur from temp.fact join temp.tagged using (fields)) group by pair
+		) left join (
+			select pair, `+readingSQL+` from temp.reading join temp.tagged using (fields) where cur group by pair
+		) using (pair) where visitors > 0`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var list []Row
+	for rows.Next() {
+		var r Row
+		if err := rows.Scan(&r.Value, &r.Visitors, &r.Previous, &r.Seconds, &r.Finished); err != nil {
+			return err
+		}
+		r.Converted = converted[[2]string{fieldFilter, r.Value}]
+		list = append(list, r)
+	}
+	st.putFields(list)
+	return rows.Err()
 }
 
 // For rows that name each visitor once per value and period.
@@ -620,6 +663,8 @@ func reachGoals(ctx context.Context, conn *sql.Conn, st *Stats, q Query, hits st
 		}
 		by = append(by, `select '`+name+`', `+col+`, count(distinct visitor) from temp.won where `+is+` group by `+col)
 	}
+	by = append(by, `select '`+fieldFilter+`', pair, count(distinct visitor) from (
+		select visitor, unnest(string_split(fields, '&')) as pair from temp.won where fields <> '') group by pair`)
 	found, err := conn.QueryContext(ctx, strings.Join(by, " union all "))
 	if err != nil {
 		return nil, err
@@ -686,7 +731,7 @@ func hoursOf(q Query, views iter.Seq2[int64, float64]) [][]float64 {
 
 func paces(ctx context.Context, conn *sql.Conn, st *Stats, every int) error {
 	rows, err := conn.QueryContext(ctx, `
-		select cur, count(*), quantile_cont(lcp, 0.75), quantile_cont(inp, 0.75), quantile_cont(cls, 0.75) / 1000, quantile_cont(ttfb, 0.75)
+		select cur, count(*), quantile_cont(lcp, 0.75), quantile_cont(inp, 0.75), quantile_cont(cls, 0.75) / 1000, quantile_cont(ttfb, 0.75), quantile_cont(load, 0.75)
 		from temp.pace group by cur`)
 	if err != nil {
 		return err
@@ -695,7 +740,7 @@ func paces(ctx context.Context, conn *sql.Conn, st *Stats, every int) error {
 	for rows.Next() {
 		var cur bool
 		var p Pace
-		if err := rows.Scan(&cur, &p.Views, &p.LCP, &p.INP, &p.CLS, &p.TTFB); err != nil {
+		if err := rows.Scan(&cur, &p.Views, &p.LCP, &p.INP, &p.CLS, &p.TTFB, &p.Load); err != nil {
 			return err
 		}
 		p.Views *= every

@@ -95,6 +95,7 @@ func TestIndexAgrees(t *testing.T) {
 				Ref: pick("", "example.org/x", "example.org/y"), Source: source, Campaign: pick("", "", "c1", "c2"), Browser: browser, OS: pick("macOS", "Linux"),
 				Device: pick("phone", "desktop"), Country: where, Lang: pick("de", "en"), BrowserVersion: pick("1", "2", ""), OSVersion: pick("", "10")}
 			e.Title = pick("", "Title of "+e.Path, "Old title of "+e.Path)
+			e.Fields = packFields([]field{{"author", pick("", "Ann", "Bo & Co")}, {"topic", pick("", "Go")}, {"topic", pick("SQL", "")}})
 			if where == "CH" {
 				e.Region = pick("CH-ZH", "CH-BE", "")
 			}
@@ -122,7 +123,7 @@ func TestIndexAgrees(t *testing.T) {
 				reading = append(reading, Engagement{at.Add(time.Minute), e.Site, e.ViewID, seconds, scroll}.row())
 			}
 			if r.IntN(2) == 0 {
-				speed = append(speed, Speed{at.Add(time.Second), e.Site, e.ViewID, r.Int32N(5000) - 1, r.Int32N(300) - 1, r.Int32N(300) - 1, r.Int32N(900) - 1}.row())
+				speed = append(speed, Speed{at.Add(time.Second), e.Site, e.ViewID, r.Int32N(5000) - 1, r.Int32N(300) - 1, r.Int32N(300) - 1, r.Int32N(900) - 1, r.Int32N(9000) - 1}.row())
 			}
 			if r.IntN(5) == 0 {
 				browser = pick("Firefox", "Chrome") // Another profile.
@@ -155,7 +156,8 @@ func TestIndexAgrees(t *testing.T) {
 		q.PrevEnd = q.PrevStart.Add(q.End.Sub(q.Start))
 		values := map[string][]string{"page": {"/a", "/shop/x", "/none"}, "event": {"signup", "Download"}, "ref": {"", "example.org/x"},
 			"channel": {"", "Search", "Other sites", "Campaigns", "AI assistants"}, "source": {"Google", ""}, "campaign": {"c1"}, "entry": {"/", "/b", ""},
-			"country": {"CH", "US"}, "lang": {"de"}, "browser": {"Firefox"}, "os": {"macOS"}, "device": {"phone"}}
+			"country": {"CH", "US"}, "lang": {"de"}, "browser": {"Firefox"}, "os": {"macOS"}, "device": {"phone"},
+			"field.author": {"Ann", "Bo & Co", "nobody"}, "field.topic": {"Go", "SQL"}, "field.none": {"x"}}
 		for name, list := range values {
 			if r.IntN(9) == 0 {
 				q.Filters[name] = pick(list...)
@@ -337,7 +339,7 @@ func TestIndexEarly(t *testing.T) {
 	s, _ := testServer(t)
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	id := fmt.Sprintf("%024x", 1)
-	if err := s.Append("speed", [][]driver.Value{Speed{now, "example.com", id, 1200, -1, -1, -1}.row()}); err != nil {
+	if err := s.Append("speed", [][]driver.Value{Speed{now, "example.com", id, 1200, -1, -1, -1, -1}.row()}); err != nil {
 		t.Fatal(err)
 	}
 	if s.indexOf(t.Context(), "example.com") == nil {
