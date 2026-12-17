@@ -142,7 +142,7 @@ export function MetricsChart({
     <Tabs
       value={key}
       onValueChange={(v) => setPicked(v as MetricKey)}
-      className="gap-5"
+      className="gap-3 sm:gap-5"
     >
       <TabsList
         variant="line"
@@ -152,7 +152,7 @@ export function MetricsChart({
           description:
             "Name of the row of numbers above the main chart, such as Visitors and Views; choosing one shows it in the chart. Read by screen readers.",
         })}
-        className="-mx-2 grid w-[calc(100%+1rem)] grid-cols-2 gap-1 p-0 group-data-horizontal/tabs:h-auto sm:flex sm:justify-start"
+        className="-mx-2 grid w-[calc(100%+1rem)] grid-cols-3 gap-1 p-0 group-data-horizontal/tabs:h-auto sm:flex sm:justify-start"
       >
         {all.map((m) => {
           const [now, before] =
@@ -182,14 +182,14 @@ export function MetricsChart({
                 render={
                   <TabsTrigger
                     value={m.key}
-                    className="h-auto flex-col items-start gap-0.5 rounded-lg px-2 py-2 group-data-horizontal/tabs:after:hidden hover:bg-muted sm:flex-none sm:pe-4 group-data-[variant=line]/tabs-list:data-active:bg-muted dark:group-data-[variant=line]/tabs-list:data-active:bg-muted"
+                    className="h-auto flex-col items-start gap-0.5 rounded-lg px-2 py-1.5 group-data-horizontal/tabs:after:hidden hover:bg-muted sm:flex-none sm:pe-4 group-data-[variant=line]/tabs-list:data-active:bg-muted dark:group-data-[variant=line]/tabs-list:data-active:bg-muted"
                   />
                 }
               >
-                <span className="max-w-32 truncate text-[0.8125rem] font-normal text-muted-foreground">
+                <span className="max-w-full truncate text-xs font-normal text-muted-foreground sm:max-w-32 sm:text-[0.8125rem]">
                   {m.label}
                 </span>
-                <span className="flex items-baseline gap-2 text-foreground">
+                <span className="flex flex-col items-start text-foreground sm:flex-row sm:items-baseline sm:gap-2">
                   <span className="text-xl font-semibold tracking-tight tabular-nums">
                     {now === null ? "–" : m.format(now)}
                   </span>
@@ -218,7 +218,7 @@ export function MetricsChart({
 
       <TabsContent value={key} data-state={shown}>
         {shown === "empty" ? (
-          <p className="grid h-56 place-items-center text-muted-foreground">
+          <p className="grid h-40 place-items-center text-muted-foreground sm:h-56">
             {t({
               id: "metricsChart.nothing",
               defaultMessage: "Nothing measured in this period.",
@@ -265,7 +265,7 @@ export function MetricsChart({
         ) : (
           <ChartContainer
             config={{ value: { label: metric.label, color: "var(--chart-1)" } }}
-            className="aspect-auto h-56 w-full"
+            className="aspect-auto h-40 w-full sm:h-56"
           >
             <Chart
               data={points}
