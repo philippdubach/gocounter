@@ -10,6 +10,7 @@ import {
   type Row,
   type Stats,
 } from "../src/lib/stats.ts"
+import { moved, orderOf, parts, partsIn } from "../src/lib/parts.ts"
 import type { View } from "../src/lib/view.ts"
 import {
   nextDateRange,
@@ -47,13 +48,19 @@ function walk<S extends { state: string }, E>(
 
 const session = (from: Session, ...events: SessionEvent[]) =>
   walk(nextSession, from, events)
+const settings = {
+  period: "30",
+  chart: "line",
+  summary: "shown",
+  order: "",
+} as const
 const sites: SessionEvent = {
   type: "sites",
-  viewer: { owner: true, sites: ["a.com"], period: "30" },
+  viewer: { owner: true, sites: ["a.com"], settings },
 }
 const asGuest: SessionEvent = {
   type: "sites",
-  viewer: { owner: false, sites: ["a.com"], period: "30" },
+  viewer: { owner: false, sites: ["a.com"], settings },
 }
 const refused: SessionEvent = { type: "refused" }
 const submit: SessionEvent = { type: "submit" }
@@ -108,7 +115,7 @@ test("session: a code after the password", () => {
   ])
   assert.ok(last.state === "ready" && last.viewer.owner)
   for (const state of ["codeNeeded", "codeRejected"] as const) {
-    const guest = { owner: false, sites: ["a.com"], period: "30" } as const
+    const guest = { owner: false, sites: ["a.com"], settings } as const
     const from = { state, guest: { ...guest, sites: ["a.com"] }, message: "" }
     assert.equal(nextSession(from, { type: "back" }).state, "ready")
   }
@@ -373,6 +380,27 @@ test("session: a guest can go back from the sign-in form", () => {
   assert.ok(last.state === "ready" && !last.viewer.owner)
   const owner = session({ state: "signedOut" }, { type: "back" })
   assert.equal(owner.last.state, "signedOut", "nobody to go back to")
+})
+
+test("the order of the page is read, changed and saved", () => {
+  const keys = (order: string) => partsIn(order).map((p) => p.key)
+  const usual = parts.map((p) => p.key)
+  assert.deepEqual(keys(""), usual)
+  assert.equal(orderOf(partsIn("")), "")
+  const all = [...usual].reverse().join(",")
+  assert.equal(orderOf(partsIn(all)), all)
+  // From another version, or damaged: every part is there once.
+  const mixed = keys("speed,gone,pages,pages,chart")
+  assert.deepEqual(mixed.slice(0, 4), ["speed", "pages", "fields", "sources"])
+  assert.deepEqual([...mixed].sort(), [...usual].sort())
+  assert.equal(keys("speed,pages")[0], "chart", "missing from the start")
+
+  const list = partsIn("")
+  const down = moved(list, 0, 1)
+  assert.deepEqual(down.slice(0, 2), [parts[1], parts[0]])
+  assert.equal(orderOf(moved(down, 1, 0)), "")
+  assert.equal(moved(list, 0, -1), list)
+  assert.equal(moved(list, list.length - 1, list.length), list)
 })
 
 // Adding a state without describing it fails here.

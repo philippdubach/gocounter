@@ -1,8 +1,15 @@
 import { useState } from "react"
-import { ChartSplineIcon, ChevronDownIcon, TableIcon } from "lucide-react"
+import {
+  ChartColumnIcon,
+  ChartSplineIcon,
+  ChevronDownIcon,
+  TableIcon,
+} from "lucide-react"
 import {
   Area,
   AreaChart,
+  Bar,
+  BarChart,
   CartesianGrid,
   ReferenceLine,
   XAxis,
@@ -50,6 +57,7 @@ import {
   type Unit,
 } from "@/lib/stats"
 import type { View } from "@/lib/view"
+import type { Settings } from "@/machines/session"
 
 // The goal that is open joins the numbers every site has.
 function metricsOf({ goals, goal }: Stats): Metric[] {
@@ -82,11 +90,13 @@ export function MetricsChart({
   stats,
   view,
   owner,
+  style,
   reload,
 }: {
   stats: Stats
   view: View
   owner: boolean
+  style: Settings["chart"]
   reload: () => void
 }) {
   const [picked, setPicked] = useState<MetricKey>("visitors")
@@ -112,6 +122,9 @@ export function MetricsChart({
   const measured = points.filter((p) => p.value !== null)
   const shown = measured.length === 0 ? "empty" : form
   const other = form === "chart" ? "table" : "chart"
+  const bars = style === "bars"
+  const Chart = bars ? BarChart : AreaChart
+  const ChartIcon = bars ? ChartColumnIcon : ChartSplineIcon
 
   return (
     <Tabs
@@ -173,7 +186,7 @@ export function MetricsChart({
             title={`Show as ${other}`}
             onClick={() => setForm(other)}
           >
-            {other === "chart" ? <ChartSplineIcon /> : <TableIcon />}
+            {other === "chart" ? <ChartIcon /> : <TableIcon />}
           </Button>
         </div>
       </TabsList>
@@ -215,7 +228,7 @@ export function MetricsChart({
             config={{ value: { label: metric.label, color: "var(--chart-1)" } }}
             className="aspect-auto h-56 w-full"
           >
-            <AreaChart
+            <Chart
               data={points}
               margin={{ top: 8, right: 8, bottom: 0, left: 0 }}
               title={`${metric.label} per ${unit}`}
@@ -249,7 +262,11 @@ export function MetricsChart({
                 />
               ))}
               <ChartTooltip
-                cursor={{ stroke: "var(--muted-foreground)", strokeWidth: 1 }}
+                cursor={
+                  bars
+                    ? { fill: "var(--muted)", stroke: "none" }
+                    : { stroke: "var(--muted-foreground)", strokeWidth: 1 }
+                }
                 isAnimationActive={false}
                 content={
                   <ChartTooltipContent
@@ -278,23 +295,35 @@ export function MetricsChart({
                   />
                 }
               />
-              <Area
-                dataKey="value"
-                type="linear"
-                stroke="var(--color-value)"
-                strokeWidth={2}
-                strokeLinejoin="round"
-                fill="var(--color-value)"
-                fillOpacity={0.08}
-                isAnimationActive={false}
-                dot={measured.length === 1 ? { r: 4, fillOpacity: 1 } : false}
-                activeDot={{
-                  r: 5,
-                  strokeWidth: 2,
-                  stroke: "var(--background)",
-                }}
-              />
-            </AreaChart>
+              {bars ? (
+                <Bar
+                  dataKey="value"
+                  fill="var(--color-value)"
+                  radius={[3, 3, 0, 0]}
+                  maxBarSize={48}
+                  // A single visitor stays visible next to thousands.
+                  minPointSize={(v) => (v ? 2 : 0)}
+                  isAnimationActive={false}
+                />
+              ) : (
+                <Area
+                  dataKey="value"
+                  type="linear"
+                  stroke="var(--color-value)"
+                  strokeWidth={2}
+                  strokeLinejoin="round"
+                  fill="var(--color-value)"
+                  fillOpacity={0.08}
+                  isAnimationActive={false}
+                  dot={measured.length === 1 ? { r: 4, fillOpacity: 1 } : false}
+                  activeDot={{
+                    r: 5,
+                    strokeWidth: 2,
+                    stroke: "var(--background)",
+                  }}
+                />
+              )}
+            </Chart>
           </ChartContainer>
         )}
         {owner && (

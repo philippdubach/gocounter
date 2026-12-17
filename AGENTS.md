@@ -32,6 +32,7 @@ Web analytics in one Go program with a DuckDB file. `docs/guide.md` says how to 
 | `codes.go`, `passkeys.go` | Authenticator and recovery codes; passkeys |
 | `ui/src/machines` | Dashboard states, without React |
 | `ui/src/lib` | Requests, address bar, and the hooks that run the machines |
+| `ui/src/lib/parts.ts` | Parts of the page and their order |
 | `ui/src/components` | What is drawn; `components/ui` comes from shadcn |
 | `ui/public/script.js` | Tracking script |
 | `ui/scripts/world.mjs` | Makes the map's outlines, `ui/src/assets/world.json` |

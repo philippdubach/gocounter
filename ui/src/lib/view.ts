@@ -31,6 +31,7 @@ export type View = {
   unit: string | null // Of the chart; without one the server chooses.
   goal: string | null // Its id; without one the server takes the first.
   filters: Filter[]
+  home: () => void
   setSite: (site: string) => void
   setPreset: (key: PresetKey) => void
   clearPeriod: () => void // Back to the one from the settings.
@@ -42,10 +43,14 @@ export type View = {
   clearFilters: () => void
 }
 
+const addressOf = (q: URLSearchParams) => (q.size ? "?" + q : "/")
+
 function go(edit: (q: URLSearchParams) => void) {
   const q = new URLSearchParams(location.search)
   edit(q)
-  history.pushState(null, "", "?" + q)
+  // Going where one is already needs no step for the back button.
+  if (q.toString() !== new URLSearchParams(location.search).toString())
+    history.pushState(null, "", addressOf(q))
   dispatchEvent(new Event(changed))
 }
 
@@ -57,6 +62,16 @@ export function hrefWith(params: Record<string, string>) {
   return "?" + q
 }
 
+// The view that opens without any choice, of the same site.
+const dropAll = (q: URLSearchParams) =>
+  [...q.keys()].filter((k) => k !== "site").forEach((k) => q.delete(k))
+
+export function homeHref() {
+  const q = new URLSearchParams(location.search)
+  dropAll(q)
+  return addressOf(q)
+}
+
 const dropFilters = (q: URLSearchParams) =>
   [...q.keys()].filter((k) => k.startsWith("f.")).forEach((k) => q.delete(k))
 
@@ -65,6 +80,10 @@ const dropPeriod = (q: URLSearchParams) =>
   ["days", "from", "to", "unit"].forEach((k) => q.delete(k))
 
 const actions = {
+  home: () => {
+    go(dropAll)
+    scrollTo({ top: 0 })
+  },
   setSite: (site: string) =>
     go((q) => {
       dropFilters(q)

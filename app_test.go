@@ -582,13 +582,19 @@ func TestDeleteAndMergePages(t *testing.T) {
 func TestSettings(t *testing.T) {
 	_, srv := testServer(t)
 	owner := signIn(t, srv)
-	for body, want := range map[string]int{`{"period":"24h"}`: 204, `{"period":"2"}`: 400, `{}`: 400, `x`: 400} {
+	for body, want := range map[string]int{`{"period":"24h"}`: 204, `{"chart":"bars","summary":"hidden"}`: 204, `{"order":"pages,chart"}`: 204, `{"order":"a,,b"}`: 400, `{"order":"<b>"}`: 400, `{"period":"2"}`: 400,
+		`{"chart":"pie"}`: 400, `{"period":"7","chart":"pie"}`: 400, `{"session_secret":"x"}`: 400, `{}`: 400, `null`: 400, `x`: 400} {
 		if code, _ := owner("POST", "/api/settings", body); code != want {
 			t.Errorf("%s: %d, want %d", body, code, want)
 		}
 	}
 	// Guests open the dashboard the same way.
-	if _, body := call(t, srv, "GET", "/api/viewer", ""); !strings.Contains(body, `"period":"24h"`) {
+	if _, body := call(t, srv, "GET", "/api/viewer", ""); !strings.Contains(body, `"settings":{"chart":"bars","order":"pages,chart","period":"24h","summary":"hidden"}`) {
+		t.Error(body)
+	}
+	// Nothing brings the usual order back.
+	owner("POST", "/api/settings", `{"order":""}`)
+	if _, body := owner("GET", "/api/viewer", ""); !strings.Contains(body, `"order":"",`) {
 		t.Error(body)
 	}
 }
@@ -666,10 +672,10 @@ func TestPublicSite(t *testing.T) {
 		}
 	}
 	// The names of the other sites are not public either.
-	if _, body := call(t, srv, "GET", "/api/viewer", ""); strings.TrimSpace(body) != `{"owner":false,"sites":["open.org"],"period":"30"}` {
+	if _, body := call(t, srv, "GET", "/api/viewer", ""); strings.TrimSpace(body) != `{"owner":false,"sites":["open.org"],"settings":{"chart":"line","order":"","period":"30","summary":"shown"}}` {
 		t.Error("guest:", body)
 	}
-	if _, body := signIn(t, srv)("GET", "/api/viewer", ""); strings.TrimSpace(body) != `{"owner":true,"sites":["example.com","open.org"],"period":"30"}` {
+	if _, body := signIn(t, srv)("GET", "/api/viewer", ""); strings.TrimSpace(body) != `{"owner":true,"sites":["example.com","open.org"],"settings":{"chart":"line","order":"","period":"30","summary":"shown"}}` {
 		t.Error("owner:", body)
 	}
 	code := 0

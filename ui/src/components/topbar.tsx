@@ -25,7 +25,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Kbd } from "@/components/ui/kbd"
 import { exportSite } from "@/lib/actions"
-import type { View } from "@/lib/view"
+import { homeHref, type View } from "@/lib/view"
 import type { Viewer } from "@/machines/session"
 
 const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K"
@@ -52,19 +52,31 @@ export function Topbar({
   return (
     <header className="sticky top-0 z-20 bg-background/90 backdrop-blur-sm">
       <div className="mx-auto flex h-12 max-w-5xl items-center gap-1 px-3 sm:px-6">
-        {sites.length > 1 ? (
+        <a
+          href={homeHref()}
+          title="Back to the start, without filters"
+          onClick={(e) => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey) return
+            e.preventDefault()
+            view.home()
+          }}
+          className="truncate rounded-md px-2.5 py-1 text-sm font-semibold outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
+        >
+          {view.site}
+        </a>
+        {sites.length > 1 && (
           <DropdownMenu>
             <DropdownMenuTrigger
               render={
                 <Button
                   variant="ghost"
-                  className="min-w-0 shrink font-semibold"
-                  aria-label={`Site: ${view.site}`}
+                  size="icon-sm"
+                  className="-ml-1 text-muted-foreground"
+                  aria-label="Choose another site"
                 />
               }
             >
-              <span className="truncate">{view.site}</span>
-              <ChevronDownIcon className="text-muted-foreground" />
+              <ChevronDownIcon />
             </DropdownMenuTrigger>
             <DropdownMenuContent className="w-auto min-w-48">
               {sites.map((s) => (
@@ -75,10 +87,6 @@ export function Topbar({
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
-        ) : (
-          <span className="truncate px-2.5 text-sm font-semibold">
-            {view.site}
-          </span>
         )}
 
         <div className="ml-auto flex items-center gap-1">

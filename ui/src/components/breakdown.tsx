@@ -15,6 +15,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import type { PartKey } from "@/lib/parts"
 import {
   change,
   count,
@@ -232,70 +233,73 @@ function Tabbed({ label, panels }: { label: string; panels: Panel[] }) {
   )
 }
 
-type Props = {
+// One part of the page, except the chart.
+export function PartPanel({
+  part,
+  stats,
+  view,
+  owner,
+  reload,
+}: {
+  part: Exclude<PartKey, "chart">
   stats: Stats
   view: View
   owner: boolean
   reload: () => void
-}
-
-export function Pages({ stats, view }: Props) {
-  return (
-    <Tabbed
-      label="Pages"
-      panels={[
-        {
-          label: "Pages",
-          content: (
-            <Breakdown dim="page" stats={stats} view={view} initial={10} />
-          ),
-        },
-        {
-          label: "First days",
-          content: <Compare key={view.site} stats={stats} view={view} />,
-        },
-      ]}
-    />
-  )
-}
-
-// What the site says about its pages, if it says anything.
-export function Fields({ stats, view }: Props) {
-  const fields = fieldsOf(stats)
-  if (!fields.length) return null
-  return (
-    <Tabbed
-      label="Fields"
-      panels={fields.map((field) => ({
-        label: filterLabel(field),
-        content: (
-          <Breakdown dim={field} stats={stats} view={view} initial={7} />
-        ),
-      }))}
-    />
-  )
-}
-
-export function Panels({ stats, view, owner, reload }: Props) {
-  const list = (first: Dimension): Panel => {
+}) {
+  const list = (first: Dimension, initial = 7): Panel => {
     const dim = openDetail(first, stats, view)
     return {
       label: plurals[dim],
-      content: <Breakdown dim={dim} stats={stats} view={view} initial={7} />,
+      content: (
+        <Breakdown dim={dim} stats={stats} view={view} initial={initial} />
+      ),
     }
   }
-  return (
-    <>
-      <Tabbed
-        label="Where visitors came from"
-        panels={[
-          list("source"),
-          list("channel"),
-          list("ref"),
-          list("campaign"),
-        ]}
-      />
-      <div className="grid gap-x-14 gap-y-12 md:grid-cols-2">
+  switch (part) {
+    case "pages":
+      return (
+        <Tabbed
+          label="Pages"
+          panels={[
+            list("page", 10),
+            {
+              label: "First days",
+              content: <Compare key={view.site} stats={stats} view={view} />,
+            },
+          ]}
+        />
+      )
+    case "fields": {
+      // What the site says about its pages, if it says anything.
+      const fields = fieldsOf(stats)
+      if (!fields.length) return null
+      return (
+        <Tabbed
+          label="Fields"
+          panels={fields.map((field) => ({
+            label: filterLabel(field),
+            content: (
+              <Breakdown dim={field} stats={stats} view={view} initial={7} />
+            ),
+          }))}
+        />
+      )
+    }
+    case "sources":
+      return (
+        <Tabbed
+          label="Where visitors came from"
+          panels={[
+            list("source"),
+            list("channel"),
+            list("ref"),
+            list("campaign"),
+          ]}
+        />
+      )
+    case "goals":
+      return (
         <Tabbed
           label="What visitors did"
           panels={[
@@ -315,10 +319,16 @@ export function Panels({ stats, view, owner, reload }: Props) {
             list("entry"),
           ]}
         />
+      )
+    case "devices":
+      return (
         <Tabbed
           label="What visitors use"
           panels={[list("device"), list("browser"), list("os")]}
         />
+      )
+    case "places":
+      return (
         <Tabbed
           label="Where visitors are"
           panels={[
@@ -336,20 +346,28 @@ export function Panels({ stats, view, owner, reload }: Props) {
             list("lang"),
           ]}
         />
+      )
+    case "times":
+      return (
         <Tabbed
           label="When visitors read"
           panels={[
             { label: "Busiest times", content: <Hours hours={stats.hours} /> },
           ]}
         />
-        {owner && (
-          <Tabbed
-            label="What visitors searched for"
-            panels={[
-              { label: "Search terms", content: <SearchTerms view={view} /> },
-            ]}
-          />
-        )}
+      )
+    case "search":
+      if (!owner) return null
+      return (
+        <Tabbed
+          label="What visitors searched for"
+          panels={[
+            { label: "Search terms", content: <SearchTerms view={view} /> },
+          ]}
+        />
+      )
+    case "speed":
+      return (
         <Tabbed
           label="How fast pages are"
           panels={[
@@ -359,9 +377,8 @@ export function Panels({ stats, view, owner, reload }: Props) {
             },
           ]}
         />
-      </div>
-    </>
-  )
+      )
+  }
 }
 
 const plurals: Record<Dimension, string> = {

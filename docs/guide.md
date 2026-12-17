@@ -120,9 +120,13 @@ This counts pages that were delivered, not files, errors or bots. You can import
 - `-ignore-ip 192.0.2.7,2001:db8:1:2::/64` does not count these addresses and networks. For IPv6, use the network (`/64`), because the rest of the address changes.
 - `-keep-days 400` deletes older hits of all sites, imported ones too, when the server starts and every hour. They cannot be brought back, except from an export. To compare with the year before, keep at least 730 days.
 
-## Choose what opens first
+## Choose how the dashboard looks
 
 In the menu at the top right, under Settings, choose the period that the dashboard opens with: today, the last 24 hours, 7, 30 or 90 days, or 12 months. It starts as 30 days, and holds for all sites, on every device and for guests of public sites. A link or bookmark with a period of its own keeps that one.
+
+There you also choose whether the chart is a line or bars, and whether the dashboard begins with the summary in words. Without it, filters and the title of an open page still show. "Order of the page" moves the parts below the summary up and down.
+
+The site's name at the top left leads back to this first view from anywhere, without filters.
 
 "Today" begins at midnight. "Last 24 hours" is the hour in progress and the 23 before it; a visitor who was there before and after midnight counts twice in it, because visitors are counted by day.
 

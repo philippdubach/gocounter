@@ -21,9 +21,18 @@
 
 import type { PresetKey } from "@/lib/stats"
 
+// What the owner chose: the period the dashboard opens with, the form of its chart,
+// whether it begins with a summary in words, and the order of its parts as
+// lib/parts.ts reads it.
+export type Settings = {
+  period: PresetKey
+  chart: "line" | "bars"
+  summary: "shown" | "hidden"
+  order: string
+}
+
 // The owner sees and changes everything. Guests read the public sites.
-// period is what the dashboard opens with.
-export type Viewer = { owner: boolean; sites: string[]; period: PresetKey }
+export type Viewer = { owner: boolean; sites: string[]; settings: Settings }
 
 export type Session =
   | { state: "checking" }

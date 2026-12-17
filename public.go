@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"slices"
-	"strings"
 	"time"
 )
 
@@ -27,10 +27,21 @@ type viewer struct {
 	Sites []string `json:"sites"`
 }
 
-// periods are what the dashboard can open with: days up to today, or hours.
-var periods = []string{"1", "24h", "7", "30", "90", "365"}
+// setting is something the owner chooses for everyone. usual counts until then.
+type setting struct {
+	name, usual string
+	allowed     *regexp.Regexp
+}
 
-const usualPeriod = "30"
+// settings are the period the dashboard opens with (days up to today, or hours),
+// the form of its chart, whether it begins with a summary in words, and the order
+// of its parts. Only the dashboard knows the parts, and skips names it does not know.
+var settings = []setting{
+	{"period", "30", regexp.MustCompile(`^(1|24h|7|30|90|365)$`)},
+	{"chart", "line", regexp.MustCompile(`^(line|bars)$`)},
+	{"summary", "shown", regexp.MustCompile(`^(shown|hidden)$`)},
+	{"order", "", regexp.MustCompile(`^([a-z]{1,20}(,[a-z]{1,20}){0,30})?$`)},
+}
 
 func (a *App) viewer(r *http.Request) viewer {
 	if a.auth.valid(r) {
@@ -46,29 +57,45 @@ func (a *App) handleViewer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, signInFirst, http.StatusUnauthorized)
 		return
 	}
-	period, err := a.store.Meta("period")
-	if err != nil {
-		slog.Error("settings", "err", err)
-	}
-	if !slices.Contains(periods, period) {
-		period = usualPeriod
+	chosen := map[string]string{}
+	for _, c := range settings {
+		value, err := a.store.Meta(c.name)
+		if err != nil {
+			slog.Error("settings", "err", err)
+		}
+		if value == "" || !c.allowed.MatchString(value) {
+			value = c.usual
+		}
+		chosen[c.name] = value
 	}
 	writeJSON(w, struct {
 		viewer
-		Period string `json:"period"`
-	}{v, period})
+		Settings map[string]string `json:"settings"`
+	}{v, chosen})
 }
 
 // handleSettings saves what the owner chose for the dashboard, guests included.
+// What the request does not name stays.
 func (a *App) handleSettings(w http.ResponseWriter, r *http.Request) {
-	var v struct {
-		Period string `json:"period"`
-	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&v); err != nil || !slices.Contains(periods, v.Period) {
-		http.Error(w, "period must be one of "+strings.Join(periods, ", "), http.StatusBadRequest)
+	var chosen map[string]string
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&chosen); err != nil || len(chosen) == 0 {
+		http.Error(w, "send the settings to change", http.StatusBadRequest)
 		return
 	}
-	if err := a.store.SetMeta("period", v.Period); err != nil {
+	var save []string
+	for name, value := range chosen {
+		i := slices.IndexFunc(settings, func(s setting) bool { return s.name == name })
+		if i < 0 {
+			http.Error(w, "there is no setting "+name, http.StatusBadRequest)
+			return
+		}
+		if !settings[i].allowed.MatchString(value) {
+			http.Error(w, name+" must match "+settings[i].allowed.String(), http.StatusBadRequest)
+			return
+		}
+		save = append(save, name, value)
+	}
+	if err := a.store.SetMeta(save[0], save[1], save[2:]...); err != nil {
 		slog.Error("settings", "err", err)
 		http.Error(w, "Nothing was changed, because the database reported an error.", http.StatusInternalServerError)
 		return

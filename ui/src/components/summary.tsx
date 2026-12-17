@@ -11,6 +11,7 @@ import {
   type Stats,
 } from "@/lib/stats"
 import { hrefWith, type View } from "@/lib/view"
+import type { Settings } from "@/machines/session"
 
 // A fact in the sentence. Following it narrows the view to that fact.
 function Fact({
@@ -55,10 +56,12 @@ export function Summary({
   stats,
   view,
   owner,
+  words,
 }: {
   stats: Stats
   view: View
   owner: boolean
+  words: Settings["summary"]
 }) {
   const { totals, previous, breakdowns, series, unit } = stats
   const filter = new Map(view.filters)
@@ -74,6 +77,10 @@ export function Summary({
   const peakDay = peak.start.slice(0, 10)
   const spike =
     unit === "day" && peak.visitors >= 20 && peak.visitors >= typical * 2
+
+  const heading = <h1 className="sr-only">Statistics for {view.site}</h1>
+  // Nothing to see, so nothing that takes up room either.
+  if (words === "hidden" && view.filters.length === 0) return heading
 
   return (
     <div>
@@ -133,58 +140,60 @@ export function Summary({
           {owner && <PageMenu key={page} page={page} view={view} />}
         </div>
       ) : (
-        <h1 className="sr-only">Statistics for {view.site}</h1>
+        heading
       )}
 
-      <p className="max-w-3xl text-xl leading-normal font-medium tracking-tight text-pretty text-muted-foreground sm:text-2xl sm:leading-normal">
-        <span className="text-foreground">
-          {count(totals.visitors)}{" "}
-          {totals.visitors === 1 ? "visitor" : "visitors"}
-        </span>{" "}
-        {view.period.phrase}
-        {compare(totals.visitors, previous.visitors, view.period.before)}.
-        {source && (
-          <>
-            {" "}
-            <Fact
-              label={`Show only visitors from ${source.value}`}
-              params={{ "f.source": source.value }}
-              onFollow={() => view.setFilter("source", source.value)}
-            >
-              {source.value}
-            </Fact>{" "}
-            sent the most, {count(source.visitors)}.
-          </>
-        )}
-        {top && (
-          <>
-            {" "}
-            The most visited page was{" "}
-            <Fact
-              label="Show only this page"
-              params={{ "f.page": top.value }}
-              onFollow={() => view.setFilter("page", top.value)}
-            >
-              {top.title || top.value}
-            </Fact>
-            .
-          </>
-        )}
-        {spike && (
-          <>
-            {" "}
-            Traffic peaked on{" "}
-            <Fact
-              label="Show only this day"
-              params={{ from: peakDay, to: peakDay }}
-              onFollow={() => view.setDates(peakDay, peakDay)}
-            >
-              {dayMonth(parseDay(peakDay))}
-            </Fact>
-            , with {count(peak.visitors)} visitors.
-          </>
-        )}
-      </p>
+      {words === "shown" && (
+        <p className="max-w-3xl text-xl leading-normal font-medium tracking-tight text-pretty text-muted-foreground sm:text-2xl sm:leading-normal">
+          <span className="text-foreground">
+            {count(totals.visitors)}{" "}
+            {totals.visitors === 1 ? "visitor" : "visitors"}
+          </span>{" "}
+          {view.period.phrase}
+          {compare(totals.visitors, previous.visitors, view.period.before)}.
+          {source && (
+            <>
+              {" "}
+              <Fact
+                label={`Show only visitors from ${source.value}`}
+                params={{ "f.source": source.value }}
+                onFollow={() => view.setFilter("source", source.value)}
+              >
+                {source.value}
+              </Fact>{" "}
+              sent the most, {count(source.visitors)}.
+            </>
+          )}
+          {top && (
+            <>
+              {" "}
+              The most visited page was{" "}
+              <Fact
+                label="Show only this page"
+                params={{ "f.page": top.value }}
+                onFollow={() => view.setFilter("page", top.value)}
+              >
+                {top.title || top.value}
+              </Fact>
+              .
+            </>
+          )}
+          {spike && (
+            <>
+              {" "}
+              Traffic peaked on{" "}
+              <Fact
+                label="Show only this day"
+                params={{ from: peakDay, to: peakDay }}
+                onFollow={() => view.setDates(peakDay, peakDay)}
+              >
+                {dayMonth(parseDay(peakDay))}
+              </Fact>
+              , with {count(peak.visitors)} visitors.
+            </>
+          )}
+        </p>
+      )}
     </div>
   )
 }

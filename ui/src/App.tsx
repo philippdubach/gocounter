@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { Fields, Pages, Panels } from "@/components/breakdown"
+import { PartPanel } from "@/components/breakdown"
 import { Failure } from "@/components/failure"
 import { Login } from "@/components/login"
 import { MetricsChart } from "@/components/metrics-chart"
@@ -11,13 +11,15 @@ import { Settings } from "@/components/settings"
 import { Summary } from "@/components/summary"
 import { Topbar } from "@/components/topbar"
 import { Skeleton } from "@/components/ui/skeleton"
+import { partsIn } from "@/lib/parts"
 import { locale } from "@/lib/stats"
 import { useEdit } from "@/lib/use-edit"
 import { useReport } from "@/lib/use-report"
 import { useSession } from "@/lib/use-session"
+import { cn } from "@/lib/utils"
 import { useView } from "@/lib/view"
 import { contentOf, type Loaded, type Report } from "@/machines/report"
-import type { Viewer } from "@/machines/session"
+import type { Settings as Values, Viewer } from "@/machines/session"
 
 export default function App() {
   const { session, retry, signIn, passkey, signOut, ...on } = useSession()
@@ -88,11 +90,11 @@ function Dashboard({
   onChanged: (viewer: Viewer) => void
   onExpired: () => void
 }) {
-  const view = useView(viewer.sites, viewer.period)
+  const view = useView(viewer.sites, viewer.settings.period)
   const { report, retry } = useReport(view, onExpired)
   const [palette, setPalette] = useState<PaletteState>({ state: "closed" })
-  const settings = useEdit(viewer.period)
-  const onSettings = () => settings.open(viewer.period)
+  const settings = useEdit(viewer.settings)
+  const onSettings = () => settings.open(viewer.settings)
   const [security, setSecurity] = useState<"closed" | "open">("closed")
   const onSecurity = () => setSecurity("open")
 
@@ -124,9 +126,10 @@ function Dashboard({
       />
       <Settings
         editor={settings}
-        onSaved={(period) => {
-          onChanged({ ...viewer, period })
-          view.clearPeriod() // Show what was chosen.
+        onSaved={(chosen) => {
+          onChanged({ ...viewer, settings: chosen })
+          // Show what was chosen.
+          if (chosen.period !== viewer.settings.period) view.clearPeriod()
         }}
       />
       <Security
@@ -138,7 +141,12 @@ function Dashboard({
         aria-busy={report.state === "loading" || report.state === "switching"}
         className="mx-auto max-w-5xl px-5 pt-8 pb-24 sm:px-8.5 sm:pt-12"
       >
-        <Body report={report} retry={retry} owner={viewer.owner} />
+        <Body
+          report={report}
+          retry={retry}
+          owner={viewer.owner}
+          settings={viewer.settings}
+        />
       </main>
     </div>
   )
@@ -148,10 +156,12 @@ function Body({
   report,
   retry,
   owner,
+  settings,
 }: {
   report: Report
   retry: () => void
   owner: boolean
+  settings: Values
 }) {
   switch (report.state) {
     case "loading":
@@ -183,7 +193,12 @@ function Body({
                 : undefined
             }
           >
-            <Content {...report.last} owner={owner} reload={retry} />
+            <Content
+              {...report.last}
+              owner={owner}
+              settings={settings}
+              reload={retry}
+            />
           </div>
         </>
       )
@@ -201,9 +216,15 @@ function Content({
   stats,
   view,
   owner,
+  settings,
   reload,
-}: Loaded & { owner: boolean; reload: () => void }) {
+}: Loaded & {
+  owner: boolean
+  settings: Values
+  reload: () => void
+}) {
   const props = { stats, view, owner, reload }
+  const onePage = view.filters.some(([dim]) => dim === "page")
   switch (contentOf({ stats, view })) {
     case "setup":
       // Only the owner can add the script.
@@ -215,16 +236,30 @@ function Content({
     case "report":
       return (
         <div className="grid gap-12 *:min-w-0">
-          <Summary stats={stats} view={view} owner={owner} />
-          <MetricsChart {...props} />
-          {/* With one page open, the summary already says what this list would. */}
-          {view.filters.some(([dim]) => dim === "page") ? (
-            <ReadingCurve depth={stats.depth} />
-          ) : (
-            <Pages {...props} />
-          )}
-          <Fields {...props} />
-          <Panels {...props} />
+          <Summary
+            stats={stats}
+            view={view}
+            owner={owner}
+            words={settings.summary}
+          />
+          <div className="grid grid-cols-1 gap-x-14 gap-y-12 md:grid-cols-2">
+            {partsIn(settings.order).map(({ key, wide }) => (
+              <div
+                key={key}
+                data-part={key}
+                className={cn("min-w-0 empty:hidden", wide && "md:col-span-2")}
+              >
+                {key === "chart" ? (
+                  <MetricsChart {...props} style={settings.chart} />
+                ) : key === "pages" && onePage ? (
+                  // The summary already says what the list would.
+                  <ReadingCurve depth={stats.depth} />
+                ) : (
+                  <PartPanel part={key} {...props} />
+                )}
+              </div>
+            ))}
+          </div>
         </div>
       )
   }

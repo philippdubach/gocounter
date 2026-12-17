@@ -8,6 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { cn } from "@/lib/utils"
 import type { Edit } from "@/machines/edit"
 
 // A form to add or change one thing. With onDelete, the thing exists already.
@@ -19,6 +20,7 @@ export function EditDialog({
   onSave,
   onDelete,
   verb = { do: "Save", doing: "Saving…" },
+  className,
   children,
 }: {
   edit: Edit<unknown>
@@ -28,6 +30,7 @@ export function EditDialog({
   onSave: (form: FormData) => void
   onDelete?: () => void
   verb?: { do: string; doing: string }
+  className?: string
   children: ReactNode
 }) {
   const busy = edit.state === "working"
@@ -43,7 +46,11 @@ export function EditDialog({
         if (!open) onClose()
       }}
     >
-      <DialogContent data-state={edit.state} showCloseButton={false}>
+      <DialogContent
+        data-state={edit.state}
+        showCloseButton={false}
+        className={cn("max-h-[90svh] overflow-y-auto", className)}
+      >
         <form
           key={edit.opened}
           onSubmit={submit}

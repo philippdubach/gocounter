@@ -97,7 +97,7 @@ export function Security({
     >
       <DialogContent
         data-state={answer.state}
-        className="max-h-[90svh] overflow-y-auto sm:max-w-md"
+        className="max-h-[90svh] grid-cols-1 overflow-y-auto sm:max-w-md"
       >
         <DialogHeader>
           <DialogTitle>Codes and passkeys</DialogTitle>
@@ -189,8 +189,8 @@ function WayList({
 }) {
   const obstacle = passkeyObstacle()
   return (
-    <div className="grid gap-6">
-      <section className="grid gap-2">
+    <div className="grid grid-cols-1 gap-6">
+      <section className="grid grid-cols-1 gap-2">
         <h3 className="font-medium">Authenticator codes</h3>
         <p className="text-muted-foreground">
           {ways.codes
@@ -226,7 +226,7 @@ function WayList({
           )}
         </div>
       </section>
-      <section className="grid gap-2">
+      <section className="grid grid-cols-1 gap-2">
         <h3 className="font-medium">Passkeys</h3>
         <p className="text-muted-foreground">
           Sign in with your fingerprint, face or device PIN, without password or
@@ -236,12 +236,12 @@ function WayList({
             " The password alone still works too, until you turn on codes."}
         </p>
         {ways.passkeys.length > 0 && (
-          <ul className="grid gap-1">
+          <ul className="grid grid-cols-1 gap-1">
             {ways.passkeys.map((p) => (
               <li key={p.id} className="flex items-center gap-2">
                 <div className="min-w-0 flex-1">
                   <div className="truncate">{p.name}</div>
-                  <div className="truncate text-xs text-muted-foreground">
+                  <div className="text-xs wrap-anywhere text-muted-foreground">
                     {new URL(p.origin).host}, added{" "}
                     {dayMonth(new Date(p.added))}
                     {p.used && `, last used ${dayMonth(new Date(p.used))}`}
