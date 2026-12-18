@@ -683,7 +683,7 @@ func TestPublicSite(t *testing.T) {
 	if _, body := call(t, srv, "GET", "/api/viewer", ""); strings.TrimSpace(body) != `{"owner":false,"sites":["open.org"],"settings":{"bars":"joined","chart":"line","order":"","period":"30","summary":"shown","theme":"stone"}}` {
 		t.Error("guest:", body)
 	}
-	if _, body := signIn(t, srv)("GET", "/api/viewer", ""); strings.TrimSpace(body) != `{"owner":true,"sites":["example.com","open.org"],"settings":{"bars":"joined","chart":"line","order":"","period":"30","summary":"shown","theme":"stone"}}` {
+	if _, body := signIn(t, srv)("GET", "/api/viewer", ""); strings.TrimSpace(body) != `{"owner":true,"sites":["example.com","open.org"],"version":"dev","settings":{"bars":"joined","chart":"line","order":"","period":"30","summary":"shown","theme":"stone"}}` {
 		t.Error("owner:", body)
 	}
 	code := 0

@@ -369,6 +369,7 @@
   "settings.signInDescription": "Des méthodes plus sûres qu’un mot de passe seul. Chaque modification demande le mot de passe.",
   "settings.summary": "Résumé en phrases",
   "settings.title": "Paramètres",
+  "settings.version": "GoCounter {version}",
   "speed.before": "Période précédente",
   "speed.cls": "Décalages du contenu",
   "speed.cls.hint": "Cumulative Layout Shift (CLS)",

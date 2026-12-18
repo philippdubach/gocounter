@@ -1479,6 +1479,10 @@
     "defaultMessage": "Settings",
     "description": "Heading of the settings page."
   },
+  "settings.version": {
+    "defaultMessage": "GoCounter {version}",
+    "description": "Small line at the end of the settings page. GoCounter is the name of the program; version is such as “0.1.0 (4097064)”."
+  },
   "speed.before": {
     "defaultMessage": "Period before",
     "description": "Column head in the table of page speed: values in the period before the chosen one."

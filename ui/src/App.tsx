@@ -151,6 +151,7 @@ function Dashboard({
         <SettingsPage
           settings={viewer.settings}
           sites={viewer.sites}
+          version={viewer.version}
           view={view}
           onSaved={onSettingsSaved}
         />

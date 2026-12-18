@@ -369,6 +369,7 @@
   "settings.signInDescription": "比单用密码更安全的方式。每次更改都需要输入密码。",
   "settings.summary": "文字摘要",
   "settings.title": "设置",
+  "settings.version": "GoCounter {version}",
   "speed.before": "上期",
   "speed.cls": "内容跳动",
   "speed.cls.hint": "累积布局偏移（CLS）",

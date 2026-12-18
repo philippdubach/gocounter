@@ -35,7 +35,12 @@ export type Settings = {
 }
 
 // The owner sees and changes everything. Guests read the public sites.
-export type Viewer = { owner: boolean; sites: string[]; settings: Settings }
+export type Viewer = {
+  owner: boolean
+  sites: string[]
+  settings: Settings
+  version?: string // Of the program; only the owner learns it.
+}
 
 export type Session =
   | { state: "checking" }

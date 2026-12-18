@@ -369,6 +369,7 @@
   "settings.signInDescription": "Wege, die sicherer sind als ein Passwort allein. Jede Änderung fragt nach dem Passwort.",
   "settings.summary": "Zusammenfassung in Worten",
   "settings.title": "Einstellungen",
+  "settings.version": "GoCounter {version}",
   "speed.before": "Zeitraum davor",
   "speed.cls": "Inhalt springt",
   "speed.cls.hint": "Cumulative Layout Shift (CLS)",

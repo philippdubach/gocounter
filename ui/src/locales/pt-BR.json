@@ -369,6 +369,7 @@
   "settings.signInDescription": "Formas mais seguras do que só a senha. Cada alteração pede a senha.",
   "settings.summary": "Resumo em texto",
   "settings.title": "Configurações",
+  "settings.version": "GoCounter {version}",
   "speed.before": "Período anterior",
   "speed.cls": "O conteúdo se desloca",
   "speed.cls.hint": "Cumulative Layout Shift (CLS)",

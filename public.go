@@ -25,6 +25,8 @@ func newGuestLimits() guestLimits {
 type viewer struct {
 	Owner bool     `json:"owner"`
 	Sites []string `json:"sites"`
+	// Of the program, for the owner alone.
+	Version string `json:"version,omitempty"`
 }
 
 // setting is something the owner chooses for everyone. usual counts until then.
@@ -48,7 +50,7 @@ var settings = []setting{
 
 func (a *App) viewer(r *http.Request) viewer {
 	if a.auth.valid(r) {
-		return viewer{Owner: true, Sites: a.sites}
+		return viewer{Owner: true, Sites: a.sites, Version: versionText()}
 	}
 	return viewer{Sites: a.public}
 }

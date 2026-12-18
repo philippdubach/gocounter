@@ -39,11 +39,13 @@ import type { Settings as Values } from "@/machines/session"
 export function SettingsPage({
   settings,
   sites,
+  version,
   view,
   onSaved,
 }: {
   settings: Values
   sites: string[]
+  version?: string
   view: View
   onSaved: (part: Partial<Values>) => void
 }) {
@@ -403,6 +405,19 @@ export function SettingsPage({
       >
         <SignInSettings />
       </Section>
+      {version && (
+        <p className="mt-10 text-xs text-muted-foreground">
+          {t(
+            {
+              id: "settings.version",
+              defaultMessage: "GoCounter {version}",
+              description:
+                "Small line at the end of the settings page. GoCounter is the name of the program; version is such as “0.1.0 (4097064)”.",
+            },
+            { version }
+          )}
+        </p>
+      )}
     </main>
   )
 }

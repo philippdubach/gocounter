@@ -35,6 +35,7 @@ const usage = `Usage:
   gocounter serve  -sites example.com[,other.com] [flags]
   gocounter import -site example.com [flags] file
   gocounter reset-signin [-db file]
+  gocounter version
 
 Import reads exports of GoCounter, exports of GoatCounter (JSON or CSV), and log
 files of nginx, Apache and Caddy. The files may be gzipped.
@@ -75,6 +76,8 @@ func main() {
 		err = importCmd(os.Args[2:])
 	case "reset-signin":
 		err = resetSignInCmd(os.Args[2:])
+	case "version", "-version", "--version":
+		fmt.Println("gocounter", versionText())
 	default:
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
@@ -268,7 +271,7 @@ func serve(args []string) error {
 	}
 	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve(ln) }()
-	slog.Info("listening", "url", "http://"+ln.Addr().String(), "sites", sites, "public", public)
+	slog.Info("listening", "version", versionText(), "url", "http://"+ln.Addr().String(), "sites", sites, "public", public)
 
 	select {
 	case err = <-failed:

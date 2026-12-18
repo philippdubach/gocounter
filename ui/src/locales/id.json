@@ -369,6 +369,7 @@
   "settings.signInDescription": "Cara yang lebih aman daripada sandi saja. Setiap perubahan meminta sandi.",
   "settings.summary": "Ringkasan dalam kalimat",
   "settings.title": "Setelan",
+  "settings.version": "GoCounter {version}",
   "speed.before": "Periode sebelumnya",
   "speed.cls": "Konten bergeser",
   "speed.cls.hint": "Cumulative Layout Shift (CLS)",
