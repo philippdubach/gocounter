@@ -50,6 +50,7 @@ import {
   count,
   metrics,
   pointLabel,
+  pointsOf,
   share,
   unitsFor,
   type Metric,
@@ -81,15 +82,6 @@ function metricsOf({ goals, goal }: Stats): Metric[] {
       format: count,
     },
   ]
-}
-
-// Hours and days that have not happened yet are gaps, not zeros.
-function pointsOf(stats: Stats, key: MetricKey) {
-  const now = new Date()
-  return stats.series.map((p) => ({
-    start: p.start,
-    value: new Date(p.start) > now ? null : p[key],
-  }))
 }
 
 // The last point that begins on or before a day, as both are text in the same

@@ -6,6 +6,7 @@ import { Boundary } from "@/components/failure"
 import { t } from "@/lib/i18n"
 import { Goals } from "@/components/goals"
 import { Hours } from "@/components/hours"
+import { MiniChart } from "@/components/mini-chart"
 import { SearchTerms } from "@/components/search-terms"
 import { Speed } from "@/components/speed"
 import { Button } from "@/components/ui/button"
@@ -290,7 +291,7 @@ function Breakdown({
                   <TableRow className="border-0 hover:bg-transparent">
                     <TableCell
                       colSpan={columns}
-                      className="ps-0 pe-0 pt-1 pb-4"
+                      className="max-w-0 ps-0 pe-0 pt-1 pb-4"
                     >
                       <Inside
                         id={panel}
@@ -408,7 +409,10 @@ function Inside({
           }),
         }
   return (
-    <div id={id} className="ms-2 grid gap-1 border-s-2 border-chart-1/30 ps-4">
+    <div
+      id={id}
+      className="ms-2 grid grid-cols-1 gap-1 border-s-2 border-chart-1/30 ps-4"
+    >
       <AnswerPanel
         answer={answer}
         retry={retry}
@@ -423,33 +427,36 @@ function Inside({
             )
           const max = Math.max(...rows.map((r) => r.visitors))
           return (
-            <ul aria-label={text.label} className="grid">
-              {rows.slice(0, 8).map((r) => {
-                const name = nameOf(inner, r.value, view.filters, rows)
-                return (
-                  <li
-                    key={r.value}
-                    title={inner === "page" && r.title ? r.value : undefined}
-                    className="relative flex h-7 items-center justify-between gap-4 px-2 text-sm"
-                  >
-                    <span
-                      aria-hidden
-                      className="absolute inset-y-0.5 start-0 rounded-sm bg-chart-1/10 dark:bg-chart-1/20"
-                      style={{ width: `${(r.visitors / max) * 70}%` }}
-                    />
-                    <span className="relative truncate">
-                      {(inner === "page" && r.title) || name}
-                    </span>
-                    <span className="relative shrink-0 tabular-nums">
-                      {count(r.visitors)}
-                      <span className="ms-3 inline-block w-10 text-end text-muted-foreground">
-                        {share(r.visitors, stats.totals.visitors)}
+            <>
+              <MiniChart stats={stats} />
+              <ul aria-label={text.label} className="mt-2 grid grid-cols-1">
+                {rows.slice(0, 8).map((r) => {
+                  const name = nameOf(inner, r.value, view.filters, rows)
+                  return (
+                    <li
+                      key={r.value}
+                      title={inner === "page" && r.title ? r.value : undefined}
+                      className="relative flex h-7 items-center justify-between gap-4 px-2 text-sm"
+                    >
+                      <span
+                        aria-hidden
+                        className="absolute inset-y-0.5 start-0 rounded-sm bg-chart-1/10 dark:bg-chart-1/20"
+                        style={{ width: `${(r.visitors / max) * 70}%` }}
+                      />
+                      <span className="relative truncate">
+                        {(inner === "page" && r.title) || name}
                       </span>
-                    </span>
-                  </li>
-                )
-              })}
-            </ul>
+                      <span className="relative shrink-0 tabular-nums">
+                        {count(r.visitors)}
+                        <span className="ms-3 inline-block w-10 text-end text-muted-foreground">
+                          {share(r.visitors, stats.totals.visitors)}
+                        </span>
+                      </span>
+                    </li>
+                  )
+                })}
+              </ul>
+            </>
           )
         }}
       </AnswerPanel>

@@ -156,8 +156,8 @@ The secret of the app is in the database, so keep copies of that file as safe as
 - To add a goal, choose Add goal under Goals and name an event or a page, such as `/thank-you` or `subscribe*`, where `*` stands for anything. A goal covers the past too. Every list then shows how many of its visitors reached the goal; click another goal to switch. Each site can have up to 20.
 - Notes mark a day in the chart, such as "Moved to a new host". Guests of a public site don't see them.
 - "First days", next to Pages, shows how many visitors up to five posts had gathered after the same number of days. It begins with the newest posts.
-- Click a page in the list of pages to see where its visitors came from. "Show only this page" below that shows the dashboard for the page alone.
-- Click a source in the list of sources to see which pages its visitors read. "Show only this source" shows the dashboard for those visitors alone.
+- Click a page in the list of pages to see a small chart of its visitors and where they came from. "Show only this page" below that shows the dashboard for the page alone.
+- Click a source in the list of sources to see a small chart of its visitors and which pages they read. "Show only this source" shows the dashboard for those visitors alone.
 - The dashboard of one page shows how far people read: the share of readers who reached each part of it.
 
 Goals and notes are in the database but not in the CSV export.

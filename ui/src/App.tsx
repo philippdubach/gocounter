@@ -3,6 +3,7 @@ import { PartPanel } from "@/components/breakdown"
 import { Failure } from "@/components/failure"
 import { Login } from "@/components/login"
 import { MetricsChart } from "@/components/metrics-chart"
+import { ChartStyle } from "@/lib/chart-style"
 import { NoMatch, NoVisits, Setup } from "@/components/no-data"
 import { Palette, type PaletteState } from "@/components/palette"
 import { ReadingCurve } from "@/components/reading-curve"
@@ -271,36 +272,43 @@ function Content({
       return <NoVisits view={view} />
     case "report":
       return (
-        <div className="grid gap-12 *:min-w-0">
-          <Summary
-            stats={stats}
-            view={view}
-            owner={owner}
-            words={settings.summary}
-          />
-          <div className="grid grid-cols-1 gap-x-14 gap-y-12 md:grid-cols-2">
-            {partsIn(settings.order).map(({ key, wide }) => (
-              <div
-                key={key}
-                data-part={key}
-                className={cn("min-w-0 empty:hidden", wide && "md:col-span-2")}
-              >
-                {key === "chart" ? (
-                  <MetricsChart
-                    {...props}
-                    style={settings.chart}
-                    gaps={settings.bars === "apart"}
-                  />
-                ) : key === "pages" && onePage ? (
-                  // The summary already says what the list would.
-                  <ReadingCurve depth={stats.depth} />
-                ) : (
-                  <PartPanel part={key} {...props} />
-                )}
-              </div>
-            ))}
+        <ChartStyle
+          value={{ style: settings.chart, gaps: settings.bars === "apart" }}
+        >
+          <div className="grid gap-12 *:min-w-0">
+            <Summary
+              stats={stats}
+              view={view}
+              owner={owner}
+              words={settings.summary}
+            />
+            <div className="grid grid-cols-1 gap-x-14 gap-y-12 md:grid-cols-2">
+              {partsIn(settings.order).map(({ key, wide }) => (
+                <div
+                  key={key}
+                  data-part={key}
+                  className={cn(
+                    "min-w-0 empty:hidden",
+                    wide && "md:col-span-2"
+                  )}
+                >
+                  {key === "chart" ? (
+                    <MetricsChart
+                      {...props}
+                      style={settings.chart}
+                      gaps={settings.bars === "apart"}
+                    />
+                  ) : key === "pages" && onePage ? (
+                    // The summary already says what the list would.
+                    <ReadingCurve depth={stats.depth} />
+                  ) : (
+                    <PartPanel part={key} {...props} />
+                  )}
+                </div>
+              ))}
+            </div>
           </div>
-        </div>
+        </ChartStyle>
       )
   }
 }

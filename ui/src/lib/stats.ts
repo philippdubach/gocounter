@@ -723,6 +723,16 @@ const daysPer: Record<Unit, number> = {
 }
 const unitKeys = Object.keys(daysPer) as Unit[]
 
+// The points of a chart. Hours and days that have not happened yet are gaps,
+// not zeros.
+export function pointsOf(stats: Stats, key: MetricKey) {
+  const now = new Date()
+  return stats.series.map((p) => ({
+    start: p.start,
+    value: new Date(p.start) > now ? null : p[key],
+  }))
+}
+
 // The units that give a chart between two and 800 points, the server's limit.
 export function unitsFor(
   period: Pick<Period, "from" | "to"> & { key?: PresetKey }
