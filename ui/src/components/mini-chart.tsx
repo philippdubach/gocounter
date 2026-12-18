@@ -5,14 +5,14 @@ import {
   ChartTooltip,
   ChartTooltipContent,
 } from "@/components/ui/chart"
-import { ChartStyle } from "@/lib/chart-style"
+import { Look } from "@/lib/look"
 import { t } from "@/lib/i18n"
 import { metrics, pointLabel, pointsOf, type Stats } from "@/lib/stats"
 
 // Visitors over the period, small: under an opened page or source. It is drawn
 // like the main chart, without a scale; a point tells its number.
 export function MiniChart({ stats }: { stats: Stats }) {
-  const { style, gaps } = use(ChartStyle)
+  const { style, gaps } = use(Look)
   const { unit } = stats
   const metric = metrics[0]
   const points = pointsOf(stats, metric.key)

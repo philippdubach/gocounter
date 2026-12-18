@@ -3,7 +3,7 @@ import { PartPanel } from "@/components/breakdown"
 import { Failure } from "@/components/failure"
 import { Login } from "@/components/login"
 import { MetricsChart } from "@/components/metrics-chart"
-import { ChartStyle } from "@/lib/chart-style"
+import { Look } from "@/lib/look"
 import { NoMatch, NoVisits, Setup } from "@/components/no-data"
 import { Palette, type PaletteState } from "@/components/palette"
 import { ReadingCurve } from "@/components/reading-curve"
@@ -273,8 +273,12 @@ function Content({
       return <NoVisits view={view} />
     case "report":
       return (
-        <ChartStyle
-          value={{ style: settings.chart, gaps: settings.bars === "apart" }}
+        <Look
+          value={{
+            style: settings.chart,
+            gaps: settings.bars === "apart",
+            column: settings.column,
+          }}
         >
           <div className="grid gap-12 *:min-w-0">
             <Summary
@@ -309,7 +313,7 @@ function Content({
               ))}
             </div>
           </div>
-        </ChartStyle>
+        </Look>
       )
   }
 }

@@ -1,9 +1,10 @@
-import { Fragment, lazy, Suspense, useState, type ReactNode } from "react"
+import { Fragment, lazy, Suspense, use, useState, type ReactNode } from "react"
 import { ChevronRightIcon } from "lucide-react"
 import { AnswerPanel } from "@/components/answer-panel"
 import { Compare } from "@/components/compare"
 import { Boundary } from "@/components/failure"
 import { t } from "@/lib/i18n"
+import { Look } from "@/lib/look"
 import { Goals } from "@/components/goals"
 import { Hours } from "@/components/hours"
 import { MiniChart } from "@/components/mini-chart"
@@ -71,9 +72,20 @@ function Breakdown({
   // source with the pages its visitors read.
   const [open, setOpen] = useState<string | null>(null)
   const opens = dim === "page" || dim === "source"
-  // On a phone there is room for one column besides visitors: the goal, if any.
   const reading =
     (isField(dim) || withReading.includes(dim)) && stats.totals.seconds !== null
+  // On a phone there is room for one column besides visitors: the one chosen
+  // in the settings if this list has it, else the goal, else who finished.
+  const { column } = use(Look)
+  const has = { goal: !!goal, finished: reading, reading, change: true }
+  const narrow = has[column]
+    ? column
+    : goal
+      ? "goal"
+      : reading
+        ? "finished"
+        : null
+  const wide = (key: typeof narrow) => (narrow === key ? "" : " max-sm:hidden")
   if (!rows.length) {
     return (
       <p className="py-6 text-sm text-muted-foreground">
@@ -114,7 +126,7 @@ function Breakdown({
                   "Column head in a list such as of pages or sources: the number of visitors.",
               })}
             </TableHead>
-            <TableHead className={head + " max-sm:hidden"}>
+            <TableHead className={head + wide("change")}>
               {t({
                 id: "breakdown.change",
                 defaultMessage: "Change",
@@ -134,7 +146,7 @@ function Breakdown({
             )}
             {reading && (
               <>
-                <TableHead className={head + " max-sm:hidden"}>
+                <TableHead className={head + wide("reading")}>
                   {t({
                     id: "breakdown.readingTime",
                     defaultMessage: "Reading time",
@@ -142,7 +154,7 @@ function Breakdown({
                       "Column head in a list such as of pages or sources: the typical time visitors spent reading, such as 1m 20s.",
                   })}
                 </TableHead>
-                <TableHead className={head + (goal ? " max-sm:hidden" : "")}>
+                <TableHead className={head + wide("finished")}>
                   {t({
                     id: "breakdown.finished",
                     defaultMessage: "Finished",
@@ -154,7 +166,7 @@ function Breakdown({
             )}
             {goal && (
               <TableHead
-                className={head + " max-w-28 truncate"}
+                className={head + " max-w-28 truncate" + wide("goal")}
                 title={t(
                   {
                     id: "breakdown.goal.hint",
@@ -249,7 +261,7 @@ function Breakdown({
                   </TableCell>
                   <TableCell className={cell}>{count(r.visitors)}</TableCell>
                   <TableCell
-                    className={cell + " text-muted-foreground max-sm:hidden"}
+                    className={cell + " text-muted-foreground" + wide("change")}
                   >
                     {change(r.visitors, r.previous)}
                   </TableCell>
@@ -260,19 +272,17 @@ function Breakdown({
                   )}
                   {reading && (
                     <>
-                      <TableCell className={cell + " max-sm:hidden"}>
+                      <TableCell className={cell + wide("reading")}>
                         {r.seconds === undefined ? "–" : duration(r.seconds)}
                       </TableCell>
-                      <TableCell
-                        className={cell + (goal ? " max-sm:hidden" : "")}
-                      >
+                      <TableCell className={cell + wide("finished")}>
                         {r.finished === undefined ? "–" : percent(r.finished)}
                       </TableCell>
                     </>
                   )}
                   {goal && (
                     <TableCell
-                      className={cell}
+                      className={cell + wide("goal")}
                       title={t(
                         {
                           id: "breakdown.goal.of",

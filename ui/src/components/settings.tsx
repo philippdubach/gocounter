@@ -6,6 +6,10 @@ import {
   ChartColumnIcon,
   ChartSplineIcon,
   CheckIcon,
+  ClockIcon,
+  GoalIcon,
+  BookOpenCheckIcon,
+  TrendingUpIcon,
   EyeOffIcon,
   LoaderCircleIcon,
 } from "lucide-react"
@@ -277,6 +281,85 @@ export function SettingsPage({
               ]}
             />
           )}
+
+          <Cards
+            name="column"
+            legend={t({
+              id: "settings.column",
+              defaultMessage: "Column beside visitors on a phone",
+              description:
+                "Heading of a choice in the settings: which column the lists, such as of pages and sources, show next to the visitors where the screen has room for one only. Wide screens show all columns.",
+            })}
+            value={chosen.column}
+            onChange={(column) => choose({ column })}
+            options={[
+              {
+                key: "goal",
+                icon: <GoalIcon />,
+                title: t({
+                  id: "settings.columnGoal",
+                  defaultMessage: "Goal",
+                  description:
+                    "Choice below “Column beside visitors on a phone”: the column of the goal.",
+                }),
+                description: t({
+                  id: "settings.columnGoalDescription",
+                  defaultMessage:
+                    "Share who reached the open goal. Without a goal, who finished.",
+                  description:
+                    "Text below the choice Goal of “Column beside visitors on a phone”.",
+                }),
+              },
+              {
+                key: "finished",
+                icon: <BookOpenCheckIcon />,
+                title: t({
+                  id: "settings.columnFinished",
+                  defaultMessage: "Finished",
+                  description:
+                    "Choice below “Column beside visitors on a phone”: the column Finished.",
+                }),
+                description: t({
+                  id: "settings.columnFinishedDescription",
+                  defaultMessage: "Share of readers who reached the end.",
+                  description:
+                    "Text below the choice Finished of “Column beside visitors on a phone”.",
+                }),
+              },
+              {
+                key: "reading",
+                icon: <ClockIcon />,
+                title: t({
+                  id: "settings.columnReading",
+                  defaultMessage: "Reading time",
+                  description:
+                    "Choice below “Column beside visitors on a phone”: the column Reading time.",
+                }),
+                description: t({
+                  id: "settings.columnReadingDescription",
+                  defaultMessage: "How long visitors typically read.",
+                  description:
+                    "Text below the choice Reading time of “Column beside visitors on a phone”.",
+                }),
+              },
+              {
+                key: "change",
+                icon: <TrendingUpIcon />,
+                title: t({
+                  id: "settings.columnChange",
+                  defaultMessage: "Change",
+                  description:
+                    "Choice below “Column beside visitors on a phone”: the column Change.",
+                }),
+                description: t({
+                  id: "settings.columnChangeDescription",
+                  defaultMessage: "Visitors against the period before.",
+                  description:
+                    "Text below the choice Change of “Column beside visitors on a phone”.",
+                }),
+              },
+            ]}
+          />
 
           <Cards
             name="summary"

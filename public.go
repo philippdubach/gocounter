@@ -36,13 +36,15 @@ type setting struct {
 }
 
 // settings are the period the dashboard opens with (days up to today, or hours),
-// the form of its chart and whether its bars touch, whether it begins with a summary in words, the order of
+// the form of its chart and whether its bars touch, the column its lists show beside visitors on a
+// narrow screen, whether it begins with a summary in words, the order of
 // its parts, and its colours. Only the dashboard knows the parts, and skips names
 // it does not know.
 var settings = []setting{
 	{"period", "30", regexp.MustCompile(`^(1|24h|7|30|90|365)$`)},
 	{"chart", "line", regexp.MustCompile(`^(line|bars)$`)},
 	{"bars", "joined", regexp.MustCompile(`^(joined|apart)$`)},
+	{"column", "goal", regexp.MustCompile(`^(goal|finished|reading|change)$`)},
 	{"summary", "shown", regexp.MustCompile(`^(shown|hidden)$`)},
 	{"order", "", regexp.MustCompile(`^([a-z]{1,20}(,[a-z]{1,20}){0,30})?$`)},
 	{"theme", "stone", regexp.MustCompile(`^(stone|harbour|graphite|fern|slate|mono|berry|classic)$`)},

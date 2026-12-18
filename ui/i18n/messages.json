@@ -1363,6 +1363,42 @@
     "defaultMessage": "Choose light or dark under Appearance in the menu. Each device keeps its own choice.",
     "description": "Text below the heading Colours in the settings. Appearance is the name of an entry in the dashboard's menu."
   },
+  "settings.column": {
+    "defaultMessage": "Column beside visitors on a phone",
+    "description": "Heading of a choice in the settings: which column the lists, such as of pages and sources, show next to the visitors where the screen has room for one only. Wide screens show all columns."
+  },
+  "settings.columnChange": {
+    "defaultMessage": "Change",
+    "description": "Choice below “Column beside visitors on a phone”: the column Change."
+  },
+  "settings.columnChangeDescription": {
+    "defaultMessage": "Visitors against the period before.",
+    "description": "Text below the choice Change of “Column beside visitors on a phone”."
+  },
+  "settings.columnFinished": {
+    "defaultMessage": "Finished",
+    "description": "Choice below “Column beside visitors on a phone”: the column Finished."
+  },
+  "settings.columnFinishedDescription": {
+    "defaultMessage": "Share of readers who reached the end.",
+    "description": "Text below the choice Finished of “Column beside visitors on a phone”."
+  },
+  "settings.columnGoal": {
+    "defaultMessage": "Goal",
+    "description": "Choice below “Column beside visitors on a phone”: the column of the goal."
+  },
+  "settings.columnGoalDescription": {
+    "defaultMessage": "Share who reached the open goal. Without a goal, who finished.",
+    "description": "Text below the choice Goal of “Column beside visitors on a phone”."
+  },
+  "settings.columnReading": {
+    "defaultMessage": "Reading time",
+    "description": "Choice below “Column beside visitors on a phone”: the column Reading time."
+  },
+  "settings.columnReadingDescription": {
+    "defaultMessage": "How long visitors typically read.",
+    "description": "Text below the choice Reading time of “Column beside visitors on a phone”."
+  },
   "settings.dashboard": {
     "defaultMessage": "Dashboard",
     "description": "Heading of the settings section about how the dashboard looks."

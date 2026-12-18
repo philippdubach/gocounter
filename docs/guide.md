@@ -126,7 +126,7 @@ This counts pages that were delivered, not files, errors or bots. You can import
 
 Settings, in the menu at the top right, is a page of its own. Every choice there saves at once. Choose the period that the dashboard opens with: today, the last 24 hours, 7, 30 or 90 days, or 12 months. It starts as 30 days, and holds for all sites, on every device and for guests of public sites. A link or bookmark with a period of its own keeps that one.
 
-There you also pick one of eight colour themes. Classic has the colours and font of GoatCounter. Light or dark stays a choice of each device, in the menu. You also choose whether the chart is a line or bars, whether the bars touch or have gaps between them, and whether the dashboard begins with the summary in words. Without it, filters and the title of an open page still show. "Order of the page" moves the parts below the summary up and down.
+There you also pick one of eight colour themes. Classic has the colours and font of GoatCounter. Light or dark stays a choice of each device, in the menu. You also choose whether the chart is a line or bars, whether the bars touch or have gaps between them, which column the lists show beside the visitors on a phone, and whether the dashboard begins with the summary in words. Without it, filters and the title of an open page still show. "Order of the page" moves the parts below the summary up and down.
 
 From anywhere, the site's name at the top left leads back to the view the dashboard opens with, without filters.
 

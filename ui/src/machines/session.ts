@@ -29,6 +29,8 @@ export type Settings = {
   period: PresetKey
   chart: "line" | "bars"
   bars: "joined" | "apart" // Whether the bars of the chart touch.
+  // Beside visitors in a list, where a narrow screen has room for one.
+  column: "goal" | "finished" | "reading" | "change"
   summary: "shown" | "hidden"
   order: string
   theme: ThemeKey

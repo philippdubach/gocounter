@@ -54,6 +54,7 @@ const settings = {
   period: "30",
   chart: "line",
   bars: "joined",
+  column: "goal",
   summary: "shown",
   order: "",
   theme: "stone",
