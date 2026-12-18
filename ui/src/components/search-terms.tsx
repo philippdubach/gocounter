@@ -338,21 +338,16 @@ function Terms({
               )}
         </Button>
       )}
-      <p className="mt-2 px-2 text-xs text-muted-foreground">
-        {ignored
-          ? t({
-              id: "searchTerms.sourceIgnored",
-              defaultMessage:
-                "From Google, two to three days behind. Google can only filter by page and country.",
-              description:
-                "Note below the table of search terms, when some of the chosen filters do not apply to them.",
-            })
-          : t({
-              id: "searchTerms.source",
-              defaultMessage: "From Google, two to three days behind.",
-              description: "Note below the table of search terms.",
-            })}
-      </p>
+      {ignored && (
+        <p className="mt-2 px-2 text-xs text-muted-foreground">
+          {t({
+            id: "searchTerms.sourceIgnored",
+            defaultMessage: "Google can only filter by page and country.",
+            description:
+              "Note below the table of search terms, when some of the chosen filters do not apply to them.",
+          })}
+        </p>
+      )}
     </>
   )
 }

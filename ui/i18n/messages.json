@@ -1139,12 +1139,8 @@
     "defaultMessage": "Shown {times, plural, one {# time} other {# times}}",
     "description": "Tooltip of a share in the column “Clicked”: how often Google showed the result, such as 1,250 times."
   },
-  "searchTerms.source": {
-    "defaultMessage": "From Google, two to three days behind.",
-    "description": "Note below the table of search terms."
-  },
   "searchTerms.sourceIgnored": {
-    "defaultMessage": "From Google, two to three days behind. Google can only filter by page and country.",
+    "defaultMessage": "Google can only filter by page and country.",
     "description": "Note below the table of search terms, when some of the chosen filters do not apply to them."
   },
   "searchTerms.term": {
@@ -1374,6 +1370,26 @@
   "settings.dashboardDescription": {
     "defaultMessage": "For all sites, on every device, and for guests of public sites.",
     "description": "Text below the heading Dashboard in the settings: whom its choices apply to."
+  },
+  "settings.gaps": {
+    "defaultMessage": "Gaps between bars",
+    "description": "Heading of the choice whether the bars of the bar chart touch or have space between them, in the settings."
+  },
+  "settings.gapsOff": {
+    "defaultMessage": "None",
+    "description": "Choice in the settings below “Gaps between bars”: no gaps."
+  },
+  "settings.gapsOffDescription": {
+    "defaultMessage": "The bars touch.",
+    "description": "Text below the choice None of “Gaps between bars” in the settings."
+  },
+  "settings.gapsOn": {
+    "defaultMessage": "Gaps",
+    "description": "Choice in the settings below “Gaps between bars”: with gaps."
+  },
+  "settings.gapsOnDescription": {
+    "defaultMessage": "Each bar stands apart, with a round top.",
+    "description": "Text below the choice Gaps of “Gaps between bars” in the settings."
   },
   "settings.hide": {
     "defaultMessage": "Hide",

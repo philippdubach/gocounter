@@ -28,6 +28,7 @@ import type { ThemeKey } from "@/lib/colors"
 export type Settings = {
   period: PresetKey
   chart: "line" | "bars"
+  bars: "joined" | "apart" // Whether the bars of the chart touch.
   summary: "shown" | "hidden"
   order: string
   theme: ThemeKey

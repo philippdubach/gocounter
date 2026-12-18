@@ -53,6 +53,7 @@ const session = (from: Session, ...events: SessionEvent[]) =>
 const settings = {
   period: "30",
   chart: "line",
+  bars: "joined",
   summary: "shown",
   order: "",
   theme: "stone",

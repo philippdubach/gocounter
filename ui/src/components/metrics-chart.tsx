@@ -103,12 +103,14 @@ export function MetricsChart({
   view,
   owner,
   style,
+  gaps,
   reload,
 }: {
   stats: Stats
   view: View
   owner: boolean
   style: Settings["chart"]
+  gaps: boolean // Between bars, which then have round tops.
   reload: () => void
 }) {
   const [picked, setPicked] = useState<MetricKey>("visitors")
@@ -268,6 +270,7 @@ export function MetricsChart({
             className="aspect-auto h-40 w-full sm:h-56"
           >
             <Chart
+              barCategoryGap={gaps ? "10%" : 0}
               data={points}
               margin={{ top: 8, right: 8, bottom: 0, left: 0 }}
               title={t(
@@ -360,7 +363,7 @@ export function MetricsChart({
                 <Bar
                   dataKey="value"
                   fill="var(--color-value)"
-                  radius={[3, 3, 0, 0]}
+                  radius={gaps ? [3, 3, 0, 0] : 0}
                   maxBarSize={48}
                   // A single visitor stays visible next to thousands.
                   minPointSize={(v) => (v ? 2 : 0)}

@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react"
 import {
   AlignLeftIcon,
   ArrowLeftIcon,
+  ChartColumnBigIcon,
   ChartColumnIcon,
   ChartSplineIcon,
   CheckIcon,
@@ -226,6 +227,54 @@ export function SettingsPage({
               },
             ]}
           />
+
+          {chosen.chart === "bars" && (
+            <Cards
+              name="bars"
+              legend={t({
+                id: "settings.gaps",
+                defaultMessage: "Gaps between bars",
+                description:
+                  "Heading of the choice whether the bars of the bar chart touch or have space between them, in the settings.",
+              })}
+              value={chosen.bars}
+              onChange={(bars) => choose({ bars })}
+              options={[
+                {
+                  key: "joined",
+                  icon: <ChartColumnBigIcon />,
+                  title: t({
+                    id: "settings.gapsOff",
+                    defaultMessage: "None",
+                    description:
+                      "Choice in the settings below “Gaps between bars”: no gaps.",
+                  }),
+                  description: t({
+                    id: "settings.gapsOffDescription",
+                    defaultMessage: "The bars touch.",
+                    description:
+                      "Text below the choice None of “Gaps between bars” in the settings.",
+                  }),
+                },
+                {
+                  key: "apart",
+                  icon: <ChartColumnIcon />,
+                  title: t({
+                    id: "settings.gapsOn",
+                    defaultMessage: "Gaps",
+                    description:
+                      "Choice in the settings below “Gaps between bars”: with gaps.",
+                  }),
+                  description: t({
+                    id: "settings.gapsOnDescription",
+                    defaultMessage: "Each bar stands apart, with a round top.",
+                    description:
+                      "Text below the choice Gaps of “Gaps between bars” in the settings.",
+                  }),
+                },
+              ]}
+            />
+          )}
 
           <Cards
             name="summary"

@@ -286,7 +286,11 @@ function Content({
                 className={cn("min-w-0 empty:hidden", wide && "md:col-span-2")}
               >
                 {key === "chart" ? (
-                  <MetricsChart {...props} style={settings.chart} />
+                  <MetricsChart
+                    {...props}
+                    style={settings.chart}
+                    gaps={settings.bars === "apart"}
+                  />
                 ) : key === "pages" && onePage ? (
                   // The summary already says what the list would.
                   <ReadingCurve depth={stats.depth} />
