@@ -131,7 +131,7 @@
 	//          loaded; only reactions and jumps still count.
 	let timing = 'off'
 	let loaded, speedSent, hiddenAt = Infinity
-	const speed = {}, shown = () => performance.getEntriesByType('navigation')[0]?.activationStart || 0
+	const speed = {}, nav = () => performance.getEntriesByType('navigation')[0] || {}, shown = () => nav().activationStart || 0
 	const watch = () => {
 		if (omit.includes('speed') || document.hidden) return // Loaded in the background, at no particular speed.
 		// A script that came late asks whether the page was hidden before; only
@@ -148,7 +148,11 @@
 		}
 		loaded = view
 		timing = 'loading'
-		on('largest-contentful-paint', e => { if (timing === 'loading' && e.startTime < hiddenAt) speed.lcp = Math.max(0, e.startTime - shown()) })
+		// Safari keeps no record of hidden time. A largest part that appears more
+		// than a minute after the load came when the reader first showed a tab
+		// opened in the background.
+		const late = e => nav().loadEventEnd > 0 && e.startTime > nav().loadEventEnd + 60000
+		on('largest-contentful-paint', e => { if (timing === 'loading' && e.startTime < hiddenAt && !late(e)) speed.lcp = Math.max(0, e.startTime - shown()) })
 		// Jumps within a second of each other, for five seconds at most, count as one.
 		let sum = 0, first = 0, last = 0
 		on('layout-shift', e => {
@@ -168,14 +172,14 @@
 		on('event', react, {durationThreshold: 40})
 		on('first-input', react)
 		if (PerformanceObserver.supportedEntryTypes?.includes('layout-shift')) speed.cls = speed.cls || 0
-		const begun = performance.getEntriesByType('navigation')[0]?.responseStart
+		const begun = nav().responseStart
 		if (begun > 0) speed.ttfb = Math.max(0, begun - shown())
 	}
 	const readers = []
 	const sendSpeed = () => {
 		if (timing === 'off' || !loaded) return // Nor for a page that is not counted.
 		readers.forEach(read => read())
-		const end = performance.getEntriesByType('navigation')[0]?.loadEventEnd // 0 until then.
+		const end = nav().loadEventEnd // 0 until then.
 		if (timing === 'loading' && end > 0 && end < hiddenAt) speed.load = Math.max(0, end - shown())
 		timing = 'left'
 		const now = JSON.stringify(speed)

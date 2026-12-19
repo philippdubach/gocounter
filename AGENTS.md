@@ -4,7 +4,9 @@ Web analytics in one Go program with a DuckDB file. `docs/guide.md` says how to 
 
 ## Where things are
 
-| Path | What it does |
+`cmd/gocounter/main.go` only starts the program and holds the version that the Docker build sets. The rest of the Go code is one package in `internal/app`:
+
+| File | What it does |
 |---|---|
 | `main.go` | Commands, server start and stop, routes |
 | `store.go` | Database, batched writes |
@@ -33,6 +35,14 @@ Web analytics in one Go program with a DuckDB file. `docs/guide.md` says how to 
 | `spam.go` | Referrer spam; the list is `spammers.txt` |
 | `auth.go`, `static.go` | Sign-in and sessions; files in `web` |
 | `codes.go`, `passkeys.go` | Authenticator and recovery codes; passkeys |
+| `version.go` | Which version runs |
+| `testdata` | Files for the tests |
+| `web` | The built dashboard, which the program embeds. Never edit it |
+
+The dashboard is in `ui`:
+
+| Path | What it does |
+|---|---|
 | `ui/src/machines` | Dashboard states, without React |
 | `ui/src/lib` | Requests, address bar, and the hooks that run the machines |
 | `ui/src/lib/parts.ts` | Parts of the page and their order |
@@ -41,13 +51,20 @@ Web analytics in one Go program with a DuckDB file. `docs/guide.md` says how to 
 | `ui/src/components` | What is drawn; `components/ui` comes from shadcn |
 | `ui/public/script.js` | Tracking script |
 | `ui/scripts/world.mjs` | Makes the map's outlines, `ui/src/assets/world.json` |
+
+Everything else:
+
+| Path | What it does |
+|---|---|
+| `docs/guide.md` | How to run GoCounter, and what the numbers mean |
+| `docs/state-machines.md` | States of the dashboard and the server |
+| `docs/threat-model.md` | What the code defends against, and where |
 | `Dockerfile`, `compose.yaml` | Docker image; `.dockerignore` names every file it needs |
 | `.github/workflows/image.yml` | Publishes the image from GitHub, the mirror of Forgejo |
-| `web` | Build output. Never edit it |
 
 ## Check a change
 
-Run all three. After a change in `ui`, build again before `go build`, because the program embeds `web`.
+Run all three. After a change in `ui`, build again before `go build`, because the program embeds `internal/app/web`.
 
 ```bash
 go vet ./... && go test -race ./...
@@ -58,13 +75,13 @@ npm --prefix ui test && npm --prefix ui run lint
 ```
 
 ```bash
-npm --prefix ui run build && go build
+npm --prefix ui run build && go build ./cmd/gocounter
 ```
 
 If a change may affect speed, run the benchmarks before and after it. The first dashboard run makes five million hits; `BENCH_HITS` sets fewer, and `BENCH_DB` keeps the file for the next run.
 
 ```bash
-go test -run xxx -bench . -benchtime 2s .
+go test -run xxx -bench . -benchtime 2s ./internal/app
 ```
 
 ## States

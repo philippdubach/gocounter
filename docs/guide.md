@@ -2,10 +2,10 @@
 
 ## Run
 
-To build GoCounter, you need Go 1.27 and a C compiler. The built dashboard is in `web`, so you need Node only to change it.
+To build GoCounter, you need Go 1.27 and a C compiler. The built dashboard is in `internal/app/web`, so you need Node only to change it.
 
 ```bash
-go build
+go build ./cmd/gocounter
 ```
 
 ```bash
@@ -66,7 +66,7 @@ If your volume has another name, `docker volume ls` shows it.
 - `data-omit="reading,speed"` stops the script from measuring reading time, page speed or both. The server's `-omit` only throws away what arrives.
 - The script ignores local addresses unless its tag has `data-allow-local`.
 
-GoCounter does not count bots, or visits sent by the sites in `spammers.txt`, a [public list](https://github.com/matomo-org/referrer-spam-list) of sites that send fake visits. To update the list, replace the file and build again.
+GoCounter does not count bots, or visits sent by the sites in `internal/app/spammers.txt`, a [public list](https://github.com/matomo-org/referrer-spam-list) of sites that send fake visits. To update the list, replace the file and build again.
 
 ### Custom fields
 
@@ -253,10 +253,11 @@ What is different about imported hits:
 ## What the numbers mean
 
 - **Visitors**: distinct people per day. Someone who returns the next day counts again, because the key behind visitor ids changes daily (at midnight UTC) and GoCounter throws the old one away.
+- **Change**: the percentage beside visitors or views, and "was" beside other numbers, compare with the same length of time just before. Today until now compares with yesterday until the same time. The last 7 days compare with the 7 days before, which also end at the current time of day. A tooltip on each number above the chart names the period.
 - **Reading time**: seconds the page was visible, not counting time after a minute without input. The dashboard shows the median.
 - **Finished**: 90% of the article was on screen and the reader stayed at least 10 seconds. The script measures the page's only `<article>`, or the whole page if there are none or several.
 - **Goal**: visitors who reached it, each counted once a day. The share beside a source or page means those of its visitors who reached the goal the same day. If someone returns on another day to sign up, GoCounter cannot connect the two visits.
-- **Channel**: sources in groups, such as Search, Social, Newsletters and AI assistants. The list is in `channels.go`. Many apps and some assistants don't say where a click came from; those visits are under "Direct or unknown".
+- **Channel**: sources in groups, such as Search, Social, Newsletters and AI assistants. The list is in `internal/app/channels.go`. Many apps and some assistants don't say where a click came from; those visits are under "Direct or unknown".
 - **Page speed**: three of four views were this fast or faster. The green, yellow and red marks follow Google's limits. "Everything has loaded" is the time until the last picture and script were there; Google has no limit for it, and readers who left earlier are not in it. Browsers differ in what they measure, and only the first page of a visit is measured.
 - **Busiest times**: views in an average week, in your browser's time zone.
 - **Source**: how the visit began. A filter on "Hacker News" includes every page those visitors read that day.
@@ -281,17 +282,17 @@ Hits from before or after the time in the file stay. If the database already has
 
 ## Change the dashboard
 
-The dashboard is a React app in `ui`, made with [shadcn/ui](https://ui.shadcn.com) (Base UI and Tailwind CSS). The tracking script is `ui/public/script.js`. Build both into `web`, then rebuild the program:
+The dashboard is a React app in `ui`, made with [shadcn/ui](https://ui.shadcn.com) (Base UI and Tailwind CSS). The tracking script is `ui/public/script.js`. Build both into `internal/app/web`, then rebuild the program:
 
 ```bash
 npm --prefix ui ci
 ```
 
 ```bash
-npm --prefix ui run build && go build
+npm --prefix ui run build && go build ./cmd/gocounter
 ```
 
-Never edit `web` by hand; each build replaces it. For live reload, start GoCounter on port 8080 and run `npm --prefix ui run dev`. Add components with `npx shadcn@latest add <name>` inside `ui`.
+Never edit `internal/app/web` by hand; each build replaces it. For live reload, start GoCounter on port 8080 and run `npm --prefix ui run dev`. Add components with `npx shadcn@latest add <name>` inside `ui`.
 
 ## Translate the dashboard
 

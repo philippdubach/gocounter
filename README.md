@@ -42,7 +42,7 @@ docker run -d --name gocounter -p 127.0.0.1:8080:8080 -v gocounter:/data -e GOCO
 Or build it yourself, with Go 1.27 and a C compiler:
 
 ```bash
-git clone https://github.com/philippdubach/gocounter && cd gocounter && go build
+git clone https://github.com/philippdubach/gocounter && cd gocounter && go build ./cmd/gocounter
 ```
 
 ```bash

@@ -140,7 +140,10 @@ test("a link with the site token leaves the device out until the count link", as
   assert.equal(out.storage.get("gocounter-skip"), "1")
   assert.equal(out.fetches.length, 1)
   assert.equal(out.location.hash, "", "the token stays in the address")
-  const back = new Browser({ skip: true, address: `/a#gocounter-count=${token}` })
+  const back = new Browser({
+    skip: true,
+    address: `/a#gocounter-count=${token}`,
+  })
   await flush()
   assert.deepEqual(back.log(), ["view /a"])
   assert.equal(back.storage.size, 0)
@@ -391,6 +394,26 @@ test("what appears after leaving is not part of loading", () => {
   const last = b.sent.filter((s) => s.k === "speed").at(-1)!
   assert.equal(last.lcp, 400)
   assert.equal(last.inp, 90)
+})
+
+test("a largest part long after the load says the tab was in the background", () => {
+  // Safari, with the script added after the first input: no visibility records.
+  const lcp = (...paints: number[]) => {
+    const b = new Browser({
+      canMeasure: all,
+      navigation: { responseStart: 120, loadEventEnd: 660 },
+    })
+    b.measure(
+      "largest-contentful-paint",
+      ...paints.map((startTime) => ({ startTime }))
+    )
+    b.hide()
+    return b.sent.find((s) => s.k === "speed")!
+  }
+  assert.equal(lcp(447_836).lcp, undefined)
+  assert.equal(lcp(447_836).load, 660, "the rest still counts")
+  assert.equal(lcp(400, 447_836).lcp, 400)
+  assert.equal(lcp(60_000).lcp, 60_000, "a slow page within a minute")
 })
 
 test("leaves out one slow reaction in fifty", () => {

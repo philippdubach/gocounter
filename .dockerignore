@@ -1,7 +1,5 @@
 *
-!*.go
+!cmd
+!internal
 !go.mod
 !go.sum
-!mail.html
-!spammers.txt
-!web

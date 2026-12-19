@@ -1623,6 +1623,22 @@
     "defaultMessage": "new",
     "description": "In the Change column of a list: the value had no visitors in the period before. Short, lower case if the language allows."
   },
+  "stats.compared.24h": {
+    "defaultMessage": "Compared with {value} in the 24 hours before.",
+    "description": "Second line of the tooltip on a number above the chart, such as Visitors. value is that number in the 24 hours before the last 24: a count such as 57, a share such as 45% or a time such as 1m 20s."
+  },
+  "stats.compared.365": {
+    "defaultMessage": "Compared with {value} in the year before.",
+    "description": "Second line of the tooltip on a number above the chart, such as Visitors. value is that number in the 12 months before the last 12: a count such as 57, a share such as 45% or a time such as 1m 20s."
+  },
+  "stats.compared.days": {
+    "defaultMessage": "{days, plural, one {Compared with {value} on the day before.} other {Compared with {value} in the # days before.}}",
+    "description": "Second line of the tooltip on a number above the chart, such as Visitors. value is that number in the same number of days just before the chosen days: a count such as 57, a share such as 45% or a time such as 1m 20s."
+  },
+  "stats.compared.today": {
+    "defaultMessage": "Compared with {value} by this time yesterday.",
+    "description": "Second line of the tooltip on a number above the chart, such as Visitors. value is that number yesterday from midnight up to the same time as now: a count such as 57, a share such as 45% or a time such as 1m 20s."
+  },
   "stats.dimension.browser": {
     "defaultMessage": "Browser",
     "description": "Name of a filter and column: The visitor's web browser, such as Firefox."

@@ -336,7 +336,7 @@ In `loading`, the largest part may still appear. In `left`, only reactions and j
 
 ## Server
 
-### Program: `serve` in `main.go`
+### Program: `serve` in `internal/app/main.go`
 
 ```mermaid
 stateDiagram-v2
@@ -352,7 +352,7 @@ stateDiagram-v2
 
 `listening`, `stopping` and `stopped` are log lines. After `stopped`, every acknowledged hit is on disk. The background jobs (mail, deleting old hits) end before the database closes, so a mail that went out is always marked as sent.
 
-### Store: `store.go`
+### Store: `internal/app/store.go`
 
 ```mermaid
 stateDiagram-v2
@@ -363,7 +363,7 @@ stateDiagram-v2
 
 `Save` returns `errClosed` once closing has begun, and the tracking endpoint answers 503.
 
-### Index: `index.go`
+### Index: `internal/app/index.go`
 
 One per site, in memory. The dashboard is counted from it; in any state but `ready`, SQL gives the same numbers, only slower.
 
@@ -381,7 +381,7 @@ stateDiagram-v2
 
 On a site with up to 200,000 hits, a view waits for `building` to end. Once a `ready` index has added many days, the next view builds a new one; the old one still answers until the new one is `ready`.
 
-### Mail: `mailState` in `mail.go`
+### Mail: `mailState` in `internal/app/mail.go`
 
 One per site, for the weekly report and for alerts. The database keeps when each was last sent, so a restart changes nothing.
 
@@ -396,7 +396,7 @@ stateDiagram-v2
 
 A week without a server is not lost: its report is `due` until the next Monday.
 
-### Google: `SearchConsole` in `search.go`
+### Google: `SearchConsole` in `internal/app/search.go`
 
 ```mermaid
 stateDiagram-v2
@@ -407,7 +407,7 @@ stateDiagram-v2
 
 After an early refusal, GoCounter signs in and asks once more. If Google refuses a property, GoCounter forgets the list of properties and reads it again with the next question.
 
-### Search Console key: `searchSource` in `search.go`
+### Search Console key: `searchSource` in `internal/app/search.go`
 
 Where the key comes from. The settings page shows the same three states.
 
@@ -423,7 +423,7 @@ stateDiagram-v2
 
 In `flag`, Settings cannot change the key, and the server answers 409.
 
-### Passkey questions: `ceremonies` in `passkeys.go`
+### Passkey questions: `ceremonies` in `internal/app/passkeys.go`
 
 Each question to a passkey, from the server's question to the browser's answer. A question is either to sign in or to add a passkey (`ceremonyKind`), and only an answer of the same kind counts.
 
@@ -441,5 +441,5 @@ At most 1,000 questions are open at once; then the server answers 429.
 
 - An import replaces the earlier one from the same time in one transaction: either all rows change or none.
 - Restoring an export, deleting a page and merging one are each a single transaction too.
-- A hit is a `view`, an `event`, an `engage` or a `speed` (`hitKind` in `ingest.go`).
-- A goal is reached by an `event` or a `page` (`goalKind` in `goals.go`).
+- A hit is a `view`, an `event`, an `engage` or a `speed` (`hitKind` in `internal/app/ingest.go`).
+- A goal is reached by an `event` or a `page` (`goalKind` in `internal/app/goals.go`).

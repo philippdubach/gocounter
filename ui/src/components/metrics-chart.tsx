@@ -47,6 +47,7 @@ import { t } from "@/lib/i18n"
 import {
   change,
   compact,
+  comparedWith,
   count,
   metrics,
   pointLabel,
@@ -175,6 +176,10 @@ export function MetricsChart({
                       },
                       { value: m.format(before) }
                     )
+          const against =
+            m.key === "converted" || before === null
+              ? ""
+              : comparedWith(view.period, m.format(before))
           return (
             <Tooltip key={m.key}>
               <TooltipTrigger
@@ -198,7 +203,13 @@ export function MetricsChart({
                   </span>
                 </span>
               </TooltipTrigger>
-              <TooltipContent side="bottom">{m.hint}</TooltipContent>
+              <TooltipContent
+                side="bottom"
+                className="flex-col items-start gap-1"
+              >
+                <span>{m.hint}</span>
+                {against && <span>{against}</span>}
+              </TooltipContent>
             </Tooltip>
           )
         })}

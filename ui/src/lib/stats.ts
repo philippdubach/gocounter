@@ -749,6 +749,59 @@ function beforePreset(key: PresetKey) {
   }
 }
 
+// The line under the hint of a number above the chart: the value that its
+// change, or its "was", compares with, and when that was.
+export function comparedWith(period: Period, value: string): string {
+  const days = () =>
+    t(
+      {
+        id: "stats.compared.days",
+        defaultMessage:
+          "{days, plural, one {Compared with {value} on the day before.} other {Compared with {value} in the # days before.}}",
+        description:
+          "Second line of the tooltip on a number above the chart, such as Visitors. value is that number in the same number of days just before the chosen days: a count such as 57, a share such as 45% or a time such as 1m 20s.",
+      },
+      { value, days: daysIn(period) }
+    )
+  if (period.kind === "range") return days()
+  switch (period.key) {
+    case "1":
+      return t(
+        {
+          id: "stats.compared.today",
+          defaultMessage: "Compared with {value} by this time yesterday.",
+          description:
+            "Second line of the tooltip on a number above the chart, such as Visitors. value is that number yesterday from midnight up to the same time as now: a count such as 57, a share such as 45% or a time such as 1m 20s.",
+        },
+        { value }
+      )
+    case "24h":
+      return t(
+        {
+          id: "stats.compared.24h",
+          defaultMessage: "Compared with {value} in the 24 hours before.",
+          description:
+            "Second line of the tooltip on a number above the chart, such as Visitors. value is that number in the 24 hours before the last 24: a count such as 57, a share such as 45% or a time such as 1m 20s.",
+        },
+        { value }
+      )
+    case "365":
+      return t(
+        {
+          id: "stats.compared.365",
+          defaultMessage: "Compared with {value} in the year before.",
+          description:
+            "Second line of the tooltip on a number above the chart, such as Visitors. value is that number in the 12 months before the last 12: a count such as 57, a share such as 45% or a time such as 1m 20s.",
+        },
+        { value }
+      )
+    case "7":
+    case "30":
+    case "90":
+      return days()
+  }
+}
+
 const daysPer: Record<Unit, number> = {
   hour: 1 / 24,
   day: 1,

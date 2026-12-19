@@ -37,7 +37,11 @@ export default defineConfig({
       "@": resolve(import.meta.dirname, "./src"),
     },
   },
-  // The Go program embeds ../web.
-  build: { outDir: "../web", emptyOutDir: true, chunkSizeWarningLimit: 1200 },
+  // The Go program embeds ../internal/app/web.
+  build: {
+    outDir: "../internal/app/web",
+    emptyOutDir: true,
+    chunkSizeWarningLimit: 1200,
+  },
   server: { proxy: { "/api": "http://127.0.0.1:8080" } },
 })

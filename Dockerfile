@@ -13,7 +13,7 @@ COPY . .
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
 	case "$TARGETARCH" in amd64) cpu=x86_64 ;; arm64) cpu=aarch64 ;; *) echo "no build for $TARGETARCH" && exit 1 ;; esac && \
 	CGO_ENABLED=1 GOARCH=$TARGETARCH CC=$cpu-linux-gnu-gcc CXX=$cpu-linux-gnu-g++ \
-	go build -trimpath -ldflags="-s -w -X main.release=$VERSION -X main.commit=$COMMIT" -o /out/gocounter . && mkdir /out/data
+	go build -trimpath -ldflags="-s -w -X main.release=$VERSION -X main.commit=$COMMIT" -o /out/gocounter ./cmd/gocounter && mkdir /out/data
 
 # No shell and no package manager; runs as user 65532.
 FROM gcr.io/distroless/cc-debian13:nonroot
