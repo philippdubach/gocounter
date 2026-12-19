@@ -107,7 +107,7 @@ export function MetricsChart({
   gaps: boolean // Between bars, which then have round tops.
   reload: () => void
 }) {
-  const [picked, setPicked] = useState<MetricKey>("visitors")
+  const [picked, setPicked] = useState<MetricKey>("views")
   const { totals, previous, unit } = stats
   const all = metricsOf(stats)
   const metric = all.find((m) => m.key === picked) ?? all[0]

@@ -355,6 +355,31 @@ export type Metric = {
 }
 export const metrics: (Metric & { key: keyof Totals })[] = [
   {
+    key: "views",
+    label: t({
+      id: "stats.metric.views",
+      defaultMessage: "Views",
+      description:
+        "Name of a number above the chart and a column: Number of pages opened.",
+    }),
+    hint: t({
+      id: "stats.metric.views.hint",
+      defaultMessage: "Pages opened, including repeat views.",
+      description: "Explains the number “Views” in a tooltip.",
+    }),
+    after: (value) =>
+      t(
+        {
+          id: "stats.metric.views.after",
+          defaultMessage: "{value, plural, one {view} other {views}}",
+          description:
+            "The number “views” named after its value in a chart tooltip, as in “1,204 views”. value is that number; choose the form that follows it. Lower case where the language uses it.",
+        },
+        { value }
+      ),
+    format: count,
+  },
+  {
     key: "visitors",
     label: t({
       id: "stats.metric.visitors",
@@ -375,31 +400,6 @@ export const metrics: (Metric & { key: keyof Totals })[] = [
           defaultMessage: "{value, plural, one {visitor} other {visitors}}",
           description:
             "The number “visitors” named after its value in a chart tooltip, as in “1,204 visitors”. value is that number; choose the form that follows it. Lower case where the language uses it.",
-        },
-        { value }
-      ),
-    format: count,
-  },
-  {
-    key: "views",
-    label: t({
-      id: "stats.metric.views",
-      defaultMessage: "Views",
-      description:
-        "Name of a number above the chart and a column: Number of pages opened.",
-    }),
-    hint: t({
-      id: "stats.metric.views.hint",
-      defaultMessage: "Pages opened, including repeat views.",
-      description: "Explains the number “Views” in a tooltip.",
-    }),
-    after: (value) =>
-      t(
-        {
-          id: "stats.metric.views.after",
-          defaultMessage: "{value, plural, one {view} other {views}}",
-          description:
-            "The number “views” named after its value in a chart tooltip, as in “1,204 views”. value is that number; choose the form that follows it. Lower case where the language uses it.",
         },
         { value }
       ),
