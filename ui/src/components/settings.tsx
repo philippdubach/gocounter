@@ -32,7 +32,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Separator } from "@/components/ui/separator"
 import { themes, type ThemeKey } from "@/lib/colors"
 import { t } from "@/lib/i18n"
-import { orderOf, partsIn } from "@/lib/parts"
+import { orderOf, partsIn, toggled } from "@/lib/parts"
 import { presets } from "@/lib/stats"
 import { useSaving } from "@/lib/use-saving"
 import type { View } from "@/lib/view"
@@ -429,7 +429,9 @@ export function SettingsPage({
       >
         <PartOrder
           list={partsIn(chosen.order)}
+          hidden={chosen.hidden}
           onChange={(list) => choose({ order: orderOf(list) })}
+          onToggle={(key) => choose({ hidden: toggled(chosen.hidden, key) })}
         />
       </Section>
 

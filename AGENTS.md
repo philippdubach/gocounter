@@ -45,7 +45,7 @@ The dashboard is in `ui`:
 |---|---|
 | `ui/src/machines` | Dashboard states, without React |
 | `ui/src/lib` | Requests, address bar, and the hooks that run the machines |
-| `ui/src/lib/parts.ts` | Parts of the page and their order |
+| `ui/src/lib/parts.ts` | Parts of the page, their order, and those hidden |
 | `ui/src/lib/i18n.ts`, `ui/src/locales` | Languages of the dashboard and their texts |
 | `ui/src/themes.css`, `ui/src/lib/colors.ts` | Colour themes; their icons are in `ui/public/icons` |
 | `ui/src/components` | What is drawn; `components/ui` comes from shadcn |

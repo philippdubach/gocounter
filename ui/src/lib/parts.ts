@@ -134,3 +134,19 @@ export function moved(list: Part[], from: number, to: number) {
   next.splice(to, 0, list[from])
   return next
 }
+
+// The parts the owner left off the dashboard, saved as "speed,search". Names
+// from another version do no harm.
+export function hiddenIn(hidden = ""): Set<string> {
+  return new Set(hidden.split(",").filter(Boolean))
+}
+
+// Hides a part, or shows it again. Saved in the usual order of the parts.
+export function toggled(hidden: string, key: PartKey) {
+  const left = hiddenIn(hidden)
+  if (!left.delete(key)) left.add(key)
+  return parts
+    .filter((p) => left.has(p.key))
+    .map((p) => p.key)
+    .join(",")
+}

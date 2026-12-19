@@ -126,7 +126,7 @@ This counts pages that were delivered, not files, errors or bots. You can import
 
 Settings, in the menu at the top right, is a page of its own. Every choice there saves at once. Choose the period that the dashboard opens with: today, the last 24 hours, 7, 30 or 90 days, or 12 months. It starts as 30 days, and holds for all sites, on every device and for guests of public sites. A link or bookmark with a period of its own keeps that one.
 
-There you also pick one of eight colour themes. Classic has the colours and font of GoatCounter. Light or dark stays a choice of each device, in the menu. You also choose whether the chart is a line or bars, whether the bars touch or have gaps between them, which column the lists show beside the visitors on a phone, and whether the dashboard begins with the summary in words. Without it, filters and the title of an open page still show. "Order of the page" moves the parts below the summary up and down.
+There you also pick one of eight colour themes. Classic has the colours and font of GoatCounter. Light or dark stays a choice of each device, in the menu. You also choose whether the chart is a line or bars, whether the bars touch or have gaps between them, which column the lists show beside the visitors on a phone, and whether the dashboard begins with the summary in words. Without it, filters and the title of an open page still show. "Order of the dashboard" moves the parts below the summary up and down, and the eye beside each part hides it from the dashboard or shows it again.
 
 From anywhere, the site's name at the top left leads back to the view the dashboard opens with, without filters.
 
@@ -258,7 +258,7 @@ What is different about imported hits:
 - **Finished**: 90% of the article was on screen and the reader stayed at least 10 seconds. The script measures the page's only `<article>`, or the whole page if there are none or several.
 - **Goal**: visitors who reached it, each counted once a day. The share beside a source or page means those of its visitors who reached the goal the same day. If someone returns on another day to sign up, GoCounter cannot connect the two visits.
 - **Channel**: sources in groups, such as Search, Social, Newsletters and AI assistants. The list is in `internal/app/channels.go`. Many apps and some assistants don't say where a click came from; those visits are under "Direct or unknown".
-- **Page speed**: three of four views were this fast or faster. The green, yellow and red marks follow Google's limits. "Everything has loaded" is the time until the last picture and script were there; Google has no limit for it, and readers who left earlier are not in it. Browsers differ in what they measure, and only the first page of a visit is measured.
+- **Page speed**: three of four views were this fast or faster. The green, yellow and red marks follow Google's limits. "Everything has loaded" is the time until the last picture and script were there; Google has no limit for it, and readers who left earlier are not in it. Browsers differ in what they measure, and only the first page of a visit is measured. Pages opened in a background tab are left out. Safari doesn't always say that a tab was hidden, so there the script leaves out the largest part when it appears more than a minute after the page loaded.
 - **Busiest times**: views in an average week, in your browser's time zone.
 - **Source**: how the visit began. A filter on "Hacker News" includes every page those visitors read that day.
 

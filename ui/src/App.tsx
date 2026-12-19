@@ -12,7 +12,7 @@ import { Summary } from "@/components/summary"
 import { Topbar } from "@/components/topbar"
 import { Skeleton } from "@/components/ui/skeleton"
 import { showTheme } from "@/lib/colors"
-import { partsIn } from "@/lib/parts"
+import { hiddenIn, partsIn } from "@/lib/parts"
 import { t } from "@/lib/i18n"
 import { locale } from "@/lib/stats"
 import { useReport } from "@/lib/use-report"
@@ -290,29 +290,31 @@ function Content({
               words={settings.summary}
             />
             <div className="grid grid-cols-1 gap-x-14 gap-y-12 md:grid-cols-2">
-              {partsIn(settings.order).map(({ key, wide }) => (
-                <div
-                  key={key}
-                  data-part={key}
-                  className={cn(
-                    "min-w-0 empty:hidden",
-                    wide && "md:col-span-2"
-                  )}
-                >
-                  {key === "chart" ? (
-                    <MetricsChart
-                      {...props}
-                      style={settings.chart}
-                      gaps={settings.bars === "apart"}
-                    />
-                  ) : key === "pages" && onePage ? (
-                    // The summary already says what the list would.
-                    <ReadingCurve depth={stats.depth} />
-                  ) : (
-                    <PartPanel part={key} {...props} />
-                  )}
-                </div>
-              ))}
+              {partsIn(settings.order)
+                .filter((p) => !hiddenIn(settings.hidden).has(p.key))
+                .map(({ key, wide }) => (
+                  <div
+                    key={key}
+                    data-part={key}
+                    className={cn(
+                      "min-w-0 empty:hidden",
+                      wide && "md:col-span-2"
+                    )}
+                  >
+                    {key === "chart" ? (
+                      <MetricsChart
+                        {...props}
+                        style={settings.chart}
+                        gaps={settings.bars === "apart"}
+                      />
+                    ) : key === "pages" && onePage ? (
+                      // The summary already says what the list would.
+                      <ReadingCurve depth={stats.depth} />
+                    ) : (
+                      <PartPanel part={key} {...props} />
+                    )}
+                  </div>
+                ))}
             </div>
           </div>
         </Look>

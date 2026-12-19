@@ -23,8 +23,8 @@ import type { PresetKey } from "@/lib/stats"
 import type { ThemeKey } from "@/lib/colors"
 
 // What the owner chose: the period the dashboard opens with, the form of its chart,
-// whether it begins with a summary in words, and the order of its parts as
-// lib/parts.ts reads it.
+// whether it begins with a summary in words, and the order of its parts and
+// those left out, as lib/parts.ts reads them.
 export type Settings = {
   period: PresetKey
   chart: "line" | "bars"
@@ -33,6 +33,7 @@ export type Settings = {
   column: "goal" | "finished" | "reading" | "change"
   summary: "shown" | "hidden"
   order: string
+  hidden: string
   theme: ThemeKey
 }
 

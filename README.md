@@ -8,7 +8,7 @@ Privacy-aware open source web analytics platform [GoatCounter](https://github.co
 - You host it yourself: one program and one [DuckDB](https://duckdb.org) file.
 - It counts page views, reading time, events, goals and page speed, and compares authors, topics or any other field you add.
 - Sign-in can also ask for a code from an authenticator app, with recovery codes for a lost phone, or use a passkey instead of the password.
-- You choose how the dashboard looks: eight colour themes, one of them GoatCounter's own, a line or bar chart, and the order of its parts.
+- You choose how the dashboard looks: eight colour themes, one of them GoatCounter's own, a line or bar chart, and the order of its parts and which of them show.
 - The dashboard speaks English (American and British), German, Spanish, French, Brazilian Portuguese, Indonesian and simplified Chinese.
 - With a key from Google, added in Settings, it shows what people searched for before they came.
 - Settings leave your own visits out, by browser or by address.

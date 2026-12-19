@@ -11,7 +11,14 @@ import {
   type Row,
   type Stats,
 } from "../src/lib/stats.ts"
-import { moved, orderOf, parts, partsIn } from "../src/lib/parts.ts"
+import {
+  hiddenIn,
+  moved,
+  orderOf,
+  parts,
+  partsIn,
+  toggled,
+} from "../src/lib/parts.ts"
 import type { View } from "../src/lib/view.ts"
 import {
   nextDateRange,
@@ -76,6 +83,7 @@ const settings = {
   column: "goal",
   summary: "shown",
   order: "",
+  hidden: "",
   theme: "stone",
 } as const
 const sites: SessionEvent = {
@@ -529,6 +537,16 @@ test("the order of the page is read, changed and saved", () => {
   assert.equal(orderOf(moved(down, 1, 0)), "")
   assert.equal(moved(list, 0, -1), list)
   assert.equal(moved(list, list.length - 1, list.length), list)
+})
+
+test("parts are hidden and shown again", () => {
+  assert.deepEqual([...hiddenIn("")], [])
+  const one = toggled("", "speed")
+  assert.equal(one, "speed")
+  assert.equal(toggled(one, "chart"), "chart,speed", "in the usual order")
+  assert.equal(toggled("chart,speed", "speed"), "chart")
+  assert.equal(toggled("gone,speed", "speed"), "", "unknown names go")
+  assert.ok(hiddenIn("chart,gone").has("chart"))
 })
 
 // Adding a state without describing it fails here.
