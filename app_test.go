@@ -30,7 +30,7 @@ func testServer(t *testing.T) (*Store, *httptest.Server) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := &Ingest{store: store, sites: map[string]bool{"example.com": true}, ipHeader: "X-Test-IP", limit: &limiter{max: 1000, window: time.Minute}}
+	in := &Ingest{store: store, sites: map[string]bool{"example.com": true}, ipHeader: "X-Test-IP", auth: auth, limit: &limiter{max: 1000, window: time.Minute}}
 	srv := httptest.NewServer((&App{store: store, auth: auth, sites: []string{"example.com", "open.org"}, public: []string{"open.org"}, guests: newGuestLimits()}).routes(in))
 	t.Cleanup(func() { srv.Close(); store.Close() })
 	return store, srv
@@ -636,6 +636,7 @@ func TestPublicSite(t *testing.T) {
 		want         int
 	}{
 		{"GET", "/api/viewer", 200},
+		{"GET", "/api/skip?site=example.com", 403},
 		{"GET", "/api/stats?site=open.org" + period, 200},
 		{"GET", "/api/stats?site=example.com" + period, 401},
 		{"GET", "/api/stats?site=example.com&site=open.org" + period, 401},

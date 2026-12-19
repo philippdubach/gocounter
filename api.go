@@ -11,8 +11,6 @@ import (
 	"net/http"
 	"strings"
 	"time"
-
-	"zgo.at/isbot"
 )
 
 // Two ways to count without the script: a picture, and an API for servers.
@@ -27,9 +25,9 @@ func (in *Ingest) Pixel(w http.ResponseWriter, r *http.Request) {
 	ip, q := clientIP(r, in.ipHeader), r.URL.Query()
 	code := http.StatusOK
 	switch {
-	case !in.limit.Allow(ip):
+	case !in.limit.Allow(limitKey(ip)):
 		code = http.StatusTooManyRequests
-	case isbot.Is(isbot.Bot(r)) || in.ignored(ip):
+	case isBot(r) || in.ignored(ip):
 	default:
 		fields := map[string]string{}
 		for name := range q {
@@ -83,6 +81,10 @@ func (in *Ingest) API(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "the API is off: set GOCOUNTER_API_KEY", http.StatusNotFound)
 		return
 	}
+	if in.limit != nil && !in.limit.Allow(limitKey(clientIP(r, in.ipHeader))) {
+		http.Error(w, "too many requests", http.StatusTooManyRequests)
+		return
+	}
 	key, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	got, want := sha256.Sum256([]byte(key)), sha256.Sum256([]byte(in.apiKey))
 	if subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
@@ -126,7 +128,7 @@ func (in *Ingest) API(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, fmt.Sprintf("hit %d: %v; nothing was counted", i, err), http.StatusBadRequest)
 			return
 		}
-		if in.ignored(a.IP) || h.spam() || a.UserAgent != "" && isbot.Is(isbot.UserAgent(a.UserAgent)) {
+		if in.ignored(a.IP) || h.spam() || a.UserAgent != "" && botAgent(a.UserAgent) {
 			continue
 		}
 		if ts.After(now) {

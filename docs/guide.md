@@ -45,7 +45,7 @@ If your volume has another name, `docker volume ls` shows it.
 - Single-page apps need nothing extra.
 - A page with a canonical link on the same site counts under that address.
 - `/about` and `/about/` are one page, shown as `/about`.
-- The script leaves out query parameters, because they can hold private data. If some of them make a different page, name them: `data-params="id,page"`.
+- The script leaves out query parameters, because they can hold private data. If some of them make a different page, name them: `data-params="id,page"`. The list applies to canonical links too.
 - Count an event with `<button data-gocounter-event="signup">` or `gocounter('signup')`. An event can have one detail, such as which plan: `data-gocounter-detail="yearly"` or `gocounter('signup', 'yearly')`. To see the details, click the event in the dashboard.
 - Let the script count clicks by itself: `data-track="links,downloads,forms"`, or only some of them. They appear as the events "Outbound link", "Download" and "Form". Addresses come without their query parameters. For a form, the script sends only its name (or id, or the page it is on), never what someone typed.
 - Change what a page is called, or leave it out, with a function that is there before the script loads:
@@ -61,7 +61,7 @@ If your volume has another name, `docker volume ls` shows it.
 
   On a page for missing addresses, `gocounterPage = () => ({ path: '/404' })` puts them all together.
 - Say more about a page, such as its author or topic: see [Custom fields](#custom-fields).
-- Leave yourself out: in Settings, under "Leave yourself out", open the link for each site once in every browser you use, or add your address. A link opens your site with `#gocounter-skip`, and the script then counts nothing in that browser; `#gocounter-count` counts it again. Private windows forget this, and Safari does after seven days without a visit. For IPv6, "Leave it out" adds the whole /64 network, because devices change the rest of their address every day. Addresses saved in Settings count at once, and `-ignore-ip` still works beside them. Neither changes visits counted before.
+- Leave yourself out: in Settings, under "Leave yourself out", open the link for each site once in every browser you use, or add your address. The link opens your site with `#gocounter-skip=<token>`, and the script asks the server to check that site's token before it counts nothing in that browser; `#gocounter-count=<token>` counts it again. A bare `#gocounter-skip` or a guessed token does nothing. Private windows forget this, and Safari does after seven days without a visit. For IPv6, "Leave it out" adds the whole /64 network, because devices change the rest of their address every day. Addresses saved in Settings count at once, and `-ignore-ip` still works beside them. Neither changes visits counted before.
 - To serve a copy of the script from your own site, for example with an integrity hash, say where it sends to: `data-endpoint="https://stats.example.com/api/event"`. After an update of GoCounter, update the copy too.
 - `data-omit="reading,speed"` stops the script from measuring reading time, page speed or both. The server's `-omit` only throws away what arrives.
 - The script ignores local addresses unless its tag has `data-allow-local`.
@@ -143,7 +143,7 @@ A password alone can leak. Under "Sign-in" on the Settings page, add one or both
 
 A passkey does not switch the password off. Turn on codes too, so that a leaked password is not enough.
 
-Turning on codes and removing a passkey sign out your other devices. They do not change the key in `GOCOUNTER_API_KEY`.
+Turning on codes and removing a passkey sign out your other devices. Signing out ends all your sessions, so a copied sign-in cookie stops working. None of these change the key in `GOCOUNTER_API_KEY`. Changing `GOCOUNTER_PASSWORD` signs out every device and clears codes and passkeys, so add them again for the new password; `reset-signin` also clears them while keeping the password.
 
 If you cannot sign in any more, stop the server and run this. It turns codes off, removes all passkeys and ends all sessions; the password stays:
 

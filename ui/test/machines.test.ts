@@ -36,6 +36,24 @@ import {
 import { nextEdit, type Edit, type EditEvent } from "../src/machines/edit.ts"
 import { nextSaving, type Saving } from "../src/machines/saving.ts"
 import { nextDns, type Dns, type DnsEvent } from "../src/machines/dns.ts"
+import { nextPalette, type PaletteState } from "../src/machines/palette.ts"
+import { nextCopy } from "../src/machines/copy.ts"
+import { nextOpenRow, rowIsOpen } from "../src/machines/open-row.ts"
+import { nextRecovery } from "../src/machines/recovery.ts"
+import {
+  nextKeyChange,
+  type KeyChange,
+  type KeyChangeEvent,
+} from "../src/machines/search-key.ts"
+import {
+  nextIgnoreChange,
+  type IgnoreChange,
+  type IgnoreChangeEvent,
+} from "../src/machines/ignore.ts"
+import { chartOf, nextChart, type Chart } from "../src/machines/chart.ts"
+import { termsContentOf } from "../src/machines/search-terms.ts"
+import { nextCompare, placesOf, type Compare } from "../src/machines/compare.ts"
+import { screenOf } from "../src/machines/screen.ts"
 
 // The states passed through, starting from the first one.
 function walk<S extends { state: string }, E>(
@@ -522,6 +540,180 @@ test("dns: a failed ask goes back with its message, and late answers change noth
   })
 })
 
+test("palette: opening starts empty, typing stays while open, closing forgets it", () => {
+  const { names, last } = walk<PaletteState, Parameters<typeof nextPalette>[1]>(
+    nextPalette,
+    { state: "closed" },
+    [
+      { type: "type", search: "ignored" },
+      { type: "open" },
+      { type: "type", search: "fire" },
+      { type: "close" },
+      { type: "type", search: "ignored" },
+      { type: "open" },
+    ]
+  )
+  assert.deepEqual(names, [
+    "closed",
+    "open",
+    "open",
+    "closed",
+    "closed",
+    "open",
+  ])
+  assert.deepEqual(last, { state: "open", search: "" })
+})
+
+test("copy: two seconds clear a copy, but never a failure", () => {
+  assert.equal(nextCopy({ state: "idle" }, { type: "reset" }).state, "idle")
+  const copied = nextCopy({ state: "idle" }, { type: "copied" })
+  assert.equal(copied.state, "copied")
+  assert.equal(nextCopy(copied, { type: "reset" }).state, "idle")
+  const failed = nextCopy(copied, { type: "failed" })
+  assert.equal(failed.state, "failed")
+  assert.equal(nextCopy(failed, { type: "reset" }).state, "failed")
+  assert.equal(nextCopy(failed, { type: "copied" }).state, "copied")
+})
+
+test("open row: one row at a time, and the same row closes it", () => {
+  const { names, last } = walk<
+    ReturnType<typeof nextOpenRow>,
+    Parameters<typeof nextOpenRow>[1]
+  >(nextOpenRow, { state: "closed" }, [
+    { type: "close" },
+    { type: "toggle", id: "a" },
+    { type: "toggle", id: "b" },
+    { type: "toggle", id: "b" },
+    { type: "toggle", id: "a" },
+  ])
+  assert.deepEqual(names, ["closed", "open", "open", "closed", "open"])
+  assert.equal(rowIsOpen(last, "a"), true)
+  assert.equal(rowIsOpen(last, "b"), false)
+})
+
+test("recovery codes: shown once, replaced on a new set, hidden by the button", () => {
+  const shown = nextRecovery(
+    { state: "hidden" },
+    {
+      type: "show",
+      codes: ["a"],
+    }
+  )
+  assert.deepEqual(shown, { state: "shown", codes: ["a"] })
+  const replaced = nextRecovery(shown, { type: "show", codes: ["b", "c"] })
+  assert.deepEqual(replaced, { state: "shown", codes: ["b", "c"] })
+  assert.equal(nextRecovery(replaced, { type: "hide" }).state, "hidden")
+})
+
+test("search console key: one change at a time, late answers change nothing", () => {
+  const start: KeyChange = { state: "none" }
+  const sending = nextKeyChange(start, { type: "send" })
+  assert.equal(sending.state, "sending")
+  assert.equal(nextKeyChange(sending, { type: "send" }), sending)
+  const added = nextKeyChange(sending, {
+    type: "added",
+    account: "a@example.com",
+    sites: ["a.com"],
+  })
+  assert.deepEqual(added, {
+    state: "added",
+    account: "a@example.com",
+    sites: ["a.com"],
+  })
+  assert.equal(nextKeyChange(added, { type: "cleared" }), added)
+  const failed = nextKeyChange(sending, {
+    type: "failed",
+    message: "No answer.",
+  })
+  assert.equal(failed.state, "failed")
+  assert.equal(nextKeyChange(failed, { type: "send" }).state, "sending")
+  assert.equal(nextKeyChange(start, { type: "cleared" }), start)
+  const events: KeyChangeEvent[] = [{ type: "send" }, { type: "cleared" }]
+  assert.equal(walk(nextKeyChange, start, events).last.state, "none")
+})
+
+test("ignore addresses: one save at a time, a failure is replaced on retry", () => {
+  const start: IgnoreChange = { state: "none" }
+  const sending = nextIgnoreChange(start, { type: "send" })
+  assert.equal(sending.state, "sending")
+  assert.equal(nextIgnoreChange(sending, { type: "send" }), sending)
+  const failed = nextIgnoreChange(sending, {
+    type: "failed",
+    message: "No answer.",
+  })
+  assert.equal(failed.state, "failed")
+  assert.equal(nextIgnoreChange(failed, { type: "saved" }), failed)
+  assert.equal(nextIgnoreChange(failed, { type: "send" }).state, "sending")
+  assert.equal(nextIgnoreChange(sending, { type: "saved" }).state, "none")
+  const events: IgnoreChangeEvent[] = [{ type: "send" }, { type: "saved" }]
+  assert.equal(walk(nextIgnoreChange, start, events).last.state, "none")
+})
+
+test("chart: empty keeps the chosen form, and data brings it back", () => {
+  const empty: Chart = chartOf(false)
+  assert.deepEqual(empty, { state: "empty", form: "chart" })
+  const table = nextChart(empty, { type: "toggle" })
+  assert.deepEqual(table, { state: "empty", form: "table" })
+  assert.equal(nextChart(table, { type: "measured", measured: false }), table)
+  const shown = nextChart(table, { type: "measured", measured: true })
+  assert.equal(shown.state, "table")
+  assert.equal(nextChart(shown, { type: "toggle" }).state, "chart")
+  const gone = nextChart(shown, { type: "measured", measured: false })
+  assert.deepEqual(gone, { state: "empty", form: "table" })
+  assert.equal(
+    nextChart(chartOf(true), { type: "measured", measured: true }).state,
+    "chart"
+  )
+})
+
+test("search terms: not connected wins over no terms", () => {
+  assert.deepEqual(termsContentOf({ connected: false, terms: [{}] }), {
+    state: "notConnected",
+  })
+  assert.deepEqual(termsContentOf({ connected: true, terms: [] }), {
+    state: "nothing",
+  })
+  assert.deepEqual(termsContentOf({ connected: true, terms: [{}] }), {
+    state: "terms",
+  })
+})
+
+test("first days: choosing freezes the newest pages, span survives a choice", () => {
+  const newest = ["/a", "/b", null, null, null]
+  const start: Compare = { state: "newest", span: 30 }
+  assert.deepEqual(placesOf(start, newest), newest)
+  const wider = nextCompare(start, { type: "span", days: 90 })
+  assert.deepEqual(wider, { state: "newest", span: 90 })
+  assert.equal(nextCompare(wider, { type: "span", days: 90 }), wider)
+  const added = nextCompare(wider, {
+    type: "place",
+    index: 2,
+    path: "/c",
+    newest,
+  })
+  assert.equal(added.state, "chosen")
+  assert.deepEqual(placesOf(added, newest), ["/a", "/b", "/c", null, null])
+  assert.equal(added.span, 90)
+  const removed = nextCompare(added, {
+    type: "place",
+    index: 0,
+    path: null,
+    newest,
+  })
+  assert.deepEqual(placesOf(removed, newest), [null, "/b", "/c", null, null])
+  assert.equal(
+    nextCompare(removed, { type: "place", index: 9, path: "/x", newest }),
+    removed
+  )
+})
+
+test("screen: settings only for the owner, and only by name", () => {
+  assert.deepEqual(screenOf("", true), { state: "dashboard" })
+  assert.deepEqual(screenOf("?screen=settings", true), { state: "settings" })
+  assert.deepEqual(screenOf("?screen=settings", false), { state: "dashboard" })
+  assert.deepEqual(screenOf("?screen=other", true), { state: "dashboard" })
+})
+
 test("docs/state-machines.md has every state of every machine", () => {
   const root = new URL("../../", import.meta.url)
   const docs = readFileSync(new URL("docs/state-machines.md", root), "utf8")
@@ -533,7 +725,7 @@ test("docs/state-machines.md has every state of every machine", () => {
     assert.ok(section, `${file} has no section`)
     const code = readFileSync(new URL(file, folder), "utf8")
     const states = new Set(
-      [...code.matchAll(/\| \{ state: "(\w+)"/g)].map((m) => m[1])
+      [...code.matchAll(/\bstate:\s*"(\w+)"/g)].map((m) => m[1])
     )
     assert.ok(states.size > 1, `no states found in ${file}`)
     for (const s of states)

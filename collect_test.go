@@ -33,7 +33,7 @@ func collector(t *testing.T) (*Store, *Ingest, *httptest.Server) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := &Ingest{store: store, sites: map[string]bool{"example.com": true}, ipHeader: "X-Test-IP", geo: geo,
+	in := &Ingest{store: store, sites: map[string]bool{"example.com": true}, ipHeader: "X-Test-IP", geo: geo, auth: auth,
 		apiKey: "0123456789abcdef", limit: &limiter{max: 1000, window: time.Minute}, omit: map[string]bool{}}
 	srv := httptest.NewServer((&App{store: store, auth: auth, sites: []string{"example.com"}, guests: newGuestLimits()}).routes(in))
 	t.Cleanup(func() { srv.Close(); geo.Close() })
@@ -487,6 +487,7 @@ func TestIgnoreSettings(t *testing.T) {
 		t.Helper()
 		r := httptest.NewRequest(method, "/api/ignore", strings.NewReader(body))
 		r.Header.Set("X-Test-IP", ip)
+		r = r.WithContext(context.WithValue(r.Context(), sessionGenKey{}, uint64(0)))
 		w := httptest.NewRecorder()
 		if method == "GET" {
 			in.handleIgnore(w, r)

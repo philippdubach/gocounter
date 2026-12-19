@@ -1,5 +1,5 @@
 import { ChevronRightIcon } from "lucide-react"
-import { Fragment, useState, type ReactNode } from "react"
+import { Fragment, useReducer, useState, type ReactNode } from "react"
 import { AnswerPanel } from "@/components/answer-panel"
 import { Button } from "@/components/ui/button"
 import {
@@ -14,6 +14,8 @@ import { t } from "@/lib/i18n"
 import { count, locale, share } from "@/lib/stats"
 import { useAnswer } from "@/lib/use-answer"
 import { hrefWith, type View } from "@/lib/view"
+import { nextOpenRow, rowIsOpen } from "@/machines/open-row"
+import { termsContentOf, type TermsContent } from "@/machines/search-terms"
 
 type Term = {
   term: string
@@ -87,12 +89,10 @@ export function SearchTerms({ view }: { view: View }) {
   )
 }
 
-type Content = "notConnected" | "nothing" | "terms"
-
-const contentOf = ({ connected, terms }: Found): Content =>
-  !connected ? "notConnected" : terms.length ? "terms" : "nothing"
-
-const says = (content: Exclude<Content, "terms">, openSettings: () => void) => {
+const says = (
+  content: Exclude<TermsContent["state"], "terms">,
+  openSettings: () => void
+) => {
   switch (content) {
     case "notConnected":
       return t(
@@ -144,8 +144,8 @@ function Terms({
   openSettings: () => void
 }) {
   const [all, setAll] = useState(false)
-  const [open, setOpen] = useState<string | null>(null)
-  const content = contentOf(found)
+  const [open, dispatchOpen] = useReducer(nextOpenRow, { state: "closed" })
+  const content = termsContentOf(found)
   const week = found.week && (
     <p className="text-sm text-muted-foreground">
       {t(
@@ -164,15 +164,15 @@ function Terms({
       )}
     </p>
   )
-  if (content !== "terms")
+  if (content.state !== "terms")
     return (
       <>
         {week}
         <p
-          data-state={content}
+          data-state={content.state}
           className="py-6 text-sm text-pretty text-muted-foreground"
         >
-          {says(content, openSettings)}
+          {says(content.state, openSettings)}
         </p>
       </>
     )
@@ -180,7 +180,7 @@ function Terms({
   return (
     <>
       {week}
-      <Table>
+      <Table data-state={content.state}>
         <TableHeader className="[&_tr]:border-0">
           <TableRow className="hover:bg-transparent">
             <TableHead className={head + " ps-2 text-start"}>
@@ -237,7 +237,7 @@ function Terms({
         </TableHeader>
         <TableBody>
           {(all ? terms : terms.slice(0, initial)).map((term) => {
-            const isOpen = open === term.term
+            const isOpen = rowIsOpen(open, term.term)
             const panel = `pages-of-${term.term}`
             const about = t(
               {
@@ -260,7 +260,9 @@ function Terms({
                       title={about}
                       aria-expanded={isOpen}
                       aria-controls={isOpen ? panel : undefined}
-                      onClick={() => setOpen(isOpen ? null : term.term)}
+                      onClick={() =>
+                        dispatchOpen({ type: "toggle", id: term.term })
+                      }
                       className="flex min-h-8 w-full items-center gap-2 rounded-md px-2 py-1 text-start whitespace-normal outline-none group-hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
                     >
                       <span className="line-clamp-2 wrap-anywhere group-data-[state=open]:line-clamp-none">

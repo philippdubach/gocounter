@@ -125,6 +125,14 @@ type Query struct {
 	Goal                string // Its id; without one, the first.
 }
 
+const (
+	maxQueryFilters = 20
+	maxQueryFields  = 12
+	maxQuerySearch  = 200
+	maxQueryName    = 64
+	maxQueryValue   = maxPath
+)
+
 // ParseQuery reads site, from, to (both inclusive days), tz and f.<name>.
 // hours=24 takes the place of from and to: the hour in progress and the 23 before.
 func ParseQuery(r *http.Request, now time.Time) (Query, error) {
@@ -170,6 +178,7 @@ func ParseQuery(r *http.Request, now time.Time) (Query, error) {
 	if q.PrevEnd.After(q.Start) {
 		q.PrevEnd = q.Start
 	}
+	fieldFilters := 0
 	for k, vals := range v {
 		name, ok := strings.CutPrefix(k, "f.")
 		if !ok {
@@ -177,10 +186,27 @@ func ParseQuery(r *http.Request, now time.Time) (Query, error) {
 		}
 		if name == "search" {
 			q.Search = strings.TrimSpace(vals[0])
+			if len(q.Search) > maxQuerySearch {
+				return q, errors.New("search is too long")
+			}
 			continue
 		}
 		if _, ok := breakdowns[name]; !ok && !strings.HasPrefix(name, fieldFilter) {
 			return q, fmt.Errorf("unknown filter %q", name)
+		}
+		if len(name) > maxQueryName || len(vals[0]) > maxQueryValue {
+			return q, fmt.Errorf("filter %q is too long", name)
+		}
+		if _, duplicate := q.Filters[name]; !duplicate {
+			if len(q.Filters) >= maxQueryFilters {
+				return q, errors.New("too many filters")
+			}
+			if strings.HasPrefix(name, fieldFilter) {
+				if fieldFilters >= maxQueryFields {
+					return q, errors.New("too many field filters")
+				}
+				fieldFilters++
+			}
 		}
 		q.Filters[name] = vals[0]
 	}

@@ -9,14 +9,30 @@
 	let endpoint
 	try { endpoint = new URL(script.dataset.endpoint || '/api/event', script.src).href } catch { return }
 	const local = /^(localhost|127\.|10\.|192\.168\.|\[::1\]|$)/.test(location.hostname)
-	// The owner leaves a device out by opening the site once with #gocounter-skip,
-	// and counts it again with #gocounter-count. Nothing else is stored.
+	// The owner leaves a device out by opening the link from Settings, which has
+	// the site's token in the fragment. The server checks it before anything is
+	// stored, so a bare #gocounter-skip link does nothing.
+	const skipHash = /^#gocounter-(skip|count)=([0-9a-f]{64})$/.exec(location.hash)
+	const skipURL = /\/api\/event(?=[?#]|$)/.test(endpoint) ? endpoint.replace(/\/api\/event(?=[?#]|$)/, '/api/skip') : new URL('/api/skip', script.src).href
+	const applySkip = done => {
+		if (!skipHash) return done()
+		const ask = new URL(skipURL)
+		ask.searchParams.set('site', site)
+		ask.searchParams.set('token', skipHash[2])
+		fetch(ask.href).then(r => {
+			if (!r.ok) return
+			try {
+				if (skipHash[1] === 'skip') localStorage.setItem('gocounter-skip', '1')
+				else localStorage.removeItem('gocounter-skip')
+				// So that the address, if shared, does not take the token along.
+				history.replaceState(history.state, '', location.pathname + location.search)
+			} catch {}
+		}).catch(() => {}).then(done)
+	}
+
+	applySkip(() => {
 	let skip = false
-	try {
-		if (location.hash === '#gocounter-skip') localStorage.setItem('gocounter-skip', '1')
-		if (location.hash === '#gocounter-count') localStorage.removeItem('gocounter-skip')
-		skip = localStorage.getItem('gocounter-skip') === '1'
-	} catch {}
+	try { skip = localStorage.getItem('gocounter-skip') === '1' } catch {}
 	if (skip || (local && !('allowLocal' in script.dataset))) return
 
 	// Query parameters that make a different page: data-params="id,page".
@@ -50,10 +66,14 @@
 			fetch(endpoint, {method: 'POST', body, keepalive: true, mode: 'no-cors'}).catch(() => {})
 	}
 
-	// path with the parameters of query, and those of the address worth keeping.
+	// path with only the parameters in data-params. Values in the address win;
+	// a canonical link may supply a listed parameter that the address leaves out.
 	const withParams = (path, query) => {
-		const q = new URLSearchParams(query), all = new URLSearchParams(location.search)
-		for (const p of params) if (all.has(p)) q.set(p, all.get(p))
+		const q = new URLSearchParams(), all = new URLSearchParams(location.search), from = new URLSearchParams(query)
+		for (const p of params) {
+			const value = all.has(p) ? all.get(p) : from.has(p) ? from.get(p) : null
+			if (value !== null) q.set(p, value)
+		}
 		return path + (String(q) && '?' + q)
 	}
 	const here = () => withParams(location.pathname, '')
@@ -277,4 +297,5 @@
 	}
 	if (document.prerendering) document.addEventListener('prerenderingchange', begin, {once: true})
 	else begin()
+	})
 })()

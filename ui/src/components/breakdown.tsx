@@ -1,4 +1,12 @@
-import { Fragment, lazy, Suspense, use, useState, type ReactNode } from "react"
+import {
+  Fragment,
+  lazy,
+  Suspense,
+  use,
+  useReducer,
+  useState,
+  type ReactNode,
+} from "react"
 import { ChevronRightIcon } from "lucide-react"
 import { AnswerPanel } from "@/components/answer-panel"
 import { Compare } from "@/components/compare"
@@ -39,6 +47,7 @@ import {
 } from "@/lib/stats"
 import { useAnswer } from "@/lib/use-answer"
 import { statsURL, type View } from "@/lib/view"
+import { nextOpenRow, rowIsOpen } from "@/machines/open-row"
 
 const WorldMap = lazy(() => import("@/components/world-map"))
 
@@ -70,7 +79,7 @@ function Breakdown({
   const [all, setAll] = useState(false)
   // A page opens under its row with where its visitors came from, and a
   // source with the pages its visitors read.
-  const [open, setOpen] = useState<string | null>(null)
+  const [open, dispatchOpen] = useReducer(nextOpenRow, { state: "closed" })
   const opens = dim === "page" || dim === "source"
   const reading =
     (isField(dim) || withReading.includes(dim)) && stats.totals.seconds !== null
@@ -187,7 +196,7 @@ function Breakdown({
           {shown.map((r) => {
             const name = nameOf(dim, r.value, view.filters, rows)
             const title = dim === "page" ? r.title : undefined
-            const isOpen = opens && open === r.value
+            const isOpen = opens && rowIsOpen(open, r.value)
             const panel = `inside-${dim}-${r.value}`
             return (
               <Fragment key={r.value}>
@@ -235,7 +244,7 @@ function Breakdown({
                       aria-controls={isOpen ? panel : undefined}
                       onClick={() =>
                         opens
-                          ? setOpen(isOpen ? null : r.value)
+                          ? dispatchOpen({ type: "toggle", id: r.value })
                           : view.setFilter(dim, r.value)
                       }
                       className="relative flex h-8 w-full cursor-pointer items-center gap-2 overflow-hidden rounded-md px-2 text-start outline-none group-hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"

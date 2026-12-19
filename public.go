@@ -102,7 +102,11 @@ func (a *App) handleSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		save = append(save, name, value)
 	}
-	if err := a.store.SetMeta(save[0], save[1], save[2:]...); err != nil {
+	err := a.auth.guard(r, func() error { return a.store.SetMeta(save[0], save[1], save[2:]...) })
+	if err != nil {
+		if answerIfRefusal(w, err) {
+			return
+		}
 		slog.Error("settings", "err", err)
 		http.Error(w, "The database reported an error, so nothing changed.", http.StatusInternalServerError)
 		return
@@ -119,7 +123,7 @@ func (a *App) readable(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		if !a.guests.perVisitor.Allow(clientIP(r, a.auth.ipHeader)) {
+		if !a.guests.perVisitor.Allow(limitKey(clientIP(r, a.auth.ipHeader))) {
 			http.Error(w, "Too many requests. Wait a minute and try again.", http.StatusTooManyRequests)
 			return
 		}

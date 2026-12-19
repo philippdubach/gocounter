@@ -262,6 +262,7 @@ type siteSlot struct {
 	ready    *siteIndex
 	building *siteIndex
 	done     chan struct{} // Closed when building ends.
+	gone     bool          // Forgotten; stale builds must not install into it.
 }
 
 // fed tells the indexes about committed hits. The caller holds feed.
@@ -286,7 +287,12 @@ func (xs *indexes) fed(table string, rows [][]driver.Value) {
 }
 
 // forget drops all indexes, because hits changed. The caller holds feed.
-func (xs *indexes) forget() { clear(xs.sites) }
+func (xs *indexes) forget() {
+	for _, slot := range xs.sites {
+		slot.gone = true
+	}
+	clear(xs.sites)
+}
 
 // indexOf returns the index of a site with all hits committed so far, or nil if
 // SQL has to answer.
@@ -297,6 +303,10 @@ func (s *Store) indexOf(ctx context.Context, site string) *siteIndex {
 		return nil
 	}
 	xs.feed.Lock()
+	if xs.sites[site] != slot || slot.gone {
+		xs.feed.Unlock()
+		return nil
+	}
 	x := slot.ready
 	xs.feed.Unlock()
 	if x != nil && x.catchUp() {
@@ -320,6 +330,10 @@ func (s *Store) indexOf(ctx context.Context, site string) *siteIndex {
 		return nil
 	}
 	xs.feed.Lock()
+	if xs.sites[site] != slot || slot.gone {
+		xs.feed.Unlock()
+		return nil
+	}
 	x = slot.ready
 	xs.feed.Unlock()
 	if x != nil && x.catchUp() {
@@ -354,11 +368,11 @@ func (s *Store) build(site string, slot *siteSlot) <-chan struct{} {
 	xs := &s.index
 	xs.feed.Lock()
 	defer xs.feed.Unlock()
+	if slot.gone || xs.sites[site] != slot { // Forgotten since.
+		return nil
+	}
 	if slot.building != nil {
 		return slot.done
-	}
-	if xs.sites[site] != slot { // Forgotten since.
-		return nil
 	}
 	x, done := newSiteIndex(site), make(chan struct{})
 	slot.building, slot.done = x, done
@@ -399,6 +413,9 @@ func (s *Store) build(site string, slot *siteSlot) <-chan struct{} {
 		xs.feed.Lock()
 		defer xs.feed.Unlock()
 		slot.building = nil
+		if slot.gone || xs.sites[site] != slot {
+			return // Forgotten while building; do not install into the detached slot.
+		}
 		if err != nil {
 			if s.ctx.Err() == nil {
 				slog.Error("index", "site", site, "err", err)

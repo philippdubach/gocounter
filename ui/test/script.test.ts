@@ -128,15 +128,34 @@ test("does nothing on local addresses or when the reader opted out", () => {
   }
 })
 
-test("a link with #gocounter-skip leaves the device out until #gocounter-count", () => {
-  const out = new Browser({ address: "/a#gocounter-skip" })
+const token = "a".repeat(64)
+const flush = () => new Promise((resolve) => setImmediate(resolve))
+
+test("a link with the site token leaves the device out until the count link", async () => {
+  const out = new Browser({ address: `/a#gocounter-skip=${token}` })
+  await flush()
   out.wait(5000)
   out.hide()
   assert.deepEqual(out.sent, [])
   assert.equal(out.storage.get("gocounter-skip"), "1")
-  const back = new Browser({ skip: true, address: "/a#gocounter-count" })
+  assert.equal(out.fetches.length, 1)
+  assert.equal(out.location.hash, "", "the token stays in the address")
+  const back = new Browser({ skip: true, address: `/a#gocounter-count=${token}` })
+  await flush()
   assert.deepEqual(back.log(), ["view /a"])
   assert.equal(back.storage.size, 0)
+})
+
+test("a bare or wrong skip link does not change what is stored", async () => {
+  const bare = new Browser({ address: "/a#gocounter-skip" })
+  assert.deepEqual(bare.log(), ["view /a"])
+  assert.equal(bare.storage.size, 0)
+  assert.deepEqual(bare.fetches, [])
+  const wrong = new Browser({ address: `/a#gocounter-skip=${"b".repeat(64)}` })
+  await flush()
+  assert.deepEqual(wrong.log(), ["view /a"])
+  assert.equal(wrong.storage.size, 0)
+  assert.equal(wrong.location.hash, `#gocounter-skip=${"b".repeat(64)}`)
 })
 
 // These two failed before the script had explicit states.
@@ -171,7 +190,7 @@ test("the canonical link names the page", () => {
     ["https://example.com/post/", "/post/"],
     ["https://www.example.com/post/", "/post/"],
     ["/post/", "/post/"],
-    ["https://example.com/?p=12", "/?p=12"],
+    ["https://example.com/?p=12", "/"],
     ["https://elsewhere.org/post/", "/a"], // Another site's page is not ours.
     ["https://[broken", "/a"],
   ]) {
@@ -220,7 +239,16 @@ test("chosen parameters are added to the canonical link", () => {
     canonical: "/post/?id=7",
     params: "page",
   })
-  assert.deepEqual(pages(b), ["/post/?id=7&page=2"])
+  assert.deepEqual(pages(b), ["/post/?page=2"])
+})
+
+test("unlisted parameters on a canonical link are left out", () => {
+  const b = new Browser({
+    address: "/post?utm_source=x",
+    canonical: "/post/?id=7&page=1&token=secret",
+    params: "page",
+  })
+  assert.deepEqual(pages(b), ["/post/?page=1"])
 })
 
 test("a page brought back by the browser keeps its canonical name", () => {

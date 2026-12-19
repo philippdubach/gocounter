@@ -102,7 +102,14 @@ func (c *ceremonies) begin(s *webauthn.SessionData, origin string, kind ceremony
 		}
 	}
 	if len(c.open) >= maxCeremonies {
-		return refusal{http.StatusTooManyRequests, "Too many people are signing in. Wait a few minutes, or use the password."}
+		var oldestKey string
+		var oldest time.Time
+		for k, v := range c.open {
+			if oldestKey == "" || v.ends.Before(oldest) {
+				oldestKey, oldest = k, v.ends
+			}
+		}
+		delete(c.open, oldestKey)
 	}
 	c.open[s.Challenge] = ceremony{*s, origin, kind, now.Add(ceremonyTime)}
 	return nil
@@ -143,23 +150,42 @@ func relyingParty(origin string) (*webauthn.WebAuthn, error) {
 	return party, nil
 }
 
+// requestOrigin is the address the browser used to reach this server, never one
+// named in the query. Browsers send it as Origin with every POST, and it is what
+// they sign, so it stays right behind a proxy that does not say it speaks HTTPS.
+// A GET such as SignInWays has only the host, and the scheme of the connection.
+func requestOrigin(r *http.Request) string {
+	if origin := r.Header.Get("Origin"); origin != "" {
+		return origin
+	}
+	scheme := "http"
+	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+		scheme = "https"
+	}
+	return scheme + "://" + r.Host
+}
+
 // SignInWays tells the sign-in form whether to offer passkeys.
 func (a *Auth) SignInWays(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	has := len(a.current().owner(r.URL.Query().Get("origin")).keys) > 0
+	if !a.ways.Allow(limitKey(clientIP(r, a.ipHeader))) {
+		http.Error(w, "Too many requests. Wait a minute and try again.", http.StatusTooManyRequests)
+		return
+	}
+	has := len(a.current().owner(requestOrigin(r)).keys) > 0
 	writeJSON(w, map[string]bool{"passkey": has})
 }
 
 // PasskeyAdd checks the password and asks the browser for a new passkey.
 func (a *Auth) PasskeyAdd(w http.ResponseWriter, r *http.Request) {
-	origin := r.Header.Get("Origin")
+	origin := requestOrigin(r)
 	party, err := relyingParty(origin)
 	if err != nil {
 		refuse(w, err)
 		return
 	}
 	var f factors
-	err = a.confirmed(w, r, false, func(now *factors) error {
+	_, err = a.confirmed(w, r, false, func(now *factors) error {
 		if len(now.Passkeys) >= maxPasskeys {
 			return refusal{http.StatusConflict, "There are too many passkeys. Remove one first."}
 		}
@@ -217,7 +243,7 @@ func (a *Auth) PasskeyAdded(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	made.Attestation = webauthn.CredentialAttestation{} // Not needed again, and it can be large.
-	err = a.change(false, func(f *factors) error {
+	_, _, err = a.changeReq(r, false, func(f *factors) error {
 		if slices.ContainsFunc(f.Passkeys, func(p passkey) bool { return bytes.Equal(p.Key.ID, made.ID) }) {
 			return refusal{http.StatusConflict, "That passkey was added already."}
 		}
@@ -236,7 +262,7 @@ func (a *Auth) PasskeyAdded(w http.ResponseWriter, r *http.Request) {
 // device that was lost while signed in.
 func (a *Auth) PasskeyDelete(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("id")
-	err := a.confirmed(w, r, true, func(f *factors) error {
+	key, err := a.confirmed(w, r, true, func(f *factors) error {
 		left := slices.DeleteFunc(slices.Clone(f.Passkeys), func(p passkey) bool { return p.id() == id })
 		if len(left) == len(f.Passkeys) {
 			return refusal{http.StatusNotFound, "That passkey is gone already."}
@@ -248,7 +274,7 @@ func (a *Auth) PasskeyDelete(w http.ResponseWriter, r *http.Request) {
 		refuse(w, err)
 		return
 	}
-	a.start(w, r)
+	a.startWith(w, r, key)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -256,11 +282,12 @@ func (a *Auth) PasskeyDelete(w http.ResponseWriter, r *http.Request) {
 // passkeys, because anyone can ask.
 func (a *Auth) PasskeyAsk(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	origin := r.Header.Get("Origin")
-	party, err := relyingParty(origin)
-	if err == nil && !a.limit.Allow(clientIP(r, a.ipHeader)) {
-		err = refusal{http.StatusTooManyRequests, "Too many attempts. Wait a minute and try again."}
+	if !a.limit.Allow(limitKey(clientIP(r, a.ipHeader))) {
+		refuse(w, refusal{http.StatusTooManyRequests, "Too many attempts. Wait a minute and try again."})
+		return
 	}
+	origin := requestOrigin(r)
+	party, err := relyingParty(origin)
 	if err == nil && len(a.current().owner(origin).keys) == 0 {
 		err = refusal{http.StatusNotFound, "No passkey was added at this address yet. Use the password."}
 	}
@@ -303,7 +330,7 @@ func (a *Auth) PasskeyLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Checked while nothing else changes, so a passkey removed meanwhile fails.
-	err = a.change(false, func(f *factors) error {
+	key, _, err := a.change(false, func(f *factors) error {
 		_, used, err := party.ValidatePasskeyLogin(func(_, _ []byte) (webauthn.User, error) {
 			return f.owner(c.origin), nil
 		}, c.session, answer)
@@ -326,7 +353,7 @@ func (a *Auth) PasskeyLogin(w http.ResponseWriter, r *http.Request) {
 		refuse(w, err)
 		return
 	}
-	a.start(w, r)
+	a.startWith(w, r, key)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -343,7 +370,7 @@ func why(what string, err error, told refusal) refusal {
 
 // deviceName tells passkeys apart, such as "Safari on iOS".
 func deviceName(agent string) string {
-	ua := useragent.Parse(agent)
+	ua := useragent.Parse(clip(agent, maxHeaderText))
 	if ua.Name == "" || ua.OS == "" {
 		return ""
 	}

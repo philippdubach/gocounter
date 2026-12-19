@@ -248,6 +248,7 @@ func serve(args []string) error {
 		return errors.Join(err, store.Close())
 	}
 	ingest.sites, ingest.ipHeader, ingest.apiKey = siteSet, *ipHeader, apiKey
+	ingest.auth = auth
 	ingest.limit = &limiter{max: 300, window: time.Minute}
 
 	// Bind first, so that "listening" is only logged when it is true.
@@ -258,7 +259,8 @@ func serve(args []string) error {
 	app := &App{store: store, auth: auth, sites: sites, public: public, guests: newGuestLimits(), counters: counters{sites: counted}}
 	app.loadSearchKey(search)
 	srv := &http.Server{Handler: app.routes(ingest),
-		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute}
+		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute,
+		MaxHeaderBytes: 64 << 10}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	var jobs sync.WaitGroup // They use the database, so it closes after them.
@@ -321,6 +323,7 @@ func (a *App) routes(ingest *Ingest) http.Handler {
 	mux.Handle("POST /api/event", ingest)
 	mux.HandleFunc("GET /pixel.gif", ingest.Pixel)
 	mux.HandleFunc("POST /api/hits", ingest.API)
+	mux.HandleFunc("GET /api/skip", ingest.handleSkip)
 	mux.HandleFunc("GET /counter.svg", a.handleCounter)
 	mux.HandleFunc("GET /counter.json", a.handleCounter)
 	mux.HandleFunc("POST /api/login", a.auth.Login)

@@ -1,4 +1,4 @@
-import { useReducer, useRef, useState, type ReactNode } from "react"
+import { useReducer, useRef, type ReactNode } from "react"
 import { SearchIcon } from "lucide-react"
 import { AnswerPanel } from "@/components/answer-panel"
 import { CopyBlock } from "@/components/copy-block"
@@ -15,29 +15,11 @@ import { formats, t } from "@/lib/i18n"
 import { post, reason } from "@/lib/stats"
 import { useAnswer } from "@/lib/use-answer"
 import { nextDns } from "@/machines/dns"
-
-// Where the key comes from, as the server says:
-//
-//   none    no key; the owner may add one
-//   stored  added here and kept in the database; the owner may replace or remove it
-//   flag    given with -search-console when the server started; only there can it change
-// sites are those Google shows to the account, missing those it does not.
-type Link =
-  | { state: "none"; account: ""; sites: string[]; missing: string[] }
-  | {
-      state: "stored" | "flag"
-      account: string
-      sites: string[]
-      missing: string[]
-    }
-
-// What the last change did. It has no rules, so it needs no machine: the
-// buttons cannot be pressed while one is sending.
-type Change =
-  | { state: "none" }
-  | { state: "sending" }
-  | { state: "added"; account: string; sites: string[] }
-  | { state: "failed"; message: string }
+import {
+  nextKeyChange,
+  type KeyChange,
+  type SearchKey,
+} from "@/machines/search-key"
 
 const guide =
   "https://github.com/philippdubach/gocounter/blob/main/docs/guide.md#search-terms"
@@ -56,25 +38,27 @@ const link = (chunks: ReactNode[]) => (
 // The key file of a Google service account, which lets the dashboard show
 // what people searched for.
 export function SearchConsoleSettings() {
-  const { answer, retry } = useAnswer<Link>("/api/search-console")
-  const [change, setChange] = useState<Change>({ state: "none" })
+  const { answer, retry } = useAnswer<SearchKey>("/api/search-console")
+  const [change, dispatchChange] = useReducer(nextKeyChange, {
+    state: "none",
+  })
   const file = useRef<HTMLInputElement>(null)
 
   async function send(url: string, body?: string) {
-    setChange({ state: "sending" })
+    dispatchChange({ type: "send" })
     try {
       const r = await post(url, body)
       if (r.status === 200) {
-        const added: Link = await r.json()
-        setChange({
-          state: "added",
+        const added: SearchKey = await r.json()
+        dispatchChange({
+          type: "added",
           account: added.account,
           sites: added.sites,
         })
-      } else setChange({ state: "none" })
+      } else dispatchChange({ type: "cleared" })
       retry()
     } catch (e) {
-      setChange({ state: "failed", message: reason(e) })
+      dispatchChange({ type: "failed", message: reason(e) })
     }
   }
 
@@ -188,7 +172,7 @@ export function SearchConsoleSettings() {
 }
 
 // The line below the title: where the key came from, or how to get one.
-function About({ now }: { now: Link }) {
+function About({ now }: { now: SearchKey }) {
   switch (now.state) {
     case "none":
       return t(
@@ -225,7 +209,7 @@ function About({ now }: { now: Link }) {
   }
 }
 
-function Outcome({ change }: { change: Change }) {
+function Outcome({ change }: { change: KeyChange }) {
   switch (change.state) {
     case "none":
     case "sending":

@@ -139,6 +139,15 @@ type write struct {
 	done  chan error
 }
 
+// storeState is where a store stands. Close moves open to closing to closed.
+type storeState int
+
+const (
+	storeOpen storeState = iota
+	storeClosing
+	storeClosed
+)
+
 // Store is open until Close, then closed for good:
 //
 //	open     Save queues rows; the writer commits them in batches.
@@ -149,8 +158,8 @@ type Store struct {
 	writes  chan write
 	drained chan struct{} // Closed by the writer when the queue is empty.
 
-	mu   sync.RWMutex // Keeps Save from sending on writes after Close closed it.
-	open bool
+	mu    sync.RWMutex // Keeps Save from sending on writes after Close closed it.
+	state storeState   // open, closing, closed; guarded by mu.
 
 	index indexes
 	kept  kept
@@ -178,7 +187,7 @@ func OpenStore(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
-	s := &Store{db: db, writes: make(chan write, 4096), drained: make(chan struct{}), open: true, index: indexes{sites: map[string]*siteSlot{}}}
+	s := &Store{db: db, writes: make(chan write, 4096), drained: make(chan struct{}), state: storeOpen, index: indexes{sites: map[string]*siteSlot{}}}
 	s.ctx, s.stop = context.WithCancel(context.Background())
 	go s.writer()
 	return s, nil
@@ -187,9 +196,9 @@ func OpenStore(path string) (*Store, error) {
 // Close writes what is queued and closes the database. Later calls do nothing.
 func (s *Store) Close() error {
 	s.mu.Lock()
-	wasOpen := s.open
-	s.open = false
+	wasOpen := s.state == storeOpen
 	if wasOpen {
+		s.state = storeClosing
 		close(s.writes)
 	}
 	s.mu.Unlock()
@@ -202,7 +211,11 @@ func (s *Store) Close() error {
 	s.index.sites = nil // No more builds.
 	s.index.feed.Unlock()
 	s.index.jobs.Wait()
-	return s.db.Close()
+	err := s.db.Close()
+	s.mu.Lock()
+	s.state = storeClosed
+	s.mu.Unlock()
+	return err
 }
 
 // Save returns once the row is committed to disk. Concurrent calls share one
@@ -218,7 +231,7 @@ func (s *Store) Save(table string, row []driver.Value) error {
 func (s *Store) enqueue(w write) error {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if !s.open {
+	if s.state != storeOpen {
 		return errClosed
 	}
 	select {

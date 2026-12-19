@@ -112,8 +112,14 @@ func (a *App) editPage(w http.ResponseWriter, r *http.Request, edit func(pageEdi
 		http.Error(w, "invalid request", http.StatusBadRequest)
 		return
 	}
-	n, err := edit(e)
+	var n int64
+	err := a.auth.guard(r, func() error {
+		var err error
+		n, err = edit(e)
+		return err
+	})
 	switch {
+	case answerIfRefusal(w, err):
 	case errors.Is(err, errBadTarget):
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	case err != nil:

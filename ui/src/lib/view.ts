@@ -1,4 +1,5 @@
 import { useMemo, useSyncExternalStore } from "react"
+import { screenOf, type Screen } from "@/machines/screen"
 import {
   detailOf,
   filterKeys,
@@ -31,7 +32,7 @@ export type View = {
   unit: string | null // Of the chart; without one the server chooses.
   goal: string | null // Its id; without one the server takes the first.
   filters: Filter[]
-  screen: "dashboard" | "settings" // Settings are for the owner only.
+  screen: Screen["state"] // Settings are for the owner only.
   home: () => void
   openSettings: (section?: string) => void
   closeSettings: () => void
@@ -140,7 +141,11 @@ const actions = {
   clearFilters: () => go(dropFilters),
 }
 
-export function useView(sites: string[], usual: PresetKey): View {
+export function useView(
+  sites: string[],
+  usual: PresetKey,
+  owner: boolean
+): View {
   const search = useSyncExternalStore(subscribe, () => location.search)
   // Checked on every render, so a page left open overnight moves on with the day.
   const today = useSyncExternalStore(subscribe, () => ymd(new Date()))
@@ -151,7 +156,7 @@ export function useView(sites: string[], usual: PresetKey): View {
       site: site && sites.includes(site) ? site : sites[0],
       period: readPeriod(q, today, usual),
       unit: q.get("unit"),
-      screen: q.get("screen") === "settings" ? "settings" : "dashboard",
+      screen: screenOf(search, owner).state,
       goal: q.get("goal"),
       filters: [
         ...filterKeys,
@@ -162,7 +167,7 @@ export function useView(sites: string[], usual: PresetKey): View {
       }),
       ...actions,
     }
-  }, [search, sites, today, usual])
+  }, [search, sites, today, usual, owner])
 }
 
 export function statsURL(view: View) {

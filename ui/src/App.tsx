@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react"
+import { useEffect, useReducer } from "react"
 import { PartPanel } from "@/components/breakdown"
 import { Failure } from "@/components/failure"
 import { Login } from "@/components/login"
 import { MetricsChart } from "@/components/metrics-chart"
 import { Look } from "@/lib/look"
 import { NoMatch, NoVisits, Setup } from "@/components/no-data"
-import { Palette, type PaletteState } from "@/components/palette"
+import { Palette } from "@/components/palette"
 import { ReadingCurve } from "@/components/reading-curve"
 import { SettingsPage } from "@/components/settings"
 import { Summary } from "@/components/summary"
@@ -19,6 +19,7 @@ import { useReport } from "@/lib/use-report"
 import { useSession } from "@/lib/use-session"
 import { cn } from "@/lib/utils"
 import { useView } from "@/lib/view"
+import { nextPalette } from "@/machines/palette"
 import { contentOf, type Loaded, type Report } from "@/machines/report"
 import type { Settings as Values, Viewer } from "@/machines/session"
 
@@ -96,11 +97,12 @@ function Dashboard({
   onSettingsSaved: (part: Partial<Values>) => void
   onExpired: () => void
 }) {
-  const view = useView(viewer.sites, viewer.settings.period)
-  // A guest who follows a link to the settings sees the dashboard.
-  const screen = viewer.owner ? view.screen : "dashboard"
+  const view = useView(viewer.sites, viewer.settings.period, viewer.owner)
+  const screen = view.screen
   const { report, retry } = useReport(view, onExpired)
-  const [palette, setPalette] = useState<PaletteState>({ state: "closed" })
+  const [palette, dispatchPalette] = useReducer(nextPalette, {
+    state: "closed",
+  })
   const onSettings = () => view.openSettings()
   const onSecurity = () => view.openSettings("sign-in")
 
@@ -127,18 +129,18 @@ function Dashboard({
   }, [view.site, screen])
 
   return (
-    <div className="min-h-svh">
+    <div className="min-h-svh" data-screen={screen}>
       <Topbar
         viewer={viewer}
         view={view}
-        onSearch={() => setPalette({ state: "open", search: "" })}
+        onSearch={() => dispatchPalette({ type: "open" })}
         onSettings={onSettings}
         onSignOut={onSignOut}
         onSignIn={onSignIn}
       />
       <Palette
         palette={palette}
-        setPalette={setPalette}
+        dispatch={dispatchPalette}
         viewer={viewer}
         stats={"last" in report ? report.last?.stats : undefined}
         view={view}

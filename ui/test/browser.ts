@@ -74,6 +74,8 @@ export class Browser {
     hash: "",
   }
   storage = new Map<string, string>()
+  fetches: string[] = []
+  skipToken: string
   canonical = ""
   articleHeight = 2000
   articleTop = 0
@@ -92,6 +94,7 @@ export class Browser {
     track = "",
     endpoint = "",
     omit = "",
+    skipToken = "a".repeat(64),
     fields = {} as Record<string, string>,
     hidden = false,
     canMeasure = [] as string[],
@@ -99,6 +102,7 @@ export class Browser {
     visibility = [] as Entry[],
   } = {}) {
     this.canMeasure = canMeasure
+    this.skipToken = skipToken
     if (hostname) this.location.hostname = hostname
     if (skip) this.storage.set("gocounter-skip", "1")
     this.canonical = canonical
@@ -157,6 +161,15 @@ export class Browser {
         getItem: (k: string) => this.storage.get(k) ?? null,
         setItem: (k: string, v: string) => this.storage.set(k, v),
         removeItem: (k: string) => this.storage.delete(k),
+      },
+      fetch: (url: string) => {
+        this.fetches.push(url)
+        const u = new URL(url)
+        const ok =
+          u.pathname.endsWith("/api/skip") &&
+          u.searchParams.get("site") === "example.com" &&
+          u.searchParams.get("token") === this.skipToken
+        return Promise.resolve({ ok } as Response)
       },
       innerHeight: 1000,
       innerWidth: 1200,

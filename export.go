@@ -37,6 +37,19 @@ func exportWidth(header []string) int {
 	return 0
 }
 
+// csvCell keeps a spreadsheet from taking visitor text for a formula. It also
+// escapes a leading quote, so restore can undo the change without loss.
+func csvCell(s string) string {
+	if s != "" && strings.IndexByte("=+-@\t\r'", s[0]) >= 0 {
+		return "'" + s
+	}
+	return s
+}
+
+func csvValue(s string) string {
+	return strings.TrimPrefix(s, "'")
+}
+
 func (s *Store) Export(ctx context.Context, site string, w io.Writer) error {
 	rows, err := s.db.QueryContext(ctx, `
 		select e.* exclude (region, browser_version, os_version, detail, fields), g.seconds, g.scroll,
@@ -69,10 +82,14 @@ func (s *Store) Export(ctx context.Context, site string, w io.Writer) error {
 			}
 			return strconv.Itoa(int(n.Int32))
 		}
-		c.Write([]string{e.TS.Format(time.RFC3339Nano), e.Site, e.Name, strconv.FormatInt(e.Visitor, 10), e.ViewID, e.Path, e.Title,
+		row := []string{e.TS.Format(time.RFC3339Nano), e.Site, e.Name, strconv.FormatInt(e.Visitor, 10), e.ViewID, e.Path, e.Title,
 			e.Ref, e.Source, e.Campaign, e.Browser, e.OS, e.Device, e.Country, e.Lang, strconv.FormatBool(e.Imported),
 			num(seconds), num(scroll), e.Region, e.BrowserVersion, e.OSVersion,
-			e.Detail, num(lcp), num(inp), num(cls), num(ttfb), num(load), e.Fields})
+			e.Detail, num(lcp), num(inp), num(cls), num(ttfb), num(load), e.Fields}
+		for i := range row {
+			row[i] = csvCell(row[i])
+		}
+		c.Write(row)
 	}
 	c.Flush()
 	return errors.Join(rows.Err(), c.Error())
@@ -123,6 +140,9 @@ func readExport(site string, r io.Reader, fn func(e Event, g *Engagement, p *Spe
 
 // exportedHit reads one line. Of a view, what was measured is nil if nothing was.
 func exportedHit(site string, f []string) (e Event, g *Engagement, p *Speed, err error) {
+	for i := range f {
+		f[i] = csvValue(f[i])
+	}
 	if f[1] != site {
 		return e, nil, nil, fmt.Errorf("the export is for %s, not %s", f[1], site)
 	}
@@ -140,8 +160,23 @@ func exportedHit(site string, f []string) (e Event, g *Engagement, p *Speed, err
 		err = errors.Join(err, e)
 		return int32(n)
 	}
+	bounded := func(s string, lo, hi int32, what string) int32 {
+		if s == "" {
+			return -1
+		}
+		n, e := strconv.ParseInt(s, 10, 32)
+		if e == nil && (int32(n) < lo || int32(n) > hi) {
+			e = fmt.Errorf("%s is out of range", what)
+		}
+		err = errors.Join(err, e)
+		return int32(n)
+	}
+	if (f[16] == "") != (f[17] == "") {
+		err = errors.Join(err, errors.New("seconds and scroll must both be present or empty"))
+	}
+	seconds, scroll := bounded(f[16], 0, 4*3600, "seconds"), bounded(f[17], 0, 100, "scroll")
 	if f[16] != "" {
-		g = &Engagement{e.TS, site, e.ViewID, num(f[16]), num(f[17])}
+		g = &Engagement{e.TS, site, e.ViewID, seconds, scroll}
 	}
 	if len(f) > 18 {
 		e.Region, e.BrowserVersion, e.OSVersion = f[18], f[19], f[20]

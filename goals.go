@@ -186,8 +186,10 @@ func own[T any](a *App, w http.ResponseWriter, r *http.Request, save func(site s
 		http.Error(w, "invalid request", http.StatusBadRequest)
 		return
 	}
+	err := a.auth.guard(r, func() error { return save(site, v) })
 	var bad badInput
-	switch err := save(site, v); {
+	switch {
+	case answerIfRefusal(w, err):
 	case errors.As(err, &bad):
 		http.Error(w, string(bad), http.StatusBadRequest)
 	case err != nil:

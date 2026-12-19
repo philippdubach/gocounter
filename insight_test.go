@@ -402,8 +402,11 @@ func googleWith(t *testing.T, dns *bool) (c *SearchConsole, asked *[]string, fil
 			io.WriteString(w, `{"id":"dns%3A%2F%2Fopen.org","owners":["gc@x.iam"]}`)
 		}
 	})
+	oldToken := searchToken
+	searchToken = srv.URL + "/token"
+	t.Cleanup(func() { searchToken = oldToken })
 	der, _ := x509.MarshalPKCS8PrivateKey(key)
-	file, _ = json.Marshal(map[string]string{"type": "service_account", "client_email": "gc@x.iam", "private_key_id": "1", "token_uri": srv.URL + "/token",
+	file, _ = json.Marshal(map[string]string{"type": "service_account", "client_email": "gc@x.iam", "private_key_id": "1", "token_uri": "https://oauth2.googleapis.com/token",
 		"private_key": string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))})
 	path := filepath.Join(t.TempDir(), "key.json")
 	if err := os.WriteFile(path, file, 0o600); err != nil {

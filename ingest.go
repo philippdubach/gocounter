@@ -1,6 +1,7 @@
 package main
 
 import (
+	"container/list"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
@@ -71,6 +72,9 @@ func measured(v *float64, times, most float64) int32 {
 
 const maxPath = 1000
 
+// maxHeaderText bounds the User-Agent and Accept-Language text that is parsed.
+const maxHeaderText = 512
+
 var validViewID = regexp.MustCompile(`^[0-9a-f]{16,32}$`)
 
 // sender is who a hit comes from, as far as we know.
@@ -82,18 +86,21 @@ type sender struct {
 // Ingest turns hits into rows. Everything that counts visits goes through it:
 // the script, the pixel, the API and log files.
 type Ingest struct {
-	store     *Store
-	sites     map[string]bool
-	ipHeader  string
-	apiKey    string
-	geo       *maxminddb.Reader
-	limit     *limiter
-	ignoreIPs []netip.Prefix                 // From -ignore-ip.
-	savedIPs  atomic.Pointer[[]netip.Prefix] // From Settings; see ignore.go.
-	ignoreMu  sync.Mutex                     // Held while those change.
-	omit      map[string]bool
-	salt      salt
-	regions   sync.Map // Codes whose names are stored.
+	store      *Store
+	sites      map[string]bool
+	ipHeader   string
+	apiKey     string
+	geo        *maxminddb.Reader
+	limit      *limiter
+	ignoreIPs  []netip.Prefix                 // From -ignore-ip.
+	savedIPs   atomic.Pointer[[]netip.Prefix] // From Settings; see ignore.go.
+	ignoreMu   sync.Mutex                     // Held while those change.
+	auth       *Auth                          // For guards on owner writes.
+	skipMu     sync.Mutex
+	skipSecret string
+	omit       map[string]bool
+	salt       salt
+	regions    sync.Map // Codes whose names are stored.
 }
 
 // omittable is what -omit can leave out.
@@ -101,11 +108,11 @@ var omittable = []string{"visitor", "referrer", "country", "region", "language",
 
 func (in *Ingest) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ip := clientIP(r, in.ipHeader)
-	if !in.limit.Allow(ip) {
+	if !in.limit.Allow(limitKey(ip)) {
 		http.Error(w, "too many requests", http.StatusTooManyRequests)
 		return
 	}
-	if isbot.Is(isbot.Bot(r)) || in.ignored(ip) {
+	if isBot(r) || in.ignored(ip) {
 		w.WriteHeader(http.StatusAccepted) // Not counted, and not told.
 		return
 	}
@@ -127,7 +134,22 @@ func (in *Ingest) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func requestSender(r *http.Request, ip string) sender {
-	return sender{ip: ip, ua: r.UserAgent(), lang: r.Header.Get("Accept-Language")}
+	return sender{ip: ip, ua: clip(r.UserAgent(), maxHeaderText), lang: clip(r.Header.Get("Accept-Language"), maxHeaderText)}
+}
+
+// isBot is isbot.Bot with the User-Agent bounded before the check parses it.
+func isBot(r *http.Request) bool {
+	if isbot.Prefetch(r.Header) {
+		return true
+	}
+	if isbot.Is(isbot.UserAgent(clip(r.UserAgent(), maxHeaderText))) {
+		return true
+	}
+	return isbot.Is(isbot.IPRange(r.RemoteAddr))
+}
+
+func botAgent(ua string) bool {
+	return isbot.Is(isbot.UserAgent(clip(ua, maxHeaderText)))
 }
 
 // save stores a hit that a browser sent from a page of origin. The code is for
@@ -228,6 +250,7 @@ func parsePrefixes(list string) (out []netip.Prefix, err error) {
 // event builds the row of a view or event that happened at ts, without what
 // -omit leaves out. Only here are the address and the user agent used.
 func (in *Ingest) event(ts time.Time, h hit, from sender) (Event, error) {
+	from.ua, from.lang = clip(from.ua, maxHeaderText), clip(from.lang, maxHeaderText)
 	e := Event{TS: ts, Site: h.Site, Name: clip(h.Name, 200), ViewID: h.ViewID,
 		Path: pagePath(clip(h.Path, maxPath)), Title: clip(h.Title, 500), Campaign: clip(h.Campaign, 200), Fields: sentFields(h.Fields)}
 	if h.Name != "" {
@@ -398,6 +421,20 @@ func clientIP(r *http.Request, header string) string {
 	return host
 }
 
+// limitKey groups IPv6 addresses by their /64, as ignore.go does for devices,
+// so that rotating the rest of the address does not reset a limit.
+func limitKey(ip string) string {
+	a, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip
+	}
+	a = a.Unmap().WithZone("")
+	if a.Is6() {
+		return netip.PrefixFrom(a, 64).Masked().String()
+	}
+	return a.String()
+}
+
 func normalizeHost(h string) string {
 	return strings.TrimPrefix(strings.ToLower(strings.TrimSpace(h)), "www.")
 }
@@ -487,21 +524,64 @@ func clip(s string, n int) string {
 	return strings.ToValidUTF8(s, "")
 }
 
-// limiter allows max calls per key in each window.
+const maxLimitKeys = 10_000
+
+// limiter allows max calls per key in each window, as a token bucket. Each key
+// refills continuously, so a window boundary does not give a double burst, and
+// the number of keys kept is bounded.
 type limiter struct {
 	max    int
 	window time.Duration
+	clock  func() time.Time // For tests; nil means time.Now.
+
 	mu     sync.Mutex
-	start  time.Time
-	counts map[string]int
+	counts map[string]*limitEntry
+	order  *list.List // Most recently used first.
+}
+
+type limitEntry struct {
+	key    string
+	tokens float64
+	last   time.Time
+	elem   *list.Element
 }
 
 func (l *limiter) Allow(key string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if now := time.Now(); l.counts == nil || now.Sub(l.start) > l.window {
-		l.start, l.counts = now, map[string]int{}
+	now := time.Now()
+	if l.clock != nil {
+		now = l.clock()
 	}
-	l.counts[key]++
-	return l.counts[key] <= l.max
+	if l.counts == nil {
+		l.counts, l.order = map[string]*limitEntry{}, list.New()
+	}
+	e, ok := l.counts[key]
+	if !ok {
+		if len(l.counts) >= maxLimitKeys {
+			if oldest := l.order.Back(); oldest != nil {
+				old := l.order.Remove(oldest).(*limitEntry)
+				delete(l.counts, old.key)
+			}
+		}
+		e = &limitEntry{key: key, tokens: float64(l.max), last: now}
+		e.elem = l.order.PushFront(e)
+		l.counts[key] = e
+	} else {
+		l.order.MoveToFront(e.elem)
+	}
+	if l.window > 0 {
+		if elapsed := now.Sub(e.last); elapsed > 0 {
+			e.tokens = min(float64(l.max), e.tokens+elapsed.Seconds()*float64(l.max)/l.window.Seconds())
+			e.last = now
+		}
+	}
+	if e.tokens > float64(l.max) {
+		e.tokens = float64(l.max)
+	}
+	if e.tokens < 1 {
+		return false
+	}
+	e.tokens--
+	return true
 }

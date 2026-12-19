@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type ReactNode } from "react"
+import { lazy, Suspense, useReducer, type ReactNode } from "react"
 import { KeyRoundIcon, PlusIcon, SmartphoneIcon } from "lucide-react"
 import { AnswerPanel } from "@/components/answer-panel"
 import { CopyBlock } from "@/components/copy-block"
@@ -29,6 +29,7 @@ import { t } from "@/lib/i18n"
 import { dayMonth, post } from "@/lib/stats"
 import { useAnswer } from "@/lib/use-answer"
 import { useEdit } from "@/lib/use-edit"
+import { nextRecovery } from "@/machines/recovery"
 
 const QRCode = lazy(() => import("@/components/qr-code"))
 
@@ -49,14 +50,13 @@ type Change =
   | { kind: "addPasskey" }
   | { kind: "removePasskey"; passkey: Passkey }
 
-// Recovery codes can be read once, so this dialog closes only by its button.
-type Recovery = { state: "hidden" } | { state: "shown"; codes: string[] }
-
 // The ways to sign in: authenticator codes and passkeys.
 export function SignInSettings() {
   const { answer, retry } = useAnswer<Ways>("/api/security")
   const editor = useEdit<Change>({ kind: "codesOn" })
-  const [recovery, setRecovery] = useState<Recovery>({ state: "hidden" })
+  const [recovery, dispatchRecovery] = useReducer(nextRecovery, {
+    state: "hidden",
+  })
   const change = editor.edit.subject
 
   async function save(form: FormData) {
@@ -68,15 +68,15 @@ export function SignInSettings() {
           const secret = form.get("secret")
           const code = form.get("code")
           const r = await post("/api/codes/on", body({ secret, code }))
-          return setRecovery({
-            state: "shown",
+          return dispatchRecovery({
+            type: "show",
             codes: (await r.json()).recovery,
           })
         }
         case "newRecovery": {
           const r = await post("/api/codes/recovery", body())
-          return setRecovery({
-            state: "shown",
+          return dispatchRecovery({
+            type: "show",
             codes: (await r.json()).recovery,
           })
         }
@@ -145,7 +145,7 @@ export function SignInSettings() {
             </div>
           )}
           <DialogFooter>
-            <Button onClick={() => setRecovery({ state: "hidden" })}>
+            <Button onClick={() => dispatchRecovery({ type: "hide" })}>
               {t({
                 id: "security.savedThem",
                 defaultMessage: "I saved them",

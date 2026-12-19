@@ -151,28 +151,157 @@ stateDiagram-v2
 
 `verified` reloads the setting, and the site leaves the list of those to verify.
 
+### Search palette: `ui/src/machines/palette.ts`
+
+The box that filters the dashboard, chooses a period or switches sites. The command box carries `data-state="open"` while it is open. Opening always starts with an empty search; typing while closed changes nothing.
+
+```mermaid
+stateDiagram-v2
+  [*] --> closed
+  closed --> open: open
+  open --> open: open (resets the search)
+  open --> open: type
+  open --> closed: close
+```
+
+### Copy button: `ui/src/machines/copy.ts`
+
+The Copy button beside a block of text. `copied` clears itself after two seconds; `failed` stays until the next try, because the selected text is still there to copy by hand.
+
+```mermaid
+stateDiagram-v2
+  [*] --> idle
+  idle --> copied: copied
+  copied --> idle: reset, two seconds later
+  idle --> failed: failed
+  copied --> failed: failed
+  failed --> copied: copied
+```
+
+### Screen: `ui/src/machines/screen.ts`
+
+The dashboard or Settings, read from `?screen=settings`. Settings are for the owner only, so a guest who follows a link there stays on `dashboard`. The wrapper of the dashboard carries the screen in `data-screen`.
+
+```mermaid
+stateDiagram-v2
+  [*] --> dashboard
+  dashboard --> settings: the owner opens Settings
+  settings --> dashboard: close Settings
+  dashboard --> dashboard: a guest asks for settings
+  settings --> dashboard: a guest asks for settings
+```
+
+### Open row: `ui/src/machines/open-row.ts`
+
+One row open at a time in a list: a page with its sources, a source with its pages, or a search term with its pages. Toggling the open row closes it; toggling another row opens that one and closes the last.
+
+```mermaid
+stateDiagram-v2
+  [*] --> closed
+  closed --> open: toggle a row
+  open --> closed: toggle the open row, or close
+  open --> open: toggle another row
+```
+
+### Recovery codes: `ui/src/machines/recovery.ts`
+
+The dialog with recovery codes. They are shown once, and the dialog has no close button; the button below them hides it.
+
+```mermaid
+stateDiagram-v2
+  [*] --> hidden
+  hidden --> shown: show codes
+  shown --> shown: show new codes
+  shown --> hidden: hide
+```
+
+### Search Console key: `ui/src/machines/search-key.ts`
+
+Where the key comes from, as the server says: `none`, `stored` or `flag`. Settings shows that state through the answer panel. What the last change did is a second machine, carried in `data-state` on the setting's item. A change while `sending` is ignored, and the buttons are disabled too.
+
+```mermaid
+stateDiagram-v2
+  [*] --> none
+  none --> sending: send
+  added --> sending: send
+  failed --> sending: send
+  sending --> added: added
+  sending --> none: cleared
+  sending --> failed: failed
+```
+
+### Addresses left out: `ui/src/machines/ignore.ts`
+
+Saving the list of addresses in Settings. The setting carries the change in `data-state`; a click while `sending` changes nothing.
+
+```mermaid
+stateDiagram-v2
+  [*] --> none
+  none --> sending: send
+  failed --> sending: send
+  sending --> none: saved
+  sending --> failed: failed
+```
+
+### Chart: `ui/src/machines/chart.ts`
+
+The main chart or its table. When nothing is measured it is `empty`, whatever form was chosen; the chosen form is remembered and comes back with the next metric that has values. The chart container carries the state in `data-state`.
+
+```mermaid
+stateDiagram-v2
+  [*] --> empty
+  empty --> empty: toggle (remembers the other form)
+  empty --> chart: measured (chart was chosen)
+  empty --> table: measured (table was chosen)
+  chart --> table: toggle
+  table --> chart: toggle
+  chart --> empty: no data
+  table --> empty: no data
+```
+
+### Search terms: `ui/src/machines/search-terms.ts`
+
+What the panel shows after its answer arrives. Not connected wins over no terms, because the missing key is what the owner can fix.
+
+```mermaid
+stateDiagram-v2
+  [*] --> notConnected: no key
+  [*] --> nothing: connected, no terms
+  [*] --> terms: connected, terms
+```
+
+### First days: `ui/src/machines/compare.ts`
+
+The first-days chart starts on the `newest` pages from the answer. Adding or removing a page freezes the five colour slots into `chosen`; changing the number of days keeps either choice. The component is keyed by the site, so a site change starts again at `newest`.
+
+```mermaid
+stateDiagram-v2
+  [*] --> newest
+  newest --> chosen: place, add or remove
+  chosen --> chosen: place, add or remove
+  newest --> newest: span
+  chosen --> chosen: span
+```
+
 ### Broken parts: `Boundary` in `ui/src/components/failure.tsx`
 
 `fine` until a part throws while it is drawn, then `broken`, with a button that loads the page again. The map has its own, because its code loads separately; another one holds the whole dashboard.
 
-### Choices without rules
+### Plain choices
 
-| What | States | Where |
+These have no rules to break, so they stay plain values in their components. The period is already a sum type (`kind: "preset" | "range"`) in `lib/stats.ts`, computed from the address on every render.
+
+| What | Value | Where |
 |---|---|---|
-| Search | `closed`, `open` with its text | `palette.tsx` |
-| Copy button | `idle`, `copied` for two seconds, `failed` | `copy-block.tsx` |
-| Screen | `dashboard`, `settings` (the owner only), from `?screen=` | `lib/view.ts` |
-| Open row | none, one page with its sources, or one source with its pages | `breakdown.tsx` |
-| Recovery codes | `hidden`, `shown` with the codes | `security.tsx` |
-| Search Console key | `none`, `stored`, `flag`, from the server; the last change `none`, `sending`, `added` or `failed` | `search-console.tsx` |
-| Addresses left out | the last change `none`, `sending` or `failed` | `ignore.tsx` |
-| Chart | `empty`, `chart`, `table` | `metrics-chart.tsx` |
-| Search terms | `notConnected`, `nothing`, `terms` | `search-terms.tsx` |
-| Open search term | none, or one term with its pages | `search-terms.tsx` |
-| First days | the newest pages, or those `chosen`; forgotten with the site | `compare.tsx` |
-| Period | `preset` (moves with today), `range` (fixed days) | `lib/stats.ts` |
+| Metric shown | one of the metrics above the chart | `metrics-chart.tsx` |
+| Show more rows | on or off | `breakdown.tsx`, `search-terms.tsx` |
+| Map and hours preview | a hovered country or hour, or none | `world-map.tsx`, `hours.tsx` |
+| Add page search | open or closed popover | `compare.tsx` |
+| Goal kind | event or page, in the dialog | `goals.tsx` |
+| Appearance | light, dark or system | `theme-provider.tsx` |
+| Period | `preset` (moves with today) or `range` (fixed days) | `lib/stats.ts` |
 
-The address bar holds the site, period and filters, so the back button undoes a filter. Plain on/off switches, such as "show more", stay booleans.
+The address bar holds the site, period and filters, so the back button undoes a filter. Plain on/off switches, form fields and hover previews stay booleans or strings.
 
 ## Tracking script: `ui/public/script.js`
 

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react"
+import { useReducer, useState, type ReactNode } from "react"
 import { PlusIcon, XIcon } from "lucide-react"
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts"
 import { AnswerPanel } from "@/components/answer-panel"
@@ -24,6 +24,15 @@ import { t } from "@/lib/i18n"
 import { compact, count, dayMonth, type Stats } from "@/lib/stats"
 import { useAnswer } from "@/lib/use-answer"
 import type { View } from "@/lib/view"
+import {
+  compareSpans,
+  maxPlaces,
+  nextCompare,
+  placesOf,
+  type CompareEvent,
+  type Compare as CompareState,
+  type Places,
+} from "@/machines/compare"
 
 type Run = {
   path: string
@@ -33,19 +42,22 @@ type Run = {
   days: number[]
 }
 
-const spans = [7, 30, 90]
 // Five places, each with its colour. A page keeps its place, so removing one
 // does not repaint the others.
-type Places = (string | null)[]
-const colors = [1, 2, 3, 4, 5].map((n) => `var(--chart-${n})`)
+const colors = Array.from(
+  { length: maxPlaces },
+  (_, i) => `var(--chart-${i + 1})`
+)
 
 // The first days of several pages on one chart, each from its own first day.
 export function Compare({ stats, view }: { stats: Stats; view: View }) {
-  const [span, setSpan] = useState(30)
-  // Undefined until someone chooses: then the server takes the newest pages.
-  const [chosen, setChosen] = useState<Places>()
-  const q = new URLSearchParams({ site: view.site, days: String(span) })
-  for (const path of chosen ?? []) if (path) q.append("page", path)
+  const [compare, dispatch] = useReducer(nextCompare, {
+    state: "newest",
+    span: 30,
+  })
+  const q = new URLSearchParams({ site: view.site, days: String(compare.span) })
+  if (compare.state === "chosen")
+    for (const path of compare.places) if (path) q.append("page", path)
   const { answer, retry } = useAnswer<Run[]>("/api/compare?" + q)
   return (
     <AnswerPanel
@@ -60,7 +72,7 @@ export function Compare({ stats, view }: { stats: Stats; view: View }) {
       className="grid h-80 place-items-center"
     >
       {(runs) => (
-        <Runs {...{ runs, stats, span, setSpan, chosen, setChosen }} />
+        <Runs runs={runs} stats={stats} compare={compare} dispatch={dispatch} />
       )}
     </AnswerPanel>
   )
@@ -71,19 +83,17 @@ export function Compare({ stats, view }: { stats: Stats; view: View }) {
 function Runs({
   runs,
   stats,
-  span,
-  setSpan,
-  chosen,
-  setChosen,
+  compare,
+  dispatch,
 }: {
   runs: Run[]
   stats: Stats
-  span: number
-  setSpan: (days: number) => void
-  chosen?: Places
-  setChosen: (places: Places) => void
+  compare: CompareState
+  dispatch: (event: CompareEvent) => void
 }) {
-  const places: Places = chosen ?? colors.map((_, i) => runs[i]?.path ?? null)
+  const span = compare.span
+  const newest: Places = colors.map((_, i) => runs[i]?.path ?? null)
+  const places = placesOf(compare, newest)
   const lines = places.flatMap((path, i) => {
     const run = runs.find((r) => r.path === path)
     return run ? [{ ...run, key: `p${i}`, color: colors[i] }] : []
@@ -94,12 +104,12 @@ function Runs({
   }))
   const free = places.indexOf(null)
   const place = (i: number, path: string | null) =>
-    setChosen(places.map((p, j) => (j === i ? path : p)))
+    dispatch({ type: "place", index: i, path, newest })
 
   return (
-    <div className="grid gap-4">
+    <div className="grid gap-4" data-state={compare.state}>
       <p className="text-sm text-pretty text-muted-foreground">
-        {chosen
+        {compare.state === "chosen"
           ? t({
               id: "compare.intro.chosen",
               defaultMessage:
@@ -310,14 +320,14 @@ function Runs({
           })}
           className="ms-auto flex"
         >
-          {spans.map((s) => (
+          {compareSpans.map((s) => (
             <Button
               key={s}
               variant="ghost"
               size="sm"
               className="font-normal text-muted-foreground aria-pressed:bg-muted aria-pressed:text-foreground"
               aria-pressed={s === span}
-              onClick={() => setSpan(s)}
+              onClick={() => dispatch({ type: "span", days: s })}
             >
               {t(
                 {

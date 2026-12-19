@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"math"
+	"math/bits"
 	"runtime"
 	"slices"
 	"sort"
@@ -21,41 +22,58 @@ const (
 	won // In the current period, of visitors who reached the open goal.
 )
 
-// group counts the values of one breakdown.
+// group counts the values of one breakdown. A value keeps its last visitor
+// beside its three counts, so counting one value touches one cache line.
 type group struct {
-	visitors [3][]int32 // By cur, prev and won.
-	seen     []int32    // The last visitor counted, to count each once.
-	seconds  []spread   // Of measured views in the current period; nil if not asked.
-	finished []int32
+	values []groupValue
+	reads  []groupRead // Of measured views in the current period; nil if not asked.
+}
+
+type groupValue struct {
+	seen     int32
+	visitors [3]int32 // By cur, prev and won.
+}
+
+type groupRead struct {
+	seconds  spread
+	finished int32
 }
 
 func newGroup(n int, reading bool) *group {
-	g := &group{seen: make([]int32, n)}
-	for i := range g.visitors {
-		g.visitors[i] = make([]int32, n)
-	}
+	g := &group{values: make([]groupValue, n)}
 	if reading {
-		g.seconds, g.finished = make([]spread, n), make([]int32, n)
+		g.reads = make([]groupRead, n)
 	}
 	return g
 }
 
 func (g *group) count(v int32, visitor int32, period int, hasWon bool) {
-	if g.seen[v] == visitor {
+	c := &g.values[v]
+	if c.seen == visitor {
 		return
 	}
-	g.seen[v] = visitor
-	g.visitors[period][v]++
+	c.seen = visitor
+	c.visitors[period]++
 	if hasWon {
-		g.visitors[won][v]++
+		c.visitors[won]++
 	}
 }
 
-func (g *group) read(v, seconds int32, finished bool) {
-	g.seconds[v].add(seconds)
-	if finished {
-		g.finished[v]++
+// countOnce counts a value that a visitor has only once, such as where they came from.
+func (g *group) countOnce(v int32, period int, hasWon bool) {
+	c := &g.values[v]
+	c.visitors[period]++
+	if hasWon {
+		c.visitors[won]++
 	}
+}
+
+// readHit is inlined by hand at the hot call sites: the slow path makes the
+// compiler refuse to inline it on its own.
+func readHitSlow(g *group, v, seconds, finished int32) {
+	r := &g.reads[v]
+	r.seconds.addSlow(seconds)
+	r.finished += finished
 }
 
 func addTo(to, from []int32) {
@@ -65,12 +83,16 @@ func addTo(to, from []int32) {
 }
 
 func (g *group) add(o *group) {
-	for i := range g.visitors {
-		addTo(g.visitors[i], o.visitors[i])
+	for i := range g.values {
+		a, b := &g.values[i], &o.values[i]
+		a.visitors[0] += b.visitors[0]
+		a.visitors[1] += b.visitors[1]
+		a.visitors[2] += b.visitors[2]
 	}
-	addTo(g.finished, o.finished)
-	for i := range o.seconds {
-		g.seconds[i].merge(&o.seconds[i])
+	for i := range o.reads {
+		a, b := &g.reads[i], &o.reads[i]
+		a.finished += b.finished
+		a.seconds.merge(&b.seconds)
 	}
 }
 
@@ -109,15 +131,20 @@ type scan struct {
 	byDetail   bool
 	facets     []int // Positions in profileNames.
 	goals      []Goal
-	open       int // Position in goals, or -1.
-	goalPaths  [][]bool
-	goalEvents [][]bool
+	open       int      // Position in goals, or -1.
+	goalBit    uint32   // Of the open goal in the masks below; zero without one.
+	goalPaths  []uint32 // Goal bits per path.
+	goalEvents []uint32 // Goal bits per event name.
 
 	// Which values pass the filters; nil if all do.
 	paths, pages, origins, events, profiles []bool // Of a hit.
 	visits                                  []bool // Origins a visit may begin with.
 	entry                                   int32  // Path, or any if negative.
+	unfiltered                              bool
 }
+
+// The goal masks have one bit per goal, so there can be at most 32.
+var _ [32 - maxGoals]struct{}
 
 // tally is what one worker counted.
 type tally struct {
@@ -131,7 +158,7 @@ type tally struct {
 	page, ref, event, detail, entry, channel, source, campaign *group
 	pair                                                       *group // Of fields.
 	pageViews                                                  []int32
-	pageLCP                                                    []spread
+	pageLCP                                                    []samples
 	title                                                      []int32 // By path, with its time.
 	titleAt                                                    []int64
 	// Nearly all visitors have one profile. They are counted by it, and only the
@@ -139,10 +166,9 @@ type tally struct {
 	profile *group
 	facets  []*group
 
-	pace   [2][len(speeds{})]spread
-	paced  [2]int
-	goals  [][2]int
-	passed []int32 // Hits of the current visitor that pass.
+	pace  [2][len(speeds{})]spread
+	paced [2]int
+	goals [][2]int
 }
 
 func (c *scan) newTally() *tally {
@@ -152,7 +178,7 @@ func (c *scan) newTally() *tally {
 		page: newGroup(n, true), ref: newGroup(len(x.refs.text), false), event: newGroup(len(x.names.text), false),
 		entry: newGroup(n, false), channel: newGroup(len(x.channels.text), true), source: newGroup(len(x.sources.text), true),
 		campaign: newGroup(len(x.campaigns.text), true), pair: newGroup(len(x.pairs.text), true), profile: newGroup(len(x.profiles.list), false),
-		pageViews: make([]int32, n), pageLCP: make([]spread, n), title: make([]int32, n), titleAt: make([]int64, n), goals: make([][2]int, len(c.goals))}
+		pageViews: make([]int32, n), pageLCP: make([]samples, n), title: make([]int32, n), titleAt: make([]int64, n), goals: make([][2]int, len(c.goals))}
 	if c.byDetail {
 		t.detail = newGroup(len(x.details.text), false)
 	}
@@ -210,67 +236,87 @@ func (t *tally) add(o *tally) {
 func (c *scan) visit(t *tally, g *segment, i, j int32, period int) {
 	x := c.x
 	entry := int32(0)
-	found := false
+	gotEntry := false
+	var goalsFound uint32
+	var openAt int64
+	openFirst := false
 	for k := i; k < j; k++ {
-		if g.event[k] != 0 {
+		if event := g.event[k]; event != 0 {
+			if c.goalEvents != nil {
+				missing := c.goalEvents[x.events.list[event].name] &^ goalsFound
+				if missing != 0 {
+					goalsFound |= missing
+					if period == cur && !openFirst && missing&c.goalBit != 0 {
+						openFirst, openAt = true, g.ts[k]
+					}
+				}
+			}
 			continue
 		}
 		page := x.pages.list[g.page[k]]
-		if !found && g.view[k] != 0 {
-			entry, found = page.path, true
+		if !gotEntry && g.view[k] != 0 {
+			entry, gotEntry = page.path, true
 		}
 		if page.title != 0 && g.ts[k] > t.titleAt[page.path] {
 			t.title[page.path], t.titleAt[page.path] = page.title, g.ts[k]
+		}
+		if c.goalPaths != nil {
+			missing := c.goalPaths[page.path] &^ goalsFound
+			if missing != 0 {
+				goalsFound |= missing
+				if period == cur && !openFirst && missing&c.goalBit != 0 {
+					openFirst, openAt = true, g.ts[k]
+				}
+			}
 		}
 	}
 	origin := g.origin[i]
 	if c.visits != nil && !c.visits[origin] || c.entry >= 0 && entry != c.entry {
 		return
 	}
-	t.passed = t.passed[:0]
+	hasWon := period == cur && goalsFound&c.goalBit != 0
+	unfiltered := c.unfiltered
+	began := x.origins.list[origin]
+	total := &t.totals[period]
+	only := j-i == 1
+	me := int32(t.visitor) + 1
+	profile := int32(0)
+	mixed, passed := false, false
+	point, pointCould, could := -1, false, false
 	for k := i; k < j; k++ {
-		if (c.paths == nil || c.paths[x.pages.list[g.page[k]].path]) && (c.pages == nil || c.pages[g.page[k]]) && (c.origins == nil || c.origins[g.origin[k]]) &&
-			(c.events == nil || c.events[g.event[k]]) && (c.profiles == nil || c.profiles[g.profile[k]]) {
-			t.passed = append(t.passed, k)
-		}
-	}
-	if len(t.passed) == 0 {
-		return
-	}
-	t.visitor++
-	me := t.visitor
-
-	hasWon := false
-	for n := range c.goals {
-		for k := i; k < j; k++ {
-			if g.event[k] == 0 && c.goalPaths[n] != nil && c.goalPaths[n][x.pages.list[g.page[k]].path] ||
-				g.event[k] != 0 && c.goalEvents[n] != nil && c.goalEvents[n][x.events.list[g.event[k]].name] {
-				t.goals[n][period]++
-				if n == c.open && period == cur {
-					hasWon = true
-					t.converted[c.pointOf(g.ts[k])]++
-				}
-				break
+		pageIdx := g.page[k]
+		if !unfiltered {
+			if c.paths != nil && !c.paths[x.pages.list[pageIdx].path] ||
+				c.pages != nil && !c.pages[pageIdx] ||
+				c.origins != nil && !c.origins[g.origin[k]] ||
+				c.events != nil && !c.events[g.event[k]] ||
+				c.profiles != nil && !c.profiles[g.profile[k]] {
+				continue
 			}
 		}
-	}
-
-	began := x.origins.list[origin]
-	t.entry.count(entry, me, period, hasWon)
-	t.channel.count(began.channel, me, period, hasWon)
-	t.source.count(began.source, me, period, hasWon)
-	t.campaign.count(began.campaign, me, period, hasWon)
-
-	total := &t.totals[period]
-	total.visitors++
-	only := j-i == 1
-	profile, mixed := g.profile[t.passed[0]], false
-	point, pointCould, could := -1, false, false
-	for _, k := range t.passed {
-		mixed = mixed || g.profile[k] != profile
-		origin, event := x.origins.list[g.origin[k]], g.event[k]
+		if !passed {
+			passed = true
+			t.visitor++
+			if goalsFound != 0 {
+				for m := goalsFound; m != 0; m &= m - 1 {
+					t.goals[bits.TrailingZeros32(m)][period]++
+				}
+				if hasWon {
+					t.converted[c.pointOf(openAt)]++
+				}
+			}
+			t.entry.countOnce(entry, period, hasWon)
+			t.channel.countOnce(began.channel, period, hasWon)
+			t.source.countOnce(began.source, period, hasWon)
+			t.campaign.countOnce(began.campaign, period, hasWon)
+			total.visitors++
+			profile = g.profile[k]
+		} else if !mixed && g.profile[k] != profile {
+			mixed = true
+		}
+		where, event := x.origins.list[g.origin[k]], g.event[k]
 		isView := event == 0
-		t.ref.count(origin.ref, me, period, hasWon)
+		t.ref.count(where.ref, me, period, hasWon)
 		var at *sums
 		if period == cur {
 			if point < 0 || point+1 < len(c.starts) && g.ts[k] >= c.starts[point+1] {
@@ -295,9 +341,17 @@ func (c *scan) visit(t *tally, g *segment, i, j int32, period int) {
 				}
 			}
 		}
-		page := &x.pages.list[g.page[k]]
-		if page.fields != 0 {
-			for _, pair := range x.pairsOf[page.fields] {
+		page := &x.pages.list[pageIdx]
+		pairs := x.pairsOf[page.fields]
+		switch len(pairs) {
+		case 0:
+		case 1:
+			t.pair.count(pairs[0], me, period, hasWon)
+		case 2:
+			t.pair.count(pairs[0], me, period, hasWon)
+			t.pair.count(pairs[1], me, period, hasWon)
+		default:
+			for _, pair := range pairs {
 				t.pair.count(pair, me, period, hasWon)
 			}
 		}
@@ -313,20 +367,31 @@ func (c *scan) visit(t *tally, g *segment, i, j int32, period int) {
 		t.page.count(path, me, period, hasWon)
 		total.views++
 		seconds, scroll := g.seconds[k], g.scroll[k]
-		finished := scroll >= 90 && seconds >= 10 // As finishedSQL.
+		// As finishedSQL, without a branch that a random finished flag would mispredict.
+		finished := int32(1) &^ ((int32(scroll)-90)>>31 | (seconds-10)>>31)
 		if seconds != absent {
 			total.seconds.add(seconds)
-			if finished {
-				total.finished++
-			}
+			total.finished += int(finished)
 		}
 		speed := g.speed[k]
 		if speed != absent {
 			t.paced[period]++
-			for i, v := range g.speeds[speed] {
-				if v != absent {
-					t.pace[period][i].add(v)
-				}
+			pace := &t.pace[period]
+			speedValues := &g.speeds[speed]
+			if v := speedValues[0]; v != absent {
+				pace[0].add(v)
+			}
+			if v := speedValues[1]; v != absent {
+				pace[1].add(v)
+			}
+			if v := speedValues[2]; v != absent {
+				pace[2].add(v)
+			}
+			if v := speedValues[3]; v != absent {
+				pace[3].add(v)
+			}
+			if v := speedValues[4]; v != absent {
+				pace[4].add(v)
 			}
 		}
 		if at == nil {
@@ -344,29 +409,115 @@ func (c *scan) visit(t *tally, g *segment, i, j int32, period int) {
 		}
 		if seconds != absent {
 			at.seconds.add(seconds)
-			if finished {
-				at.finished++
+			at.finished += int(finished)
+			{
+				r := &t.page.reads[path]
+				r.seconds.n++
+				if uint32(seconds) < uint32(len(r.seconds.counts)) {
+					r.seconds.counts[seconds]++
+					r.finished += finished
+				} else {
+					readHitSlow(t.page, path, seconds, finished)
+				}
 			}
-			t.page.read(path, seconds, finished)
-			t.channel.read(began.channel, seconds, finished)
-			t.source.read(began.source, seconds, finished)
-			t.campaign.read(began.campaign, seconds, finished)
-			for _, pair := range x.pairsOf[page.fields] {
-				t.pair.read(pair, seconds, finished)
+			{
+				r := &t.channel.reads[began.channel]
+				r.seconds.n++
+				if uint32(seconds) < uint32(len(r.seconds.counts)) {
+					r.seconds.counts[seconds]++
+					r.finished += finished
+				} else {
+					readHitSlow(t.channel, began.channel, seconds, finished)
+				}
+			}
+			{
+				r := &t.source.reads[began.source]
+				r.seconds.n++
+				if uint32(seconds) < uint32(len(r.seconds.counts)) {
+					r.seconds.counts[seconds]++
+					r.finished += finished
+				} else {
+					readHitSlow(t.source, began.source, seconds, finished)
+				}
+			}
+			{
+				r := &t.campaign.reads[began.campaign]
+				r.seconds.n++
+				if uint32(seconds) < uint32(len(r.seconds.counts)) {
+					r.seconds.counts[seconds]++
+					r.finished += finished
+				} else {
+					readHitSlow(t.campaign, began.campaign, seconds, finished)
+				}
+			}
+			switch len(pairs) {
+			case 0:
+			case 1:
+				pair := pairs[0]
+				r := &t.pair.reads[pair]
+				r.seconds.n++
+				if uint32(seconds) < uint32(len(r.seconds.counts)) {
+					r.seconds.counts[seconds]++
+					r.finished += finished
+				} else {
+					readHitSlow(t.pair, pair, seconds, finished)
+				}
+			case 2:
+				pair := pairs[0]
+				r := &t.pair.reads[pair]
+				r.seconds.n++
+				if uint32(seconds) < uint32(len(r.seconds.counts)) {
+					r.seconds.counts[seconds]++
+					r.finished += finished
+				} else {
+					readHitSlow(t.pair, pair, seconds, finished)
+				}
+				pair = pairs[1]
+				r = &t.pair.reads[pair]
+				r.seconds.n++
+				if uint32(seconds) < uint32(len(r.seconds.counts)) {
+					r.seconds.counts[seconds]++
+					r.finished += finished
+				} else {
+					readHitSlow(t.pair, pair, seconds, finished)
+				}
+			default:
+				for _, pair := range pairs {
+					r := &t.pair.reads[pair]
+					r.seconds.n++
+					if uint32(seconds) < uint32(len(r.seconds.counts)) {
+						r.seconds.counts[seconds]++
+						r.finished += finished
+					} else {
+						readHitSlow(t.pair, pair, seconds, finished)
+					}
+				}
 			}
 			if c.byPage {
 				t.depth[scroll/5]++
 			}
 		}
 	}
-	if !mixed {
-		t.profile.count(profile, me, period, hasWon)
+	if !passed {
 		return
 	}
-	for _, k := range t.passed {
+	if !mixed {
+		t.profile.countOnce(profile, period, hasWon)
+		return
+	}
+	for k := i; k < j; k++ {
+		if !unfiltered {
+			if c.paths != nil && !c.paths[x.pages.list[g.page[k]].path] ||
+				c.pages != nil && !c.pages[g.page[k]] ||
+				c.origins != nil && !c.origins[g.origin[k]] ||
+				c.events != nil && !c.events[g.event[k]] ||
+				c.profiles != nil && !c.profiles[g.profile[k]] {
+				continue
+			}
+		}
 		values := x.profiles.list[g.profile[k]]
-		for i, f := range c.facets {
-			t.facets[i].count(values[f], me, period, hasWon)
+		for n, f := range c.facets {
+			t.facets[n].count(values[f], me, period, hasWon)
 		}
 	}
 }
@@ -449,6 +600,7 @@ func (x *siteIndex) prepare(q Query, goals []Goal, open string) *scan {
 	if q.Search != "" {
 		c.searchPages(strings.ToLower(q.Search))
 	}
+	c.unfiltered = c.paths == nil && c.pages == nil && c.origins == nil && c.events == nil && c.profiles == nil
 	for f, name := range profileNames {
 		if of, ok := details[name]; ok {
 			if _, ok := q.Filters[of]; !ok {
@@ -457,19 +609,29 @@ func (x *siteIndex) prepare(q Query, goals []Goal, open string) *scan {
 		}
 		c.facets = append(c.facets, f)
 	}
-	for i, g := range goals {
-		if g.ID == open {
-			c.open = i
+	if len(goals) > 0 {
+		c.goalPaths = make([]uint32, len(x.paths.text))
+		c.goalEvents = make([]uint32, len(x.names.text))
+		for n, g := range goals {
+			if g.ID == open {
+				c.open = n
+				c.goalBit = 1 << n
+			}
+			bit := uint32(1) << n
+			if g.Kind == goalEvent {
+				for i, text := range x.names.text {
+					if g.matches(text) {
+						c.goalEvents[i] |= bit
+					}
+				}
+			} else {
+				for i, text := range x.paths.text {
+					if g.matches(text) {
+						c.goalPaths[i] |= bit
+					}
+				}
+			}
 		}
-		w, to, other := x.paths, &c.goalPaths, &c.goalEvents
-		if g.Kind == goalEvent {
-			w, to, other = x.names, &c.goalEvents, &c.goalPaths
-		}
-		ok := make([]bool, len(w.text))
-		for i, text := range w.text {
-			ok[i] = g.matches(text)
-		}
-		*to, *other = append(*to, ok), append(*other, nil)
 	}
 	return c
 }
@@ -541,18 +703,46 @@ func (c *scan) run(ctx context.Context) (*tally, error) {
 
 // visitor finds the hits of both periods, the earlier one first.
 func (c *scan) visitor(t *tally, g *segment, i, end int32) {
-	for _, period := range [2]int{prev, cur} {
-		for i < end && g.ts[i] < c.from[period] {
-			i++
-		}
+	// Most visitors lie wholly in one period; their hits are in time order.
+	if g.ts[i] >= c.from[cur] {
 		j := i
-		for j < end && g.ts[j] < c.to[period] {
+		for j < end && g.ts[j] < c.to[cur] {
 			j++
 		}
 		if j > i {
-			c.visit(t, g, i, j, period)
+			c.visit(t, g, i, j, cur)
 		}
-		i = j
+		return
+	}
+	if g.ts[end-1] < c.to[prev] {
+		for i < end && g.ts[i] < c.from[prev] {
+			i++
+		}
+		if i < end {
+			c.visit(t, g, i, end, prev)
+		}
+		return
+	}
+	for i < end && g.ts[i] < c.from[prev] {
+		i++
+	}
+	j := i
+	for j < end && g.ts[j] < c.to[prev] {
+		j++
+	}
+	if j > i {
+		c.visit(t, g, i, j, prev)
+	}
+	i = j
+	for i < end && g.ts[i] < c.from[cur] {
+		i++
+	}
+	j = i
+	for j < end && g.ts[j] < c.to[cur] {
+		j++
+	}
+	if j > i {
+		c.visit(t, g, i, j, cur)
 	}
 }
 
@@ -566,10 +756,12 @@ func (x *siteIndex) stats(ctx context.Context, q Query, st *Stats) error {
 		return err
 	}
 	for p, n := range c.facets { // Visitors with one profile, counted by it.
+		facets := t.facets[p].values
 		for i, values := range x.profiles.list {
-			for k := range t.profile.visitors {
-				t.facets[p].visitors[k][values[n]] += t.profile.visitors[k][i]
-			}
+			from, to := &t.profile.values[i], &facets[values[n]]
+			to.visitors[0] += from.visitors[0]
+			to.visitors[1] += from.visitors[1]
+			to.visitors[2] += from.visitors[2]
 		}
 	}
 
@@ -607,10 +799,12 @@ func (x *siteIndex) stats(ctx context.Context, q Query, st *Stats) error {
 		st.Breakdowns[name] = g.rows(w, withEmpty, rowLimit(name))
 	}
 	put("page", t.page, x.paths, true)
+	var scratch []int32
 	for i := range st.Breakdowns["page"] {
 		r := &st.Breakdowns["page"][i]
 		id := x.paths.id[r.Value]
-		r.Title, r.Views, r.LCP = x.titles.text[t.title[id]], int(t.pageViews[id]), t.pageLCP[id].quantile(0.75)
+		r.Title, r.Views = x.titles.text[t.title[id]], int(t.pageViews[id])
+		r.LCP, scratch = t.pageLCP[id].quantile(0.75, scratch)
 	}
 	put("ref", t.ref, x.refs, false)
 	put("event", t.event, x.names, false)
@@ -631,20 +825,22 @@ func (x *siteIndex) stats(ctx context.Context, q Query, st *Stats) error {
 // rows returns the values with the most visitors.
 func (g *group) rows(w *words, withEmpty bool, limit int) []Row {
 	var ids []int32
-	for id, n := range g.visitors[cur] {
-		if n > 0 && (id > 0 || withEmpty) {
+	for id := range g.values {
+		if n := g.values[id].visitors[cur]; n > 0 && (id > 0 || withEmpty) {
 			ids = append(ids, int32(id))
 		}
 	}
 	slices.SortFunc(ids, func(a, b int32) int {
-		return cmp.Or(cmp.Compare(g.visitors[cur][b], g.visitors[cur][a]), strings.Compare(w.text[a], w.text[b]))
+		return cmp.Or(cmp.Compare(g.values[b].visitors[cur], g.values[a].visitors[cur]), strings.Compare(w.text[a], w.text[b]))
 	})
 	out := []Row{}
 	for _, id := range ids[:min(limit, len(ids))] {
-		r := Row{Value: w.text[id], Visitors: int(g.visitors[cur][id]), Previous: int(g.visitors[prev][id]), Converted: int(g.visitors[won][id])}
-		if g.seconds != nil {
-			r.Finished = ratio(int(g.finished[id]), g.seconds[id].n)
-			r.Seconds = g.seconds[id].quantile(0.5)
+		v := &g.values[id]
+		r := Row{Value: w.text[id], Visitors: int(v.visitors[cur]), Previous: int(v.visitors[prev]), Converted: int(v.visitors[won])}
+		if g.reads != nil {
+			read := &g.reads[id]
+			r.Finished = ratio(int(read.finished), read.seconds.n)
+			r.Seconds = read.seconds.quantile(0.5)
 		}
 		out = append(out, r)
 	}

@@ -2,7 +2,9 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"crypto/hmac"
+	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -12,6 +14,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,18 +27,23 @@ const sessionLength = 30 * 24 * time.Hour
 const signInFirst = "You are not signed in any more. Sign in again in a new tab, or reload this page."
 
 type Auth struct {
-	store    *Store
-	given    string // The password as it was set.
-	password [32]byte
-	ipHeader string
-	limit    *limiter // Per address, for everything that checks a password or passkey.
-	codes    *limiter // For all addresses together; see checkCode.
-	waiting  ceremonies
+	store     *Store
+	given     string // The password as it was set.
+	password  [32]byte
+	ipHeader  string
+	limit     *limiter // Per address, for everything that checks a password or passkey.
+	passwords *limiter // For all addresses together; see checkPassword.
+	ways      *limiter // For /api/signin.
+	codes     *limiter // For all addresses together; see checkCode.
+	waiting   ceremonies
 
 	mu      sync.RWMutex
 	key     []byte // Signs session cookies.
+	gen     uint64 // Changes whenever key rotates.
 	factors factors
 }
+
+const passwordMeta = "password_tag"
 
 // factors are the ways to sign in besides the password. They are one value in
 // the database, because they change together.
@@ -48,7 +56,8 @@ type factors struct {
 }
 
 // NewAuth derives the signing key from a stored random secret and the password,
-// so that changing the password ends all sessions.
+// so that changing the password ends all sessions and removes the ways to sign
+// in that the old password could reach.
 func NewAuth(store *Store, password, ipHeader string) (*Auth, error) {
 	secret, err := store.Meta("session_secret")
 	if err != nil {
@@ -61,8 +70,29 @@ func NewAuth(store *Store, password, ipHeader string) (*Auth, error) {
 		}
 	}
 	a := &Auth{store: store, given: password, password: sha256.Sum256([]byte(password)), ipHeader: ipHeader,
-		limit: &limiter{max: 10, window: time.Minute}, codes: &limiter{max: 10, window: time.Hour}}
+		limit: &limiter{max: 10, window: time.Minute}, passwords: &limiter{max: 60, window: time.Minute},
+		ways: &limiter{max: 60, window: time.Minute}, codes: &limiter{max: 10, window: time.Hour}}
 	a.key = a.keyFrom(secret)
+	tag, err := store.Meta(passwordMeta)
+	if err != nil {
+		return nil, err
+	}
+	same, known, err := samePassword(tag, password)
+	if err != nil {
+		return nil, err
+	}
+	if known && !same {
+		// Whoever knew the old password may have added a passkey or codes.
+		next, err := newPasswordTag(password)
+		if err == nil {
+			err = store.SetMeta("sign_in", "", passwordMeta, next)
+		}
+		if err != nil {
+			return nil, err
+		}
+		slog.Warn("the password changed, so authenticator codes and passkeys were removed")
+		return a, nil
+	}
 	saved, err := store.Meta("sign_in")
 	if err != nil {
 		return nil, err
@@ -73,7 +103,47 @@ func NewAuth(store *Store, password, ipHeader string) (*Auth, error) {
 			return nil, fmt.Errorf("the saved sign-in settings cannot be read (%w); run \"gocounter reset-signin\" to remove them", err)
 		}
 	}
+	if !known {
+		next, err := newPasswordTag(password)
+		if err == nil {
+			err = store.SetMeta(passwordMeta, next)
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
 	return a, nil
+}
+
+// passwordRounds slows guessing the password from a copy of the database, which
+// keeps a tag of it to notice when it changes. Tests lower it.
+var passwordRounds = 600_000
+
+// newPasswordTag is "pbkdf2-sha256$rounds$salt$key".
+func newPasswordTag(password string) (string, error) {
+	salt := rand.Text()
+	key, err := passwordKey(password, salt, passwordRounds)
+	return fmt.Sprintf("pbkdf2-sha256$%d$%s$%s", passwordRounds, salt, key), err
+}
+
+func passwordKey(password, salt string, rounds int) (string, error) {
+	key, err := pbkdf2.Key(sha256.New, password, []byte(salt), rounds, 32)
+	return hex.EncodeToString(key), err
+}
+
+// samePassword tells whether tag was made from password. A database from before
+// tags has none, so known is false and its codes and passkeys stay.
+func samePassword(tag, password string) (same, known bool, err error) {
+	parts := strings.Split(tag, "$")
+	if len(parts) != 4 || parts[0] != "pbkdf2-sha256" {
+		return false, false, nil
+	}
+	rounds, err := strconv.Atoi(parts[1])
+	if err != nil || rounds < 1 || rounds > 10_000_000 {
+		return false, false, nil
+	}
+	key, err := passwordKey(password, parts[2], rounds)
+	return hmac.Equal([]byte(parts[3]), []byte(key)), true, err
 }
 
 // ResetSignIn turns codes off, removes all passkeys and ends all sessions.
@@ -88,28 +158,46 @@ func (a *Auth) keyFrom(secret string) []byte {
 }
 
 // change saves what edit makes of the factors. They stay as they were if edit or
-// the database fails. edit must not write into the slices it gets.
-func (a *Auth) change(endSessions bool, edit func(*factors) error) error {
+// the database fails. edit must not write into the slices it gets. It returns
+// the key the factors are signed under, for a cookie that must match them.
+func (a *Auth) change(endSessions bool, edit func(*factors) error) ([]byte, uint64, error) {
+	return a.changeGen(0, false, endSessions, edit)
+}
+
+// changeReq is change for a request that passed Require. A key rotation while
+// the request read its body makes it fail instead of applying stale authority.
+func (a *Auth) changeReq(r *http.Request, endSessions bool, edit func(*factors) error) ([]byte, uint64, error) {
+	gen, ok := sessionGenFrom(r)
+	if !ok {
+		return nil, 0, refusal{http.StatusUnauthorized, signInFirst}
+	}
+	return a.changeGen(gen, true, endSessions, edit)
+}
+
+func (a *Auth) changeGen(expect uint64, check, endSessions bool, edit func(*factors) error) ([]byte, uint64, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	next, key := a.factors, a.key
+	if check && a.gen != expect {
+		return nil, 0, refusal{http.StatusUnauthorized, signInFirst}
+	}
+	next, key, gen := a.factors, a.key, a.gen
 	if err := edit(&next); err != nil {
-		return err
+		return nil, 0, err
 	}
 	b, err := json.Marshal(next)
 	if err != nil {
-		return err
+		return nil, 0, err
 	}
 	values := []string{}
 	if endSessions {
 		secret := rand.Text()
-		key, values = a.keyFrom(secret), []string{"session_secret", secret}
+		key, gen, values = a.keyFrom(secret), gen+1, []string{"session_secret", secret}
 	}
 	if err := a.store.SetMeta("sign_in", string(b), values...); err != nil {
-		return err
+		return nil, 0, err
 	}
-	a.factors, a.key = next, key
-	return nil
+	a.factors, a.key, a.gen = next, key, gen
+	return key, gen, nil
 }
 
 func (a *Auth) current() factors {
@@ -118,36 +206,83 @@ func (a *Auth) current() factors {
 	return a.factors
 }
 
-func (a *Auth) sign(expires string) string {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	m := hmac.New(sha256.New, a.key)
+func signKey(key []byte, expires string) string {
+	m := hmac.New(sha256.New, key)
 	m.Write([]byte(expires))
 	return hex.EncodeToString(m.Sum(nil))
 }
 
-func (a *Auth) valid(r *http.Request) bool {
-	c, err := r.Cookie("gocounter")
-	if err != nil {
-		return false
-	}
-	expires, sig, _ := strings.Cut(c.Value, ".")
-	if !hmac.Equal([]byte(sig), []byte(a.sign(expires))) {
+func validCookieValue(value string, key []byte) bool {
+	expires, sig, _ := strings.Cut(value, ".")
+	if !hmac.Equal([]byte(sig), []byte(signKey(key, expires))) {
 		return false
 	}
 	t, err := strconv.ParseInt(expires, 10, 64)
 	return err == nil && time.Now().Unix() < t
 }
 
+type sessionGenKey struct{}
+
+func sessionGenFrom(r *http.Request) (uint64, bool) {
+	g, ok := r.Context().Value(sessionGenKey{}).(uint64)
+	return g, ok
+}
+
+// sessionGen checks the cookie and returns the key generation that signed it.
+func (a *Auth) sessionGen(r *http.Request) (uint64, bool) {
+	c, err := r.Cookie("gocounter")
+	if err != nil {
+		return 0, false
+	}
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if !validCookieValue(c.Value, a.key) {
+		return 0, false
+	}
+	return a.gen, true
+}
+
+func (a *Auth) valid(r *http.Request) bool {
+	_, ok := a.sessionGen(r)
+	return ok
+}
+
 func (a *Auth) Require(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		if !a.valid(r) {
+		gen, ok := a.sessionGen(r)
+		if !ok {
 			http.Error(w, signInFirst, http.StatusUnauthorized)
 			return
 		}
-		next(w, r)
+		next(w, r.WithContext(context.WithValue(r.Context(), sessionGenKey{}, gen)))
 	}
+}
+
+// guard runs a change under the key generation that Require accepted. A key
+// rotation waits for fn, and an older generation is refused.
+func (a *Auth) guard(r *http.Request, fn func() error) error {
+	gen, ok := sessionGenFrom(r)
+	if !ok {
+		return refusal{http.StatusUnauthorized, signInFirst}
+	}
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.gen != gen {
+		return refusal{http.StatusUnauthorized, signInFirst}
+	}
+	return fn()
+}
+
+// still tells whether the request is still signed in under the current key.
+func (a *Auth) still(r *http.Request) bool {
+	gen, ok := sessionGenFrom(r)
+	if !ok {
+		return false
+	}
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.gen == gen
 }
 
 // refusal is an error whose text is for the person at the dashboard.
@@ -168,9 +303,19 @@ func refuse(w http.ResponseWriter, err error) {
 	http.Error(w, r.text, r.status)
 }
 
+// answerIfRefusal answers with a refusal and reports whether err was one.
+func answerIfRefusal(w http.ResponseWriter, err error) bool {
+	var r refusal
+	if errors.As(err, &r) {
+		http.Error(w, r.text, r.status)
+		return true
+	}
+	return false
+}
+
 // readSmall reads the JSON of a request about signing in, and slows guessing.
 func (a *Auth) readSmall(w http.ResponseWriter, r *http.Request, into any) error {
-	if !a.limit.Allow(clientIP(r, a.ipHeader)) {
+	if !a.limit.Allow(limitKey(clientIP(r, a.ipHeader))) {
 		return refusal{http.StatusTooManyRequests, "Too many attempts. Wait a minute and try again."}
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(into); err != nil {
@@ -180,6 +325,9 @@ func (a *Auth) readSmall(w http.ResponseWriter, r *http.Request, into any) error
 }
 
 func (a *Auth) checkPassword(password string) error {
+	if !a.passwords.Allow("") {
+		return refusal{http.StatusTooManyRequests, "Too many attempts. Wait a minute and try again."}
+	}
 	got := sha256.Sum256([]byte(password))
 	if subtle.ConstantTimeCompare(got[:], a.password[:]) != 1 {
 		return refusal{http.StatusForbidden, "That password is not right."}
@@ -196,12 +344,14 @@ func (a *Auth) Login(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		err = a.checkPassword(req.Password)
 	}
-	if err == nil && a.current().Secret != nil {
-		if strings.TrimSpace(req.Code) == "" {
-			writeJSON(w, map[string]string{"needs": "code"})
-			return
-		}
-		err = a.useCode(req.Code)
+	var key []byte
+	needsCode := false
+	if err == nil {
+		key, needsCode, err = a.passwordSession(req.Code)
+	}
+	if err == nil && needsCode {
+		writeJSON(w, map[string]string{"needs": "code"})
+		return
 	}
 	if err != nil {
 		var wrong refusal
@@ -212,17 +362,74 @@ func (a *Auth) Login(w http.ResponseWriter, r *http.Request) {
 		refuse(w, err)
 		return
 	}
-	a.start(w, r)
+	a.startWith(w, r, key)
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// start begins a session.
-func (a *Auth) start(w http.ResponseWriter, r *http.Request) {
-	expires := strconv.FormatInt(time.Now().Add(sessionLength).Unix(), 10)
-	a.setCookie(w, r, expires+"."+a.sign(expires), int(sessionLength.Seconds()))
+// passwordSession checks the second factor and signs with the key that was
+// current for that check, while one lock keeps a rotation from slipping in.
+func (a *Auth) passwordSession(code string) (key []byte, needsCode bool, err error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.factors.Secret == nil {
+		return a.key, false, nil
+	}
+	if strings.TrimSpace(code) == "" {
+		return nil, true, nil
+	}
+	code = plainCode(code)
+	next := a.factors
+	if len(code) == 6 {
+		step, err := a.checkCode(next.Secret, code, next.LastStep)
+		if err != nil {
+			return nil, false, err
+		}
+		next.LastStep = step
+	} else {
+		hash := sha256.Sum256([]byte(code))
+		i := slices.IndexFunc(next.Recovery, func(h []byte) bool { return subtle.ConstantTimeCompare(h, hash[:]) == 1 })
+		if i < 0 {
+			return nil, false, wrongCode
+		}
+		next.Recovery = slices.Delete(slices.Clone(next.Recovery), i, i+1)
+	}
+	b, err := json.Marshal(next)
+	if err != nil {
+		return nil, false, err
+	}
+	if err := a.store.SetMeta("sign_in", string(b)); err != nil {
+		return nil, false, err
+	}
+	a.factors = next
+	return a.key, false, nil
 }
 
+// startWith begins a session signed with the key that authorized it.
+func (a *Auth) startWith(w http.ResponseWriter, r *http.Request, key []byte) {
+	expires := strconv.FormatInt(time.Now().Add(sessionLength).Unix(), 10)
+	a.setCookie(w, r, expires+"."+signKey(key, expires), int(sessionLength.Seconds()))
+}
+
+// Logout ends all sessions, so a copied cookie no longer works. A request
+// without a valid cookie does not get to delete one.
 func (a *Auth) Logout(w http.ResponseWriter, r *http.Request) {
+	a.mu.Lock()
+	c, err := r.Cookie("gocounter")
+	ok := err == nil && validCookieValue(c.Value, a.key)
+	if !ok {
+		a.mu.Unlock()
+		http.Error(w, signInFirst, http.StatusUnauthorized)
+		return
+	}
+	secret := rand.Text()
+	key := a.keyFrom(secret)
+	if err := a.store.SetMeta("session_secret", secret); err != nil {
+		a.mu.Unlock()
+		refuse(w, err)
+		return
+	}
+	a.key, a.gen = key, a.gen+1
+	a.mu.Unlock()
 	a.setCookie(w, r, "", -1)
 	w.WriteHeader(http.StatusNoContent)
 }

@@ -33,14 +33,12 @@ import {
 } from "@/lib/stats"
 import { t } from "@/lib/i18n"
 import type { View } from "@/lib/view"
+import type { PaletteEvent, PaletteState } from "@/machines/palette"
 import type { Viewer } from "@/machines/session"
-
-export type PaletteState =
-  { state: "closed" } | { state: "open"; search: string }
 
 export function Palette({
   palette,
-  setPalette,
+  dispatch,
   viewer,
   stats,
   view,
@@ -50,7 +48,7 @@ export function Palette({
   onSecurity,
 }: {
   palette: PaletteState
-  setPalette: (next: PaletteState) => void
+  dispatch: (event: PaletteEvent) => void
   viewer: Viewer
   stats?: Stats
   view: View
@@ -67,14 +65,14 @@ export function Palette({
     const onKey = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() !== "k" || !(e.metaKey || e.ctrlKey)) return
       e.preventDefault()
-      setPalette({ state: "open", search: "" })
+      dispatch({ type: "open" })
     }
     addEventListener("keydown", onKey)
     return () => removeEventListener("keydown", onKey)
-  }, [setPalette])
+  }, [dispatch])
 
   const run = (fn: () => void) => () => {
-    setPalette({ state: "closed" })
+    dispatch({ type: "close" })
     fn()
   }
   const dark =
@@ -109,7 +107,7 @@ export function Palette({
     <CommandDialog
       open={palette.state === "open"}
       onOpenChange={(open) =>
-        setPalette(open ? { state: "open", search: "" } : { state: "closed" })
+        dispatch(open ? { type: "open" } : { type: "close" })
       }
       title={t({
         id: "palette.title",
@@ -125,13 +123,10 @@ export function Palette({
       })}
       className="sm:max-w-lg"
     >
-      <Command loop>
+      <Command loop data-state={palette.state}>
         <CommandInput
           value={search}
-          onValueChange={(search) => {
-            // The input can still report a change while the dialog closes.
-            if (palette.state === "open") setPalette({ state: "open", search })
-          }}
+          onValueChange={(search) => dispatch({ type: "type", search })}
           placeholder={t({
             id: "palette.placeholder",
             defaultMessage: "Filter by page, source, country…",

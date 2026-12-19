@@ -10,7 +10,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 )
@@ -65,25 +64,6 @@ func (a *Auth) checkCode(secret []byte, code string, after int64) (int64, error)
 	return step, nil
 }
 
-// useCode takes a code of the app or a recovery code. Each works once.
-func (a *Auth) useCode(code string) error {
-	code = plainCode(code)
-	return a.change(false, func(f *factors) error {
-		if len(code) == 6 {
-			step, err := a.checkCode(f.Secret, code, f.LastStep)
-			f.LastStep = step
-			return err
-		}
-		hash := sha256.Sum256([]byte(code))
-		i := slices.IndexFunc(f.Recovery, func(h []byte) bool { return subtle.ConstantTimeCompare(h, hash[:]) == 1 })
-		if i < 0 {
-			return wrongCode
-		}
-		f.Recovery = slices.Delete(slices.Clone(f.Recovery), i, i+1)
-		return nil
-	})
-}
-
 // newRecovery makes codes of 80 random bits, too many to guess, so a plain hash
 // is enough to store.
 func newRecovery() (codes []string, hashes [][]byte) {
@@ -116,8 +96,9 @@ func (a *Auth) CodesOn(w http.ResponseWriter, r *http.Request) {
 		err = refusal{http.StatusBadRequest, "invalid secret"}
 	}
 	codes, hashes := newRecovery()
+	var key []byte
 	if err == nil {
-		err = a.change(true, func(f *factors) error {
+		key, _, err = a.changeReq(r, true, func(f *factors) error {
 			if f.Secret != nil {
 				return refusal{http.StatusConflict, "Codes are on already. Turn them off first to use another app."}
 			}
@@ -126,34 +107,34 @@ func (a *Auth) CodesOn(w http.ResponseWriter, r *http.Request) {
 			return err
 		})
 	}
-	a.giveRecovery(w, r, codes, err)
+	a.giveRecovery(w, r, codes, key, err)
 }
 
 // NewRecovery replaces the recovery codes.
 func (a *Auth) NewRecovery(w http.ResponseWriter, r *http.Request) {
 	codes, hashes := newRecovery()
-	err := a.confirmed(w, r, false, func(f *factors) error {
+	key, err := a.confirmed(w, r, false, func(f *factors) error {
 		if f.Secret == nil {
 			return refusal{http.StatusConflict, "Codes are off, so there is nothing to recover."}
 		}
 		f.Recovery = hashes
 		return nil
 	})
-	a.giveRecovery(w, r, codes, err)
+	a.giveRecovery(w, r, codes, key, err)
 }
 
 // giveRecovery shows recovery codes, the only time they can be read.
-func (a *Auth) giveRecovery(w http.ResponseWriter, r *http.Request, codes []string, err error) {
+func (a *Auth) giveRecovery(w http.ResponseWriter, r *http.Request, codes []string, key []byte, err error) {
 	if err != nil {
 		refuse(w, err)
 		return
 	}
-	a.start(w, r) // Turning codes on ended this session too.
+	a.startWith(w, r, key) // Turning codes on ended this session too.
 	writeJSON(w, map[string][]string{"recovery": codes})
 }
 
 func (a *Auth) CodesOff(w http.ResponseWriter, r *http.Request) {
-	err := a.confirmed(w, r, false, func(f *factors) error {
+	_, err := a.confirmed(w, r, false, func(f *factors) error {
 		f.Secret, f.LastStep, f.Recovery = nil, 0, nil
 		return nil
 	})
@@ -166,13 +147,14 @@ func (a *Auth) CodesOff(w http.ResponseWriter, r *http.Request) {
 
 // confirmed makes a change if the request has the password, so that an open
 // dashboard is not enough to change how to sign in.
-func (a *Auth) confirmed(w http.ResponseWriter, r *http.Request, endSessions bool, edit func(*factors) error) error {
+func (a *Auth) confirmed(w http.ResponseWriter, r *http.Request, endSessions bool, edit func(*factors) error) ([]byte, error) {
 	var req struct{ Password string }
 	if err := a.readSmall(w, r, &req); err != nil {
-		return err
+		return nil, err
 	}
 	if err := a.checkPassword(req.Password); err != nil {
-		return err
+		return nil, err
 	}
-	return a.change(endSessions, edit)
+	key, _, err := a.changeReq(r, endSessions, edit)
+	return key, err
 }

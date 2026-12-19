@@ -84,6 +84,8 @@ export function useSession() {
         await post("/api/logout")
         dispatch({ type: "refused" })
       } catch (e) {
+        // Signing out elsewhere ended this session already.
+        if (refused(e)) return dispatch({ type: "refused" })
         dispatch({
           type: "failed",
           message: t(

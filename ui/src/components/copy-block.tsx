@@ -1,25 +1,26 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useReducer, useRef } from "react"
 import { CheckIcon, CopyIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { t } from "@/lib/i18n"
+import { nextCopy } from "@/machines/copy"
 
 // Text to take elsewhere, with a button that copies it.
 export function CopyBlock({ text }: { text: string }) {
-  const [copy, setCopy] = useState<"idle" | "copied" | "failed">("idle")
+  const [copy, dispatch] = useReducer(nextCopy, { state: "idle" })
   const codeRef = useRef<HTMLElement>(null)
   useEffect(() => {
-    if (copy !== "copied") return
-    const timer = setTimeout(() => setCopy("idle"), 2000)
+    if (copy.state !== "copied") return
+    const timer = setTimeout(() => dispatch({ type: "reset" }), 2000)
     return () => clearTimeout(timer)
-  }, [copy])
+  }, [copy.state])
   async function copyText() {
     try {
       // Browsers only offer this over HTTPS and on localhost.
       await navigator.clipboard.writeText(text)
-      setCopy("copied")
+      dispatch({ type: "copied" })
     } catch {
       getSelection()?.selectAllChildren(codeRef.current!)
-      setCopy("failed")
+      dispatch({ type: "failed" })
     }
   }
   return (
@@ -35,11 +36,11 @@ export function CopyBlock({ text }: { text: string }) {
           type="button"
           variant="ghost"
           size="sm"
-          data-state={copy}
+          data-state={copy.state}
           onClick={copyText}
         >
-          {copy === "copied" ? <CheckIcon /> : <CopyIcon />}
-          {copy === "copied"
+          {copy.state === "copied" ? <CheckIcon /> : <CopyIcon />}
+          {copy.state === "copied"
             ? t({
                 id: "copyBlock.copied",
                 defaultMessage: "Copied",
@@ -55,7 +56,7 @@ export function CopyBlock({ text }: { text: string }) {
         </Button>
       </div>
       <p role="status" className="mt-2 text-sm empty:hidden">
-        {copy === "failed" &&
+        {copy.state === "failed" &&
           t({
             id: "copyBlock.failed",
             defaultMessage:

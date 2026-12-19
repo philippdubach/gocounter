@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useReducer, useState } from "react"
 import { XIcon } from "lucide-react"
 import { AnswerPanel } from "@/components/answer-panel"
 import { Button } from "@/components/ui/button"
@@ -6,20 +6,15 @@ import { Input } from "@/components/ui/input"
 import { t } from "@/lib/i18n"
 import { post, reason } from "@/lib/stats"
 import { useAnswer } from "@/lib/use-answer"
+import { nextIgnoreChange } from "@/machines/ignore"
 
 type Ignored = {
   here: string // This browser's address, or its IPv6 network.
   ignored: boolean // Whether this browser is left out now.
   fixed: string[] // From -ignore-ip; only the server's start changes them.
   saved: string[]
+  tokens: Record<string, string> // Per-site tokens for the skip and count links.
 }
-
-// What the last change did. It has no rules, so it needs no machine: the
-// buttons cannot be pressed while one is sending.
-type Change =
-  | { state: "none" }
-  | { state: "sending" }
-  | { state: "failed"; message: string }
 
 const heading = "text-sm font-medium"
 const note = "text-sm text-pretty text-muted-foreground"
@@ -38,6 +33,8 @@ export function IgnoreSettings({ sites }: { sites: string[] }) {
 // The dashboard is on another address than the sites, so it cannot mark this
 // browser there. A link does it on the site itself, read by the script.
 function Devices({ sites }: { sites: string[] }) {
+  const { answer } = useAnswer<Ignored>("/api/ignore")
+  const tokens = answer.state === "shown" ? answer.data.tokens : {}
   return (
     <div className="grid gap-2">
       <h3 className={heading}>
@@ -64,7 +61,11 @@ function Devices({ sites }: { sites: string[] }) {
             className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm"
           >
             <a
-              href={`https://${site}/#gocounter-skip`}
+              href={
+                tokens[site]
+                  ? `https://${site}/#gocounter-skip=${tokens[site]}`
+                  : undefined
+              }
               target="_blank"
               rel="noreferrer"
               className="font-medium underline underline-offset-4"
@@ -80,7 +81,11 @@ function Devices({ sites }: { sites: string[] }) {
               )}
             </a>
             <a
-              href={`https://${site}/#gocounter-count`}
+              href={
+                tokens[site]
+                  ? `https://${site}/#gocounter-count=${tokens[site]}`
+                  : undefined
+              }
               target="_blank"
               rel="noreferrer"
               className="text-muted-foreground underline underline-offset-4 hover:text-foreground"
@@ -101,20 +106,22 @@ function Devices({ sites }: { sites: string[] }) {
 
 function Addresses() {
   const { answer, retry } = useAnswer<Ignored>("/api/ignore")
-  const [change, setChange] = useState<Change>({ state: "none" })
+  const [change, dispatchChange] = useReducer(nextIgnoreChange, {
+    state: "none",
+  })
   const [typed, setTyped] = useState("")
   const sending = change.state === "sending"
 
   // Sends the whole list, which replaces the saved one.
   async function save(list: string[]) {
-    setChange({ state: "sending" })
+    dispatchChange({ type: "send" })
     try {
       await post("/api/ignore", JSON.stringify(list))
-      setChange({ state: "none" })
+      dispatchChange({ type: "saved" })
       setTyped("")
       retry()
     } catch (e) {
-      setChange({ state: "failed", message: reason(e) })
+      dispatchChange({ type: "failed", message: reason(e) })
     }
   }
 

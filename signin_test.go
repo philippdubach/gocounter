@@ -26,6 +26,7 @@ type person struct {
 	t      *testing.T
 	srv    *httptest.Server
 	origin string
+	host   string
 	cookie *http.Cookie
 }
 
@@ -34,6 +35,11 @@ func (p *person) do(method, path string, body any) (int, string) {
 	b, _ := json.Marshal(body)
 	req, _ := http.NewRequest(method, p.srv.URL+path, strings.NewReader(string(b)))
 	req.Header.Set("Origin", p.origin)
+	if p.host != "" {
+		req.Host = p.host
+	} else if p.origin != "" {
+		req.Host = strings.TrimPrefix(strings.TrimPrefix(p.origin, "https://"), "http://")
+	}
 	req.Header.Set("User-Agent", firefox)
 	if p.cookie != nil {
 		req.AddCookie(p.cookie)
@@ -72,13 +78,16 @@ func signInServer(t *testing.T) (*Auth, *httptest.Server) {
 	return auth, srv
 }
 
+// Tests start many servers, and a slow password tag would only slow them.
+func init() { passwordRounds = 1 }
+
 func newTestAuth(t *testing.T, store *Store) *Auth {
 	t.Helper()
 	auth, err := NewAuth(store, "secret", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	auth.limit.max, auth.codes.max = 1000, 1000
+	auth.limit.max, auth.passwords.max, auth.ways.max, auth.codes.max = 1000, 1000, 1000, 1000
 	return auth
 }
 
@@ -311,10 +320,17 @@ func TestPasskeys(t *testing.T) {
 	if text := me.want(200, "GET", "/api/security", nil); !strings.Contains(text, `"name":"Firefox on Linux","origin":"http://localhost:8080"`) {
 		t.Error(text)
 	}
+	// A passkey belongs to the address it was added at; another finds none.
+	(&person{t: t, srv: srv, origin: "http://localhost:9090"}).want(404, "POST", "/api/passkey/ask", nil)
+	// The browser's Origin decides, whatever Host a proxy passes on.
+	(&person{t: t, srv: srv, origin: local, host: "127.0.0.1:8080"}).want(200, "POST", "/api/passkey/ask", nil)
 
-	for origin, want := range map[string]string{local: "true", "http://localhost:9090": "false", "": "false"} {
-		if text := me.want(200, "GET", "/api/signin?origin="+origin, nil); text != `{"passkey":`+want+`}` {
-			t.Error(origin, text)
+	// A GET carries no Origin, so the answer is about the address the request
+	// was made at, never one named in the query.
+	for host, want := range map[string]string{"localhost:8080": "true", "localhost:9090": "false", "127.0.0.1:8080": "false"} {
+		p := &person{t: t, srv: srv, host: host}
+		if text := p.want(200, "GET", "/api/signin?origin=http%3A%2F%2Flocalhost%3A9090", nil); text != `{"passkey":`+want+`}` {
+			t.Error(host, text)
 		}
 	}
 	in := func(d *fob, origin string) int {
@@ -398,7 +414,14 @@ func TestCeremonies(t *testing.T) {
 	for range maxCeremonies {
 		me.want(200, "POST", "/api/passkey/ask", nil)
 	}
-	me.want(429, "POST", "/api/passkey/ask", nil)
+	if n := len(auth.waiting.open); n != maxCeremonies {
+		t.Error(n, "are kept")
+	}
+	// A full table evicts the oldest question instead of refusing new ones.
+	me.want(200, "POST", "/api/passkey/ask", nil)
+	if n := len(auth.waiting.open); n != maxCeremonies {
+		t.Error(n, "are kept after eviction")
+	}
 	for k, v := range auth.waiting.open {
 		v.ends = time.Now().Add(-time.Second)
 		auth.waiting.open[k] = v

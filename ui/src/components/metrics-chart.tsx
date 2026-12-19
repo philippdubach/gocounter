@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react"
+import { useReducer, useState, type ReactNode } from "react"
 import {
   ChartColumnIcon,
   ChartSplineIcon,
@@ -59,6 +59,7 @@ import {
   type Unit,
 } from "@/lib/stats"
 import type { View } from "@/lib/view"
+import { chartOf, nextChart } from "@/machines/chart"
 import type { Settings } from "@/machines/session"
 
 // The goal that is open joins the numbers every site has.
@@ -106,7 +107,6 @@ export function MetricsChart({
   reload: () => void
 }) {
   const [picked, setPicked] = useState<MetricKey>("visitors")
-  const [form, setForm] = useState<"chart" | "table">("chart")
   const { totals, previous, unit } = stats
   const all = metricsOf(stats)
   const metric = all.find((m) => m.key === picked) ?? all[0]
@@ -126,7 +126,13 @@ export function MetricsChart({
 
   const points = pointsOf(stats, key)
   const measured = points.filter((p) => p.value !== null)
-  const shown = measured.length === 0 ? "empty" : form
+  const hasMeasured = measured.length > 0
+  const [chart, dispatchChart] = useReducer(nextChart, chartOf(hasMeasured))
+  const current = nextChart(chart, { type: "measured", measured: hasMeasured })
+  if (current !== chart)
+    dispatchChart({ type: "measured", measured: hasMeasured })
+  const shown = current.state
+  const form = current.state === "empty" ? current.form : current.state
   const other = form === "chart" ? "table" : "chart"
   const bars = style === "bars"
   const Chart = bars ? BarChart : AreaChart
@@ -203,7 +209,7 @@ export function MetricsChart({
             size="icon-sm"
             aria-label={showAs(other)}
             title={showAs(other)}
-            onClick={() => setForm(other)}
+            onClick={() => dispatchChart({ type: "toggle" })}
           >
             {other === "chart" ? <ChartIcon /> : <TableIcon />}
           </Button>

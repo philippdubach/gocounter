@@ -35,8 +35,9 @@ import (
 // searchAPI and verifyAPI are variables so that tests can send their questions
 // elsewhere.
 var (
-	searchAPI = "https://www.googleapis.com/webmasters/v3"
-	verifyAPI = "https://www.googleapis.com/siteVerification/v1"
+	searchAPI   = "https://www.googleapis.com/webmasters/v3"
+	verifyAPI   = "https://www.googleapis.com/siteVerification/v1"
+	searchToken = "https://oauth2.googleapis.com/token"
 )
 
 // searchKeyMeta names the key file the owner gave in Settings, kept in meta.
@@ -112,7 +113,8 @@ func ParseSearchConsole(b []byte) (*SearchConsole, error) {
 	if !ok || f.Email == "" || f.TokenURL == "" {
 		return nil, errors.New("the key file is incomplete")
 	}
-	return &SearchConsole{api: searchAPI, verifyAPI: verifyAPI, email: f.Email, keyID: f.KeyID, tokenURL: f.TokenURL, key: private,
+	// The token endpoint is fixed, not whatever the uploaded file names.
+	return &SearchConsole{api: searchAPI, verifyAPI: verifyAPI, email: f.Email, keyID: f.KeyID, tokenURL: searchToken, key: private,
 		client: &http.Client{Timeout: 20 * time.Second}, answers: map[string]searchAnswer{}}, nil
 }
 
@@ -718,6 +720,10 @@ func (a *App) handleSearchRecord(w http.ResponseWriter, r *http.Request) {
 	if c == nil {
 		return
 	}
+	if !a.auth.still(r) {
+		http.Error(w, signInFirst, http.StatusUnauthorized)
+		return
+	}
 	record, err := c.dnsRecord(r.Context(), site)
 	if err != nil {
 		refuseGoogle(w, r, err)
@@ -732,6 +738,10 @@ func (a *App) handleSearchVerify(w http.ResponseWriter, r *http.Request) {
 	site := r.URL.Query().Get("site")
 	c := a.searchFor(w, site)
 	if c == nil {
+		return
+	}
+	if !a.auth.still(r) {
+		http.Error(w, signInFirst, http.StatusUnauthorized)
 		return
 	}
 	if err := c.verify(r.Context(), site); err != nil {
@@ -764,7 +774,9 @@ func (a *App) handleSearchKey(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Google did not accept this key. Check that the Google Search Console API is on in the key's project.", http.StatusBadGateway)
 		return
 	}
-	if err := a.search.set(c, func() error { return a.store.SetMeta(searchKeyMeta, string(b)) }); err != nil {
+	if err := a.auth.guard(r, func() error {
+		return a.search.set(c, func() error { return a.store.SetMeta(searchKeyMeta, string(b)) })
+	}); err != nil {
 		refuseKey(w, err)
 		return
 	}
@@ -782,7 +794,9 @@ func refuseKey(w http.ResponseWriter, err error) {
 }
 
 func (a *App) handleSearchKeyDelete(w http.ResponseWriter, r *http.Request) {
-	if err := a.search.set(nil, func() error { return a.store.SetMeta(searchKeyMeta, "") }); err != nil {
+	if err := a.auth.guard(r, func() error {
+		return a.search.set(nil, func() error { return a.store.SetMeta(searchKeyMeta, "") })
+	}); err != nil {
 		refuseKey(w, err)
 		return
 	}
