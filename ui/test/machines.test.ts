@@ -4,6 +4,7 @@ import test from "node:test"
 import {
   nameOf,
   readPeriod,
+  stepPeriod,
   unitsFor,
   type Filter,
   type PresetKey,
@@ -388,6 +389,38 @@ test("the dashboard opens with the period from the settings", () => {
   assert.equal(read("days=1", "7").label, "Today", "the address goes first")
   assert.equal(read("days=5", "7").label, "Last 7 days")
   assert.equal(read("from=2026-03-01&to=2026-03-02", "7").kind, "range")
+})
+
+test("a step goes as many days back or ahead, and never past today", () => {
+  const today = "2026-03-29"
+  const step = (search: string, way: "back" | "next") =>
+    stepPeriod(readPeriod(new URLSearchParams(search), today, "30"), today, way)
+  const range = (from: string, to: string) => ({ kind: "range", from, to })
+  assert.deepEqual(step("days=1", "back"), range("2026-03-28", "2026-03-28"))
+  assert.equal(step("days=1", "next"), null, "nothing after today")
+  assert.deepEqual(
+    step("from=2026-03-28&to=2026-03-28", "next"),
+    { kind: "preset", key: "1" },
+    "back to today, compared with yesterday up to this hour"
+  )
+  assert.deepEqual(step("days=7", "back"), range("2026-03-16", "2026-03-22"))
+  assert.deepEqual(step("from=2026-03-16&to=2026-03-22", "next"), {
+    kind: "preset",
+    key: "7",
+  })
+  assert.deepEqual(step("", "back"), range("2026-01-29", "2026-02-27"))
+  assert.deepEqual(
+    step("from=2026-03-20&to=2026-03-25", "next"),
+    range("2026-03-24", "2026-03-29"),
+    "six days that stop at today"
+  )
+  assert.deepEqual(
+    step("from=2026-03-25&to=2026-04-02", "back"),
+    range("2026-03-16", "2026-03-24"),
+    "nine days across the change to summer time"
+  )
+  assert.equal(step("days=24h", "back"), null, "counted by the hour")
+  assert.equal(step("days=24h", "next"), null)
 })
 
 test("a version is named with its browser, a region by its name", () => {

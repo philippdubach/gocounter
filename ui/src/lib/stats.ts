@@ -583,7 +583,7 @@ export function readPeriod(
     const [from, to] = a <= b ? [a, b] : [b, a]
     const start = parseDay(from)
     const end = parseDay(to)
-    const days = Math.round((end.getTime() - start.getTime()) / 86_400_000) + 1
+    const days = daysIn({ from, to })
     const fmt = new Intl.DateTimeFormat(locale, {
       day: "numeric",
       month: "short",
@@ -639,6 +639,40 @@ export function readPeriod(
     phrase: presetPhrase(key),
     before: beforePreset(key),
   }
+}
+
+// How many days a period touches.
+export const daysIn = (period: { from: string; to: string }) =>
+  Math.round(
+    (parseDay(period.to).getTime() - parseDay(period.from).getTime()) /
+      86_400_000
+  ) + 1
+
+export type Step =
+  | { kind: "preset"; key: PresetKey }
+  | { kind: "range"; from: string; to: string }
+
+// The period of the same length just before or after this one. None follows
+// a period that ends today, and the last 24 hours have none, because they are
+// counted by the hour. A step never goes past today, and one that ends today
+// is the preset of its length, so that today is again compared with yesterday
+// up to the same hour.
+export function stepPeriod(
+  period: Period,
+  today: string,
+  way: "back" | "next"
+): Step | null {
+  if (period.kind === "preset" && period.key === "24h") return null
+  if (way === "next" && period.to >= today) return null
+  const days = daysIn(period)
+  const day = parseDay(period.to)
+  day.setDate(day.getDate() + (way === "back" ? -days : days))
+  const to = ymd(day) > today ? today : ymd(day)
+  const from = parseDay(to)
+  from.setDate(from.getDate() - days + 1)
+  const preset = presets.find((p) => p.key !== "24h" && p.days === days)
+  if (to === today && preset) return { kind: "preset", key: preset.key }
+  return { kind: "range", from: ymd(from), to }
 }
 
 function presetPhrase(key: PresetKey) {

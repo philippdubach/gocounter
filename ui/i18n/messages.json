@@ -967,9 +967,17 @@
     "defaultMessage": "No passkey was used. Try again.",
     "description": "Error below the sign-in form or in the dialog that adds a passkey, when the person closed the browser's passkey dialog."
   },
+  "periodPicker.back": {
+    "defaultMessage": "{days, plural, one {The day before} other {The # days before}}",
+    "description": "Button with a left arrow beside the period in the top bar. It shows as many days as the period has, just before it. days is that number."
+  },
   "periodPicker.label": {
     "defaultMessage": "Period: {period}",
     "description": "For screen readers, on the button in the top bar that opens the choice of period. period is the current one, such as “Last 30 days” or “3–9 March”."
+  },
+  "periodPicker.next": {
+    "defaultMessage": "{days, plural, one {The day after} other {The # days after}}",
+    "description": "Button with a right arrow beside the period in the top bar. It shows as many days as the period has, just after it, but never past today. days is that number."
   },
   "periodPicker.pickFirst": {
     "defaultMessage": "Or choose the first day",

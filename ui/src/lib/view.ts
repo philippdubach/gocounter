@@ -10,6 +10,7 @@ import {
   type FilterKey,
   type Period,
   type PresetKey,
+  type Step,
   type Unit,
 } from "./stats"
 
@@ -29,6 +30,7 @@ function subscribe(fn: () => void) {
 export type View = {
   site: string
   period: Period
+  today: string // Of the browser, as YYYY-MM-DD.
   unit: string | null // Of the chart; without one the server chooses.
   goal: string | null // Its id; without one the server takes the first.
   filters: Filter[]
@@ -40,6 +42,7 @@ export type View = {
   setPreset: (key: PresetKey) => void
   clearPeriod: () => void // Back to the one from the settings.
   setDates: (from: string, to: string) => void
+  step: (to: Step) => void // To the period before or after.
   setUnit: (unit: Unit) => void
   setGoal: (id: string) => void
   setFilter: (key: FilterKey, value: string) => void
@@ -124,6 +127,18 @@ const actions = {
       q.set("from", from)
       q.set("to", to)
     }),
+  // A period of the same length keeps the unit chosen for the last one.
+  step: (to: Step) =>
+    go((q) => {
+      const unit = q.get("unit")
+      dropPeriod(q)
+      if (to.kind === "preset") q.set("days", to.key)
+      else {
+        q.set("from", to.from)
+        q.set("to", to.to)
+      }
+      if (unit) q.set("unit", unit)
+    }),
   setUnit: (unit: Unit) => go((q) => q.set("unit", unit)),
   setGoal: (id: string) => go((q) => q.set("goal", id)),
   setFilter: (key: FilterKey, value: string) => {
@@ -155,6 +170,7 @@ export function useView(
     return {
       site: site && sites.includes(site) ? site : sites[0],
       period: readPeriod(q, today, usual),
+      today,
       unit: q.get("unit"),
       screen: screenOf(search, owner).state,
       goal: q.get("goal"),
