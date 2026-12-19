@@ -49,7 +49,8 @@
 
 	const idleAfter = 60_000 // Stop counting reading time after this long without input.
 
-	// waiting  prerendered and not shown yet. Nothing is sent.
+	// waiting  prerendered and not shown yet, or with data-wait="person" not touched
+	//          yet. Nothing is sent.
 	// reading  a view is counted and its reading time runs.
 	// skipped  gocounterPage said not to count this page. Nothing is sent.
 	// moving   the app changed the address and may change it again. Time stands still.
@@ -146,7 +147,6 @@
 				readers.push(() => o.takeRecords().forEach(fn))
 			} catch {} // This browser cannot measure it.
 		}
-		loaded = view
 		timing = 'loading'
 		// Safari keeps no record of hidden time. A largest part that appears more
 		// than a minute after the load came when the reader first showed a tab
@@ -279,9 +279,22 @@
 			window.gocounter('Form', f.getAttribute('name') || f.id || page)
 	}, true)
 
+	// data-wait="person" counts the view only at the first sign of a person, so a
+	// page that nobody touches sends nothing. Until then no timer runs; only the
+	// browser's speed records are watched, which it keeps anyway.
+	const person = ['pointerdown', 'pointermove', 'keydown', 'touchstart', 'wheel', 'scroll']
 	const begin = () => {
-		start(document.referrer)
 		watch()
+		if (script.dataset.wait !== 'person') return count()
+		const first = () => {
+			person.forEach(type => removeEventListener(type, first, true))
+			count()
+		}
+		person.forEach(type => addEventListener(type, first, {passive: true, capture: true}))
+	}
+	const count = () => {
+		start(document.referrer)
+		loaded = view
 		if (reading) {
 			for (const type of ['scroll', 'pointermove', 'pointerdown', 'keydown'])
 				addEventListener(type, () => { lastInput = Date.now() }, {passive: true, capture: true})

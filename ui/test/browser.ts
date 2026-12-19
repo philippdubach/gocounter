@@ -54,6 +54,10 @@ class Target {
   addEventListener = (type: string, fn: Listener) => {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn])
   }
+  removeEventListener = (type: string, fn: Listener) => {
+    const rest = (this.listeners.get(type) ?? []).filter((f) => f !== fn)
+    this.listeners.set(type, rest)
+  }
   fire(type: string, event: object = {}) {
     for (const fn of this.listeners.get(type) ?? []) fn(event)
   }
@@ -79,6 +83,7 @@ export class Browser {
   canonical = ""
   articleHeight = 2000
   articleTop = 0
+  layoutReads = 0
   observers = new Map<string, (e: Entry[]) => void>()
   canMeasure: string[]
   private context: vm.Context
@@ -94,6 +99,7 @@ export class Browser {
     track = "",
     endpoint = "",
     omit = "",
+    wait = "",
     skipToken = "a".repeat(64),
     fields = {} as Record<string, string>,
     hidden = false,
@@ -110,10 +116,10 @@ export class Browser {
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     const browser = this
     const article = {
-      getBoundingClientRect: () => ({
-        height: browser.articleHeight,
-        top: browser.articleTop,
-      }),
+      getBoundingClientRect: () => {
+        browser.layoutReads++
+        return { height: browser.articleHeight, top: browser.articleTop }
+      },
     }
     this.document = Object.assign(new Target(), {
       currentScript: {
@@ -128,6 +134,7 @@ export class Browser {
           ...(track && { track }),
           ...(endpoint && { endpoint }),
           ...(omit && { omit }),
+          ...(wait && { wait }),
         },
       },
       documentElement: article,
@@ -174,6 +181,7 @@ export class Browser {
       innerHeight: 1000,
       innerWidth: 1200,
       addEventListener: this.window.addEventListener,
+      removeEventListener: this.window.removeEventListener,
       setTimeout: (fn: () => void, ms: number) => add(fn, ms),
       setInterval: (fn: () => void, ms: number) => add(fn, ms, ms),
       clearTimeout: (n: number) => this.timers.delete(n),

@@ -416,6 +416,59 @@ test("a largest part long after the load says the tab was in the background", ()
   assert.equal(lcp(60_000).lcp, 60_000, "a slow page within a minute")
 })
 
+test("data-wait=person counts the view only at the first input", () => {
+  const b = new Browser({ wait: "person" })
+  b.wait(10_000)
+  b.run(`gocounter("early")`)
+  assert.equal(b.sent.length, 0, "nothing before a person")
+  assert.equal(b.timers.size, 0, "no timer")
+  assert.equal(b.layoutReads, 0, "no layout read")
+
+  b.window.fire("pointermove")
+  b.window.fire("keydown")
+  assert.deepEqual(b.log(), ["view /a"], "one view, at the first input")
+  assert.equal(
+    b.sent.find((s) => s.k === "view")?.r,
+    "https://news.ycombinator.com/"
+  )
+  b.wait(5000)
+  b.hide()
+  assert.deepEqual(b.log(), ["view /a", "engage 5s 50%"])
+})
+
+test("data-wait=person sends nothing for a page nobody touched", () => {
+  const b = new Browser({ wait: "person", canMeasure: all })
+  b.measure("largest-contentful-paint", { startTime: 400 })
+  b.wait(30_000)
+  b.hide()
+  b.show()
+  b.hide()
+  assert.deepEqual(b.sent, [])
+})
+
+test("data-wait=person measures speed from the load", () => {
+  const b = new Browser({
+    wait: "person",
+    canMeasure: all,
+    navigation: { responseStart: 120, loadEventEnd: 1500 },
+  })
+  b.measure("largest-contentful-paint", { startTime: 900 })
+  b.wait(3000)
+  b.window.fire("scroll")
+  b.hide()
+  const speed = b.sent.find((s) => s.k === "speed")!
+  assert.equal(speed.v, b.sent[0].v, "it belongs to the view")
+  assert.equal(speed.lcp, 900)
+  assert.equal(speed.load, 1500)
+
+  // A tab opened in the background is not measured, even if read later.
+  const later = new Browser({ wait: "person", canMeasure: all, hidden: true })
+  later.show()
+  later.window.fire("touchstart")
+  later.hide()
+  assert.deepEqual(later.log(), ["view /a", "engage 0s 0%"])
+})
+
 test("leaves out one slow reaction in fifty", () => {
   const b = new Browser({ canMeasure: all })
   for (let i = 1; i <= 50; i++)

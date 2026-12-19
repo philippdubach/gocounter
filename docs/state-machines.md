@@ -307,11 +307,11 @@ The address bar holds the site, period and filters, so the back button undoes a 
 
 ```mermaid
 stateDiagram-v2
-  [*] --> waiting: prerendered
+  [*] --> waiting: prerendered, or data-wait="person"
   [*] --> reading: opened
   [*] --> skipped: opened, but gocounterPage said no
-  waiting --> reading: shown
-  waiting --> skipped: shown, but gocounterPage said no
+  waiting --> reading: shown, and with data-wait="person" the first input
+  waiting --> skipped: the same, but gocounterPage said no
   reading --> moving: the address changed
   skipped --> moving: the address changed
   moving --> moving: it changed again
@@ -319,7 +319,7 @@ stateDiagram-v2
   moving --> skipped: the same, but gocounterPage said no
 ```
 
-In `skipped`, nothing is sent. After `moving`, a different address starts a new view; the same one continues the old one. Reading time and scroll depth count only in `reading`, while the page is visible and the last input was less than a minute ago. The browser already tracks visibility, so the script does not keep a copy of it.
+In `waiting` and `skipped`, nothing is sent. After `moving`, a different address starts a new view; the same one continues the old one. Reading time and scroll depth count only in `reading`, while the page is visible and the last input was less than a minute ago. The browser already tracks visibility, so the script does not keep a copy of it.
 
 ### Page speed
 

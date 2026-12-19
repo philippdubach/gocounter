@@ -65,6 +65,7 @@ If your volume has another name, `docker volume ls` shows it.
 - To serve a copy of the script from your own site, for example with an integrity hash, say where it sends to: `data-endpoint="https://stats.example.com/api/event"`. The script checks skip links at the same address with `/api/skip` in place of `/api/event`, so a proxy that passes only some paths must pass both. After an update of GoCounter, update the copy too.
 - `data-omit="reading,speed"` stops the script from measuring reading time, page speed or both. The server's `-omit` only throws away what arrives.
 - The script ignores local addresses unless its tag has `data-allow-local`.
+- `data-wait="person"` counts a view only when the reader first moves the pointer, touches the screen, presses a key or scrolls. Bots that load pages without input are left out, and readers who leave without doing anything too. Until then the script sends nothing. Load the script with the page as usual: a site that adds the script only after the first input loses the readers who leave while it loads.
 
 GoCounter does not count bots, or visits sent by the sites in `internal/app/spammers.txt`, a [public list](https://github.com/matomo-org/referrer-spam-list) of sites that send fake visits. To update the list, replace the file and build again.
 
