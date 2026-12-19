@@ -10,6 +10,8 @@ import {
   GoalIcon,
   BookOpenCheckIcon,
   TrendingUpIcon,
+  UsersIcon,
+  EyeIcon,
   EyeOffIcon,
   LoaderCircleIcon,
 } from "lucide-react"
@@ -356,6 +358,52 @@ export function SettingsPage({
                   defaultMessage: "Visitors against the period before.",
                   description:
                     "Text below the choice Change of “Column beside visitors on a phone”.",
+                }),
+              },
+            ]}
+          />
+
+          <Cards
+            name="sort"
+            legend={t({
+              id: "settings.sort",
+              defaultMessage: "Sort pages by",
+              description:
+                "Heading of a choice in the settings: which number orders the list of pages, and sets the length of the bar behind each page.",
+            })}
+            value={chosen.sort}
+            onChange={(sort) => choose({ sort })}
+            options={[
+              {
+                key: "views",
+                icon: <EyeIcon />,
+                title: t({
+                  id: "settings.sortViews",
+                  defaultMessage: "Views",
+                  description:
+                    "Choice below “Sort pages by”: the number of times a page was opened.",
+                }),
+                description: t({
+                  id: "settings.sortViewsDescription",
+                  defaultMessage: "Pages opened most often come first.",
+                  description:
+                    "Text below the choice Views of “Sort pages by”.",
+                }),
+              },
+              {
+                key: "visitors",
+                icon: <UsersIcon />,
+                title: t({
+                  id: "settings.sortVisitors",
+                  defaultMessage: "Visitors",
+                  description:
+                    "Choice below “Sort pages by”: the number of distinct people who opened a page.",
+                }),
+                description: t({
+                  id: "settings.sortVisitorsDescription",
+                  defaultMessage: "Pages read by the most people come first.",
+                  description:
+                    "Text below the choice Visitors of “Sort pages by”.",
                 }),
               },
             ]}

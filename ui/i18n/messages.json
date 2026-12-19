@@ -1543,6 +1543,26 @@
     "defaultMessage": "Ways that are safer than a password alone. Each change asks for the password.",
     "description": "Text below the heading Sign-in in the settings."
   },
+  "settings.sort": {
+    "defaultMessage": "Sort pages by",
+    "description": "Heading of a choice in the settings: which number orders the list of pages, and sets the length of the bar behind each page."
+  },
+  "settings.sortViews": {
+    "defaultMessage": "Views",
+    "description": "Choice below “Sort pages by”: the number of times a page was opened."
+  },
+  "settings.sortViewsDescription": {
+    "defaultMessage": "Pages opened most often come first.",
+    "description": "Text below the choice Views of “Sort pages by”."
+  },
+  "settings.sortVisitors": {
+    "defaultMessage": "Visitors",
+    "description": "Choice below “Sort pages by”: the number of distinct people who opened a page."
+  },
+  "settings.sortVisitorsDescription": {
+    "defaultMessage": "Pages read by the most people come first.",
+    "description": "Text below the choice Visitors of “Sort pages by”."
+  },
   "settings.summary": {
     "defaultMessage": "Summary in words",
     "description": "Heading of the choice whether the dashboard begins with a sentence that sums up the numbers."

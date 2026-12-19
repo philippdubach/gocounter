@@ -31,6 +31,7 @@ export type Settings = {
   bars: "joined" | "apart" // Whether the bars of the chart touch.
   // Beside visitors in a list, where a narrow screen has room for one.
   column: "goal" | "finished" | "reading" | "change"
+  sort: "views" | "visitors" // Of the list of pages.
   summary: "shown" | "hidden"
   order: string
   hidden: string

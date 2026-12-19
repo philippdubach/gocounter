@@ -38,6 +38,7 @@ import {
   filterLabel,
   isField,
   nameOf,
+  pagesBy,
   percent,
   share,
   type Dimension,
@@ -74,7 +75,14 @@ function Breakdown({
   view: View
   initial: number
 }) {
-  const rows: Row[] = stats.breakdowns[dim] ?? []
+  // Pages go by the number the owner chose, everything else by visitors.
+  const { column, sort } = use(Look)
+  const byViews = dim === "page" && sort !== "visitors"
+  const rows: Row[] =
+    dim === "page"
+      ? pagesBy(stats.breakdowns.page ?? [], byViews ? "views" : "visitors")
+      : (stats.breakdowns[dim] ?? [])
+  const size = (r: Row) => (byViews ? r.views : r.visitors)
   const goal = stats.goals.find((g) => g.id === stats.goal)
   const [all, setAll] = useState(false)
   // A page opens under its row with where its visitors came from, and a
@@ -85,7 +93,6 @@ function Breakdown({
     (isField(dim) || withReading.includes(dim)) && stats.totals.seconds !== null
   // On a phone there is room for one column besides visitors: the one chosen
   // in the settings if this list has it, else the goal, else who finished.
-  const { column } = use(Look)
   const has = { goal: !!goal, finished: reading, reading, change: true }
   const narrow = has[column]
     ? column
@@ -115,7 +122,7 @@ function Breakdown({
       </p>
     )
   }
-  const max = Math.max(...rows.map((r) => r.visitors))
+  const max = Math.max(...rows.map(size))
   const shown = all ? rows : rows.slice(0, initial)
   const columns =
     2 + 1 + (dim === "page" ? 1 : 0) + (reading ? 2 : 0) + (goal ? 1 : 0)
@@ -252,7 +259,7 @@ function Breakdown({
                       <span
                         aria-hidden
                         className="absolute inset-y-0 start-0 rounded-md bg-chart-1/10 dark:bg-chart-1/20"
-                        style={{ width: `${(r.visitors / max) * 100}%` }}
+                        style={{ width: `${(size(r) / max) * 100}%` }}
                       />
                       <span className="relative truncate">{title || name}</span>
                       {title && (

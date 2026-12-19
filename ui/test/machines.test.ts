@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs"
 import test from "node:test"
 import {
   nameOf,
+  pagesBy,
   readPeriod,
   stepPeriod,
   unitsFor,
@@ -81,6 +82,7 @@ const settings = {
   chart: "line",
   bars: "joined",
   column: "goal",
+  sort: "views",
   summary: "shown",
   order: "",
   hidden: "",
@@ -782,4 +784,27 @@ test("docs/state-machines.md has every state of every machine", () => {
     for (const s of states)
       assert.match(section, new RegExp(`\\b${s}\\b`), `${file}: ${s}`)
   }
+})
+
+test("pages sort by views or visitors and keep 100", () => {
+  const page = (value: string, visitors: number, views: number): Row => ({
+    value,
+    visitors,
+    previous: 0,
+    views,
+  })
+  // As the server sends them: by visitors, then by address.
+  const rows = [
+    ...Array.from({ length: 100 }, (_, i) =>
+      page(`/p${String(i).padStart(3, "0")}`, 2, 2)
+    ),
+    page("/many", 1, 50),
+  ]
+  assert.equal(pagesBy(rows, "visitors").length, 100)
+  assert.ok(!pagesBy(rows, "visitors").some((r) => r.value === "/many"))
+  const byViews = pagesBy(rows, "views")
+  assert.equal(byViews.length, 100)
+  assert.equal(byViews[0].value, "/many")
+  assert.equal(byViews[1].value, "/p000")
+  assert.equal(byViews[99].value, "/p098")
 })

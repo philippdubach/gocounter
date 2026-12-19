@@ -1,4 +1,4 @@
-import type { ReactNode } from "react"
+import { use, type ReactNode } from "react"
 import { ArrowUpRightIcon, XIcon } from "lucide-react"
 import { PageMenu } from "@/components/page-menu"
 import { Button } from "@/components/ui/button"
@@ -6,11 +6,13 @@ import {
   dayMonth,
   filterLabel,
   nameOf,
+  pagesBy,
   parseDay,
   percent,
   type Stats,
 } from "@/lib/stats"
 import { formats, language, t } from "@/lib/i18n"
+import { Look } from "@/lib/look"
 import { hrefWith, type View } from "@/lib/view"
 import type { Settings } from "@/machines/session"
 
@@ -138,7 +140,11 @@ export function Summary({
   const pageTitle = breakdowns.page[0]?.title
 
   const source = !filter.has("source") && breakdowns.source.find((r) => r.value)
-  const top = page === undefined && breakdowns.page[0]
+  // The first page of the list below, in the order the owner chose.
+  const { sort } = use(Look)
+  const top =
+    page === undefined &&
+    pagesBy(breakdowns.page, sort === "visitors" ? "visitors" : "views")[0]
   const peak = series.reduce((a, b) => (b.visitors > a.visitors ? b : a))
   const typical = series.map((p) => p.visitors).sort((a, b) => a - b)[
     Math.floor(series.length / 2)

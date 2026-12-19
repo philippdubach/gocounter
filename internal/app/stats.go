@@ -898,10 +898,16 @@ func rowLimit(name string) int {
 
 // breakdown runs a query that returns value, visitors and previous; for pages
 // and where visits came from also seconds and finished; and for pages also
-// title, views and lcp.
+// title, views and lcp. Pages are those with the most visitors and those with
+// the most views, so that the dashboard can sort them by either.
 func breakdown(ctx context.Context, conn *sql.Conn, name string, query string, args []any) ([]Row, error) {
-	rows, err := conn.QueryContext(ctx, `select * from (`+query+`) where visitors > 0
-		order by visitors desc, value limit `+strconv.Itoa(rowLimit(name)), args...)
+	limit := strconv.Itoa(rowLimit(name))
+	keep := ` order by visitors desc, value limit ` + limit
+	if name == "page" {
+		keep = ` qualify row_number() over (order by visitors desc, value) <= ` + limit +
+			` or row_number() over (order by views desc, value) <= ` + limit + ` order by visitors desc, value`
+	}
+	rows, err := conn.QueryContext(ctx, `select * from (`+query+`) where visitors > 0`+keep, args...)
 	if err != nil {
 		return nil, err
 	}

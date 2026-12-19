@@ -282,6 +282,7 @@ function Content({
             style: settings.chart,
             gaps: settings.bars === "apart",
             column: settings.column,
+            sort: settings.sort,
           }}
         >
           <div className="grid gap-12 *:min-w-0">

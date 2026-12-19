@@ -115,6 +115,21 @@ export function change(now: number, before: number) {
   return signedPercent.format(Math.round(((now - before) / before) * 100) / 100)
 }
 
+// The pages in the order the owner chose. The server sends the 100 with the
+// most visitors, sorted so, and also the 100 with the most views; these are the
+// first 100 by the number chosen. Ties go by address, as on the server.
+export function pagesBy(rows: Row[], by: "views" | "visitors"): Row[] {
+  const sorted =
+    by === "visitors"
+      ? rows
+      : [...rows].sort(
+          (a, b) =>
+            b.views - a.views ||
+            (a.value < b.value ? -1 : a.value > b.value ? 1 : 0)
+        )
+  return sorted.slice(0, 100)
+}
+
 const names = (type: "region" | "language") => {
   const d = new Intl.DisplayNames(locale, { type, fallback: "code" })
   return (v: string) => {

@@ -796,9 +796,9 @@ func (x *siteIndex) stats(ctx context.Context, q Query, st *Stats) error {
 	}
 
 	put := func(name string, g *group, w *words, withEmpty bool) {
-		st.Breakdowns[name] = g.rows(w, withEmpty, rowLimit(name))
+		st.Breakdowns[name] = g.rows(w, withEmpty, rowLimit(name), nil)
 	}
-	put("page", t.page, x.paths, true)
+	st.Breakdowns["page"] = t.page.rows(x.paths, true, rowLimit("page"), t.pageViews)
 	var scratch []int32
 	for i := range st.Breakdowns["page"] {
 		r := &st.Breakdowns["page"][i]
@@ -818,23 +818,43 @@ func (x *siteIndex) stats(ctx context.Context, q Query, st *Stats) error {
 	for i, f := range c.facets {
 		put(profileNames[f], t.facets[i], x.facets[f], true)
 	}
-	st.putFields(t.pair.rows(x.pairs, false, math.MaxInt))
+	st.putFields(t.pair.rows(x.pairs, false, math.MaxInt, nil))
 	return nil
 }
 
-// rows returns the values with the most visitors.
-func (g *group) rows(w *words, withEmpty bool, limit int) []Row {
+// rows returns the values with the most visitors, sorted by visitors. With
+// views, of pages, it also returns those with the most views.
+func (g *group) rows(w *words, withEmpty bool, limit int, views []int32) []Row {
 	var ids []int32
 	for id := range g.values {
 		if n := g.values[id].visitors[cur]; n > 0 && (id > 0 || withEmpty) {
 			ids = append(ids, int32(id))
 		}
 	}
-	slices.SortFunc(ids, func(a, b int32) int {
+	byVisitors := func(a, b int32) int {
 		return cmp.Or(cmp.Compare(g.values[b].visitors[cur], g.values[a].visitors[cur]), strings.Compare(w.text[a], w.text[b]))
-	})
+	}
+	slices.SortFunc(ids, byVisitors)
+	kept := ids[:min(limit, len(ids))]
+	if views != nil && len(ids) > limit {
+		in := make(map[int32]bool, len(kept))
+		for _, id := range kept {
+			in[id] = true
+		}
+		most := slices.Clone(ids)
+		slices.SortFunc(most, func(a, b int32) int {
+			return cmp.Or(cmp.Compare(views[b], views[a]), strings.Compare(w.text[a], w.text[b]))
+		})
+		kept = slices.Clone(kept)
+		for _, id := range most[:limit] {
+			if !in[id] {
+				kept = append(kept, id)
+			}
+		}
+		slices.SortFunc(kept, byVisitors)
+	}
 	out := []Row{}
-	for _, id := range ids[:min(limit, len(ids))] {
+	for _, id := range kept {
 		v := &g.values[id]
 		r := Row{Value: w.text[id], Visitors: int(v.visitors[cur]), Previous: int(v.visitors[prev]), Converted: int(v.visitors[won])}
 		if g.reads != nil {

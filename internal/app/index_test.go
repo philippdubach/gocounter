@@ -360,3 +360,36 @@ func TestIndexEarly(t *testing.T) {
 		t.Fatalf("pace %+v, %v", st.Pace, err)
 	}
 }
+
+// The list of pages also holds those with the most views, beyond the 100 with
+// the most visitors, so that the dashboard can sort by either.
+func TestPagesByViews(t *testing.T) {
+	s, _ := testServer(t)
+	now := time.Now().UTC().Truncate(time.Hour)
+	var rows [][]driver.Value
+	hit := func(path string, visitor int64) {
+		at := now.Add(-time.Duration(len(rows)+1) * time.Second)
+		rows = append(rows, Event{TS: at, Site: "example.com", Visitor: visitor, ViewID: fmt.Sprintf("%024x", len(rows)), Path: path}.row())
+	}
+	for p := range rowLimit("page") + 5 {
+		hit(fmt.Sprintf("/p%03d", p), int64(2*p+1))
+		hit(fmt.Sprintf("/p%03d", p), int64(2*p+2))
+	}
+	for range 50 { // One visitor who read it again and again.
+		hit("/many", 9999)
+	}
+	if err := s.Append("events", rows); err != nil {
+		t.Fatal(err)
+	}
+	q := Query{Site: "example.com", Loc: time.UTC, Start: now.AddDate(0, 0, -7), End: now.Add(time.Hour), Filters: map[string]string{}}
+	q.FullEnd, q.PrevStart, q.PrevEnd = q.End, q.Start.AddDate(0, 0, -7), q.Start.Add(time.Hour)
+	agree(t, s, q)
+	st, err := s.Stats(t.Context(), q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pages := st.Breakdowns["page"]
+	if len(pages) != rowLimit("page")+1 || pages[len(pages)-1].Value != "/many" || pages[len(pages)-1].Views != 50 {
+		t.Errorf("%d pages, the last %+v", len(pages), pages[len(pages)-1])
+	}
+}
