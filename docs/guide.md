@@ -24,7 +24,7 @@ The image is `ghcr.io/philippdubach/gocounter`, for Intel, AMD and ARM processor
 GOCOUNTER_PASSWORD='choose one' docker compose up -d
 ```
 
-The image `ghcr.io/philippdubach/gocounter` follows the newest code. To stay on one release, name it, as in `ghcr.io/philippdubach/gocounter:0.1.0`, or `:0.1` for its fixes too. `gocounter version` and the end of Settings say which one runs.
+The image `ghcr.io/philippdubach/gocounter` follows the newest code. To stay on one release, name it, as in `ghcr.io/philippdubach/gocounter:0.2.0`, or `:0.2` for its fixes too. `gocounter version` and the end of Settings say which one runs.
 
 Flags go after `serve`, as without Docker. The database is in the volume at `/data`. GoCounter runs as user 65532, so if you mount a folder of your own there, let that user write to it. Give other files, such as a location database, a mount too: `-v ./country.mmdb:/country.mmdb:ro`, then `-geoip /country.mmdb`.
 
@@ -62,7 +62,7 @@ If your volume has another name, `docker volume ls` shows it.
   On a page for missing addresses, `gocounterPage = () => ({ path: '/404' })` puts them all together.
 - Say more about a page, such as its author or topic: see [Custom fields](#custom-fields).
 - Leave yourself out: in Settings, under "Leave yourself out", open the link for each site once in every browser you use, or add your address. The link opens your site with `#gocounter-skip=<token>`, and the script asks the server to check that site's token before it counts nothing in that browser; `#gocounter-count=<token>` counts it again. A bare `#gocounter-skip` or a guessed token does nothing. Private windows forget this, and Safari does after seven days without a visit. For IPv6, "Leave it out" adds the whole /64 network, because devices change the rest of their address every day. Addresses saved in Settings count at once, and `-ignore-ip` still works beside them. Neither changes visits counted before.
-- To serve a copy of the script from your own site, for example with an integrity hash, say where it sends to: `data-endpoint="https://stats.example.com/api/event"`. After an update of GoCounter, update the copy too.
+- To serve a copy of the script from your own site, for example with an integrity hash, say where it sends to: `data-endpoint="https://stats.example.com/api/event"`. The script checks skip links at the same address with `/api/skip` in place of `/api/event`, so a proxy that passes only some paths must pass both. After an update of GoCounter, update the copy too.
 - `data-omit="reading,speed"` stops the script from measuring reading time, page speed or both. The server's `-omit` only throws away what arrives.
 - The script ignores local addresses unless its tag has `data-allow-local`.
 
