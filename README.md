@@ -38,7 +38,7 @@ The numbers in the pictures are made up.
 
 ```bash
 docker run -d --name gocounter -p 127.0.0.1:8080:8080 -v gocounter:/data -e GOCOUNTER_PASSWORD='choose one' \
-  ghcr.io/philippdubach/gocounter:0.3 serve -sites example.com
+  ghcr.io/philippdubach/gocounter:0.4 serve -sites example.com
 ```
 
 Or build it yourself, with Go 1.27 and a C compiler:
