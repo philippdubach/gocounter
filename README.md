@@ -4,6 +4,8 @@
 
 Privacy-aware open source web analytics platform [GoatCounter](https://github.com/arp242/goatcounter) rebuilt in Go. It shows what visitors read, whether they finished, and where they came from.
 
+Try the [demo](https://gocounter.philippd.workers.dev). It shows made-up visits to a blog that does not exist, and keeps your settings in your browser.
+
 - No cookies. GoCounter never stores IP addresses or full user agents, and visitor ids change every day.
 - You host it yourself: one program and one [DuckDB](https://duckdb.org) file.
 - It counts page views, reading time, events, goals and page speed, and compares authors, topics or any other field you add.

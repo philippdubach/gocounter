@@ -383,6 +383,18 @@
     "defaultMessage": "The browser blocked copying. The text is selected; copy it with your keyboard or the context menu.",
     "description": "Line under a block of code when the Copy button could not copy it."
   },
+  "demo.notCovered": {
+    "defaultMessage": "The demo has no answer for this view. It knows the usual periods, three steps back, the last 90 days one by one, and one filter at a time.",
+    "description": "Error in the demo website, which has no server and only answers views that were prepared, such as two filters at once."
+  },
+  "demo.notSaved": {
+    "defaultMessage": "The demo saves nothing but the look of the dashboard. In your own GoCounter, this works.",
+    "description": "Error in the demo website, which has no server, after the visitor tried to save something such as a goal or a note."
+  },
+  "demo.note": {
+    "defaultMessage": "This demo shows made-up visits to a blog that does not exist. Settings stay in your browser. <link>GoCounter on GitHub</link>",
+    "description": "Below every page of the demo website. The link opens the project's page on GitHub."
+  },
   "dialog.close": {
     "defaultMessage": "Close",
     "description": "For screen readers, on the X button in the corner of a dialog."

@@ -1,0 +1,11 @@
+{
+  "name": "gocounter-demo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "deploy": "cf deploy dist"
+  },
+  "devDependencies": {
+    "cf": "1.2.0"
+  }
+}

@@ -2,3 +2,6 @@
 *.duckdb
 *.duckdb.*
 .claude/
+/demo/dist
+/demo/node_modules
+/demo/.cloudflare

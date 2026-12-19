@@ -295,6 +295,22 @@ npm --prefix ui run build && go build ./cmd/gocounter
 
 Never edit `internal/app/web` by hand; each build replaces it. For live reload, start GoCounter on port 8080 and run `npm --prefix ui run dev`. Add components with `npx shadcn@latest add <name>` inside `ui`.
 
+## The demo
+
+[gocounter.philippd.workers.dev](https://gocounter.philippd.workers.dev) runs the dashboard of the latest release without a server. `cmd/gocounter-demo`, built with `-tags demo`, makes 400 days of visits to a blog that does not exist, asks the real handlers for every view the dashboard can show, and saves each answer as a file. The demo build of the dashboard reads those files instead of asking a server. It keeps the look of the dashboard in the browser and refuses every other change. It knows the presets, three steps back with the arrows, the last 90 days one by one, and one filter at a time.
+
+To try it on your computer:
+
+```bash
+npm --prefix ui run build:demo && go run -tags demo ./cmd/gocounter-demo demo/dist/demo
+```
+
+```bash
+python3 -m http.server -d demo/dist 8101
+```
+
+`.github/workflows/demo.yml` builds and deploys it each hour, so the visits reach the current hour, and for each new tag.
+
 ## Translate the dashboard
 
 Every text of the dashboard goes through `t()` in `ui/src/lib/i18n.ts`, and each language has a file in `ui/src/locales`. `npm --prefix ui run messages` lists all messages in `ui/i18n/messages.json`, each with its English text and a note on where it stands. `ui/i18n/glossary` holds the words each language uses for visitors, views and the like. After a change of text, run that command and add the new messages to every language.

@@ -36,6 +36,7 @@ Web analytics in one Go program with a DuckDB file. `docs/guide.md` says how to 
 | `auth.go`, `static.go` | Sign-in and sessions; files in `web` |
 | `codes.go`, `passkeys.go` | Authenticator and recovery codes; passkeys |
 | `version.go` | Which version runs |
+| `demo.go` | Made-up visits and the answers for the demo; only with `-tags demo` |
 | `testdata` | Files for the tests |
 | `web` | The built dashboard, which the program embeds. Never edit it |
 
@@ -50,6 +51,7 @@ The dashboard is in `ui`:
 | `ui/src/themes.css`, `ui/src/lib/colors.ts` | Colour themes; their icons are in `ui/public/icons` |
 | `ui/src/components` | What is drawn; `components/ui` comes from shadcn |
 | `ui/public/script.js` | Tracking script |
+| `ui/src/demo.ts`, `ui/src/lib/demo-key.ts` | Answers the demo's requests from files |
 | `ui/scripts/world.mjs` | Makes the map's outlines, `ui/src/assets/world.json` |
 
 Everything else:
@@ -61,13 +63,15 @@ Everything else:
 | `docs/threat-model.md` | What the code defends against, and where |
 | `Dockerfile`, `compose.yaml` | Docker image; `.dockerignore` names every file it needs |
 | `.github/workflows/image.yml` | Publishes the image from GitHub, the mirror of Forgejo |
+| `cmd/gocounter-demo`, `demo` | The demo at gocounter.philippd.workers.dev, and its Cloudflare settings |
+| `.github/workflows/demo.yml` | Deploys the demo each hour and for each tag |
 
 ## Check a change
 
 Run all three. After a change in `ui`, build again before `go build`, because the program embeds `internal/app/web`.
 
 ```bash
-go vet ./... && go test -race ./...
+go vet -tags demo ./... && go test -race -tags demo ./...
 ```
 
 ```bash
@@ -119,5 +123,6 @@ The dashboard speaks seven languages, English in two forms: English (US and UK),
 - Every connection to DuckDB runs in UTC. Open the database only with `OpenStore`.
 - `script.js` runs on other people's pages: no dependencies, no errors thrown, and small. It stores nothing, except `gocounter-skip` when someone opens the page with `#gocounter-skip`. Do not format it with Prettier.
 - The server answers a hit only after it is on disk. Keep it that way, and never add a wait to collect a batch: hits that arrive during one commit share the next.
+- The demo answers only what `demoCrawl.all` in `demo.go` asked for. A new request of the dashboard goes there too, or the demo shows its message instead.
 - The program is called GoCounter in text and `gocounter` in commands and code.
 - A feature people would choose GoCounter for, such as a way to sign in or to change the dashboard, also goes into the short list at the top of `README.md`, and into `docs/guide.md`.

@@ -1,6 +1,7 @@
 import { useEffect, useReducer } from "react"
 import { PartPanel } from "@/components/breakdown"
 import { Failure } from "@/components/failure"
+import { DemoNote } from "@/components/demo-note"
 import { Login } from "@/components/login"
 import { MetricsChart } from "@/components/metrics-chart"
 import { Look } from "@/lib/look"
@@ -171,6 +172,7 @@ function Dashboard({
           />
         </main>
       )}
+      {import.meta.env.MODE === "demo" && <DemoNote />}
     </div>
   )
 }
