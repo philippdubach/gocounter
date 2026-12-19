@@ -127,6 +127,16 @@ function Breakdown({
             <TableHead className={head + " ps-0 text-start"}>
               <span className="sr-only">{filterLabel(dim)}</span>
             </TableHead>
+            {dim === "page" && (
+              <TableHead className={head + " max-sm:hidden"}>
+                {t({
+                  id: "breakdown.views",
+                  defaultMessage: "Views",
+                  description:
+                    "Column head in the list of pages: the number of page views.",
+                })}
+              </TableHead>
+            )}
             <TableHead className={head}>
               {t({
                 id: "breakdown.visitors",
@@ -143,16 +153,6 @@ function Breakdown({
                   "Column head in a list such as of pages or sources: the change of visitors against the period before, such as +12%.",
               })}
             </TableHead>
-            {dim === "page" && (
-              <TableHead className={head + " max-sm:hidden"}>
-                {t({
-                  id: "breakdown.views",
-                  defaultMessage: "Views",
-                  description:
-                    "Column head in the list of pages: the number of page views.",
-                })}
-              </TableHead>
-            )}
             {reading && (
               <>
                 <TableHead className={head + wide("reading")}>
@@ -268,17 +268,17 @@ function Breakdown({
                       )}
                     </button>
                   </TableCell>
+                  {dim === "page" && (
+                    <TableCell className={cell + " max-sm:hidden"}>
+                      {count(r.views)}
+                    </TableCell>
+                  )}
                   <TableCell className={cell}>{count(r.visitors)}</TableCell>
                   <TableCell
                     className={cell + " text-muted-foreground" + wide("change")}
                   >
                     {change(r.visitors, r.previous)}
                   </TableCell>
-                  {dim === "page" && (
-                    <TableCell className={cell + " max-sm:hidden"}>
-                      {count(r.views)}
-                    </TableCell>
-                  )}
                   {reading && (
                     <>
                       <TableCell className={cell + wide("reading")}>
