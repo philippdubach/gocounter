@@ -14,6 +14,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/text/runes"
+	"golang.org/x/text/transform"
+	"golang.org/x/text/unicode/norm"
 )
 
 // A view counts as finished when 90% of the article was on screen and the
@@ -120,7 +126,7 @@ type Query struct {
 	Start, End, FullEnd time.Time // End is capped at now; FullEnd is not.
 	Loc                 *time.Location
 	Filters             map[string]string
-	Search              string // Only pages with this in their address or title.
+	Search              string // Only pages with these words in their address and title.
 	Unit                string // Of the chart; empty to choose by the length of the period.
 	Goal                string // Its id; without one, the first.
 }
@@ -388,10 +394,13 @@ func (s *Store) statsSQL(ctx context.Context, q Query) (*Stats, error) {
 	}
 	if q.Search != "" {
 		// A page that matches is in with all its views, whatever it was called then.
-		where.WriteString(` and e.path in (
-			select path from events where site = ? and name = ''
-				and (contains(lower(path), lower(?)) or contains(lower(title), lower(?))))`)
-		args = append(args, q.Site, q.Search, q.Search)
+		where.WriteString(` and e.path in (select path from events where site = ? and name = ''`)
+		args = append(args, q.Site)
+		for _, w := range searchWords(q.Search) {
+			where.WriteString(` and contains(strip_accents(lower(path || ' ' || title)), ?)`)
+			args = append(args, w)
+		}
+		where.WriteString(`)`)
 	}
 	filtered := where.Len() > 0
 	detail := "0"
@@ -887,6 +896,26 @@ func series(ctx context.Context, conn *sql.Conn, q Query, goal string) ([]Point,
 		points[i].Converted = n
 	}
 	return points, unit, rows.Err()
+}
+
+// searchWords are the words of a search, in lower case and without accents. A
+// page matches when its address and title together have every word, in any
+// order, as the search boxes of the dashboard match in ui/src/lib/search.ts.
+func searchWords(text string) []string { return strings.Fields(fold(text)) }
+
+// fold returns text in lower case and without accents, as DuckDB's
+// strip_accents(lower(text)) does.
+func fold(text string) string {
+	for i := range len(text) {
+		if text[i] >= utf8.RuneSelf {
+			strip := transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.M)), norm.NFC)
+			if out, _, err := transform.String(strip, text); err == nil {
+				text = out
+			}
+			break
+		}
+	}
+	return strings.ToLower(text)
 }
 
 func rowLimit(name string) int {

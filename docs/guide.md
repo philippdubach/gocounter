@@ -131,6 +131,8 @@ There you also pick one of eight colour themes. Classic has the colours and font
 
 From anywhere, the site's name at the top left leads back to the view the dashboard opens with, without filters.
 
+Search and filter, at the top or with ⌘K or Ctrl+K, finds the pages, sources, countries and other values of the period, and filters the dashboard by the one you choose. Every word you type has to be there, in any order, and case and accents don't count. Names that begin with what you typed come first, then words that begin with it, then text inside a word. The last choice, Pages containing, keeps every page whose address and title have all the words.
+
 The dashboard speaks English (American or British), German, Spanish, French, Brazilian Portuguese, Indonesian and simplified Chinese. It follows the browser's language until you pick another under Language in the menu; each device keeps its own choice. Dates and numbers follow the language too. Messages from the server, such as a wrong password, stay in English.
 
 "Today" begins at midnight. "Last 24 hours" is the hour in progress and the 23 before it; a visitor who was there before and after midnight counts twice in it, because visitors are counted by day.

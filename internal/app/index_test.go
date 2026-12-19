@@ -7,6 +7,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 )
@@ -94,7 +95,7 @@ func TestIndexAgrees(t *testing.T) {
 			e := Event{TS: at, Site: "example.com", Visitor: id, ViewID: fmt.Sprintf("%024x", r.Uint64()), Path: pick("/", "/a", "/b", "/shop/x", "/shop/y"),
 				Ref: pick("", "example.org/x", "example.org/y"), Source: source, Campaign: pick("", "", "c1", "c2"), Browser: browser, OS: pick("macOS", "Linux"),
 				Device: pick("phone", "desktop"), Country: where, Lang: pick("de", "en"), BrowserVersion: pick("1", "2", ""), OSVersion: pick("", "10")}
-			e.Title = pick("", "Title of "+e.Path, "Old title of "+e.Path)
+			e.Title = pick("", "Title of "+e.Path, "Old title of "+e.Path, "Café near "+e.Path)
 			e.Fields = packFields([]field{{"author", pick("", "Ann", "Bo & Co")}, {"topic", pick("", "Go")}, {"topic", pick("SQL", "")}})
 			if where == "CH" {
 				e.Region = pick("CH-ZH", "CH-BE", "")
@@ -174,7 +175,7 @@ func TestIndexAgrees(t *testing.T) {
 			q.Filters["region"] = "CH-ZH"
 		}
 		if r.IntN(8) == 0 {
-			q.Search = pick("SHOP", "old", "nothing", "/a")
+			q.Search = pick("SHOP", "old", "nothing", "/a", "title shop", "OF old", "cafe", "CAFÉ /b", "near title")
 		}
 		return q
 	}
@@ -391,5 +392,47 @@ func TestPagesByViews(t *testing.T) {
 	pages := st.Breakdowns["page"]
 	if len(pages) != rowLimit("page")+1 || pages[len(pages)-1].Value != "/many" || pages[len(pages)-1].Views != 50 {
 		t.Errorf("%d pages, the last %+v", len(pages), pages[len(pages)-1])
+	}
+}
+
+// A search finds pages that have every word in their address and title, in
+// any order, whatever the case and accents.
+func TestSearchWords(t *testing.T) {
+	s, _ := testServer(t)
+	now := time.Now().UTC().Truncate(time.Hour)
+	pages := [][2]string{
+		{"/posts/nikes-crisis", "Nike's Crisis and Downfall"},
+		{"/posts/kelly", "Kelly Criterion Limits: When Bet Sizing Fails"},
+		{"/zurich", "Zürich Café"},
+	}
+	var rows [][]driver.Value
+	for i, p := range pages {
+		rows = append(rows, Event{TS: now.Add(-time.Duration(i+1) * time.Minute), Site: "example.com", Visitor: int64(i + 1),
+			ViewID: fmt.Sprintf("%024x", i), Path: p[0], Title: p[1]}.row())
+	}
+	if err := s.Append("events", rows); err != nil {
+		t.Fatal(err)
+	}
+	for search, want := range map[string]string{
+		"nike": "/posts/nikes-crisis", "crisis NIKE": "/posts/nikes-crisis", "posts downfall": "/posts/nikes-crisis",
+		"zurich cafe": "/zurich", "ZÜRICH": "/zurich", "kelly nike": "", "nike kelly crisis": "",
+	} {
+		q := Query{Site: "example.com", Loc: time.UTC, Start: now.AddDate(0, 0, -7), End: now.Add(time.Hour), Filters: map[string]string{}, Search: search}
+		q.FullEnd, q.PrevStart, q.PrevEnd = q.End, q.Start.AddDate(0, 0, -7), q.Start.Add(time.Hour)
+		agree(t, s, q)
+		st, err := s.Stats(t.Context(), q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, r := range st.Breakdowns["page"] {
+			got = append(got, r.Value)
+		}
+		if want == "" && len(got) > 0 || want != "" && !slices.Equal(got, []string{want}) {
+			t.Errorf("%q found %v, want %q", search, got, want)
+		}
+	}
+	if got := fold("Zürich ÉCOLE Ångström"); got != "zurich ecole angstrom" {
+		t.Errorf("fold: %q", got)
 	}
 }

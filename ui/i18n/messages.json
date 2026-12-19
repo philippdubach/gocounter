@@ -857,7 +857,7 @@
   },
   "palette.pagesContaining": {
     "defaultMessage": "Pages containing “{text}”",
-    "description": "Item in the search box that filters to pages whose address or title contains the typed text. text is what the person typed, such as blog."
+    "description": "Item in the search box that filters to pages whose address or title contains every typed word, in any order. text is what the person typed, such as blog."
   },
   "palette.period": {
     "defaultMessage": "Period",

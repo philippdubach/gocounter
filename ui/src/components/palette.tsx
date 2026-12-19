@@ -1,4 +1,4 @@
-import { useEffect } from "react"
+import { useEffect, useRef, type ReactNode } from "react"
 import {
   CalendarIcon,
   DownloadIcon,
@@ -11,6 +11,7 @@ import {
   SunMoonIcon,
   TextSearchIcon,
 } from "lucide-react"
+import { ChosenInView } from "@/components/chosen-in-view"
 import { useTheme } from "@/components/theme-provider"
 import {
   Command,
@@ -22,12 +23,14 @@ import {
   CommandShortcut,
 } from "@/components/ui/command"
 import { exportSite } from "@/lib/actions"
+import { ranked } from "@/lib/search"
 import {
   count,
   dimensionKeys,
   fieldsOf,
   filterLabel,
   nameOf,
+  pagesBy,
   presets,
   type Stats,
 } from "@/lib/stats"
@@ -35,6 +38,21 @@ import { t } from "@/lib/i18n"
 import type { View } from "@/lib/view"
 import type { PaletteEvent, PaletteState } from "@/machines/palette"
 import type { Viewer } from "@/machines/session"
+
+// One choice in the search box. Typing finds it by its names, as lib/search.ts
+// matches them; the first is the one it shows.
+type Choice = {
+  id: string
+  names: string[]
+  icon?: ReactNode
+  label: string
+  count?: number
+  run: () => void
+}
+type Group = { id: string; heading: string; choices: Choice[] }
+
+// Typing shows at most this many choices of a group, the best first.
+const perGroup = 20
 
 export function Palette({
   palette,
@@ -59,7 +77,7 @@ export function Palette({
 }) {
   const search = palette.state === "open" ? palette.search : ""
   const { theme, setTheme } = useTheme()
-  const { owner, sites } = viewer
+  const { owner, sites, settings } = viewer
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -79,12 +97,36 @@ export function Palette({
     theme === "dark" ||
     (theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches)
 
+  const text = search.trim()
+  const list = useRef<HTMLDivElement>(null)
+  // Pages in the order and with the number of the list of pages.
+  const sort = settings.sort === "visitors" ? "visitors" : "views"
   // Before typing, show a few suggestions; typing searches every value.
-  const dims = search
+  const dims = text
     ? [...dimensionKeys, ...(stats ? fieldsOf(stats) : [])]
     : (["page", "source"] as const)
-  const text = search.trim()
-  const limit = search ? Infinity : 4
+  const values = dims.map((dim): Group => {
+    const all =
+      dim === "page"
+        ? pagesBy(stats?.breakdowns.page ?? [], sort)
+        : (stats?.breakdowns[dim] ?? [])
+    const heading = filterLabel(dim)
+    return {
+      id: dim,
+      heading,
+      choices: (text ? all : all.slice(0, 4)).map((r) => {
+        const name = nameOf(dim, r.value, view.filters, all)
+        return {
+          id: `${dim} ${r.value}`,
+          names: [...new Set([r.title || name, name, r.value])],
+          label: r.title || name,
+          count: dim === "page" && sort === "views" ? r.views : r.visitors,
+          run: () => view.setFilter(dim, r.value),
+        }
+      }),
+    }
+  })
+
   const periodHeading = t({
     id: "palette.period",
     defaultMessage: "Period",
@@ -96,12 +138,160 @@ export function Palette({
     defaultMessage: "Site",
     description: "Heading in the search box above the domains of other sites.",
   })
-  const signInSettings = t({
-    id: "palette.signInSettings",
-    defaultMessage: "Sign-in settings",
+  const actionsHeading = t({
+    id: "palette.actions",
+    defaultMessage: "Actions",
     description:
-      "Item in the search box that opens the settings for passwords, authenticator codes and passkeys.",
+      "Heading in the search box above commands such as Clear filters and Settings.",
   })
+  const action = (
+    id: string,
+    icon: ReactNode,
+    label: string,
+    fn: () => void,
+    also: string[] = []
+  ): Choice => ({
+    id: `action ${id}`,
+    names: [label, ...also],
+    icon,
+    label,
+    run: fn,
+  })
+  const actions = [
+    view.filters.length > 0 &&
+      action(
+        "clear",
+        <FilterXIcon />,
+        t({
+          id: "palette.clearFilters",
+          defaultMessage: "Clear filters",
+          description:
+            "Item in the search box that removes every filter from the dashboard.",
+        }),
+        view.clearFilters
+      ),
+    action(
+      "theme",
+      <SunMoonIcon />,
+      dark
+        ? t({
+            id: "palette.useLight",
+            defaultMessage: "Use light appearance",
+            description:
+              "Item in the search box that switches to dark text on a light background.",
+          })
+        : t({
+            id: "palette.useDark",
+            defaultMessage: "Use dark appearance",
+            description:
+              "Item in the search box that switches to light text on a dark background.",
+          }),
+      () => setTheme(dark ? "light" : "dark")
+    ),
+    owner &&
+      action(
+        "export",
+        <DownloadIcon />,
+        t({
+          id: "palette.export",
+          defaultMessage: "Export CSV",
+          description:
+            "Item in the search box that downloads all hits of the site as a CSV file.",
+        }),
+        () => exportSite(view.site)
+      ),
+    owner &&
+      action(
+        "settings",
+        <SettingsIcon />,
+        t({
+          id: "palette.settings",
+          defaultMessage: "Settings",
+          description: "Item in the search box that opens the settings page.",
+        }),
+        onSettings
+      ),
+    owner &&
+      action(
+        "security",
+        <KeyRoundIcon />,
+        t({
+          id: "palette.signInSettings",
+          defaultMessage: "Sign-in settings",
+          description:
+            "Item in the search box that opens the settings for passwords, authenticator codes and passkeys.",
+        }),
+        onSecurity,
+        ["mfa", "2fa", "security", "authenticator", "codes", "passkeys"]
+      ),
+    owner
+      ? action(
+          "signOut",
+          <LogOutIcon />,
+          t({
+            id: "palette.signOut",
+            defaultMessage: "Sign out",
+            description: "Item in the search box that signs the owner out.",
+          }),
+          onSignOut
+        )
+      : action(
+          "signIn",
+          <LogInIcon />,
+          t({
+            id: "palette.signIn",
+            defaultMessage: "Sign in",
+            description:
+              "Item in the search box, shown to guests of a public dashboard.",
+          }),
+          onSignIn
+        ),
+  ].filter((c) => c !== false)
+
+  const groups: Group[] = [
+    ...values,
+    {
+      id: "period",
+      heading: periodHeading,
+      choices: presets.map((p) => ({
+        id: `period ${p.key}`,
+        names: [p.label],
+        icon: <CalendarIcon />,
+        label: p.label,
+        run: () => view.setPreset(p.key),
+      })),
+    },
+    {
+      id: "site",
+      heading: siteHeading,
+      choices:
+        sites.length > 1
+          ? sites.map((s) => ({
+              id: `site ${s}`,
+              names: [s],
+              icon: <GlobeIcon />,
+              label: s,
+              run: () => view.setSite(s),
+            }))
+          : [],
+    },
+    { id: "actions", heading: actionsHeading, choices: actions },
+  ]
+  // Typing keeps the choices that match, best first, and puts first the group
+  // with the best match.
+  const shown = text
+    ? groups
+        .map((g) => ({
+          ...g,
+          found: ranked(text, g.choices, (c) => c.names, g.heading),
+        }))
+        .filter((g) => g.found.length > 0)
+        .sort((a, b) => b.found[0].score - a.found[0].score)
+        .map((g) => ({
+          ...g,
+          choices: g.found.slice(0, perGroup).map((m) => m.item),
+        }))
+    : groups.filter((g) => g.choices.length > 0)
 
   return (
     <CommandDialog
@@ -123,7 +313,8 @@ export function Palette({
       })}
       className="sm:max-w-lg"
     >
-      <Command loop data-state={palette.state}>
+      {/* The choices come matched and in order, from lib/search.ts. */}
+      <Command loop shouldFilter={false} data-state={palette.state}>
         <CommandInput
           value={search}
           onValueChange={(search) => dispatch({ type: "type", search })}
@@ -133,152 +324,23 @@ export function Palette({
             description: "Grey hint text in the empty search box.",
           })}
         />
-        <CommandList className="max-h-[min(24rem,60svh)]">
-          {dims.map((dim) => {
-            const rows = (stats?.breakdowns[dim] ?? []).slice(0, limit)
-            if (!rows.length) return null
-            return (
-              <CommandGroup key={dim} heading={filterLabel(dim)}>
-                {rows.map((r) => {
-                  const name = nameOf(dim, r.value, view.filters, rows)
-                  return (
-                    <CommandItem
-                      key={r.value}
-                      value={`${dim} ${r.value}`}
-                      keywords={[name, r.title ?? "", filterLabel(dim)]}
-                      onSelect={run(() => view.setFilter(dim, r.value))}
-                    >
-                      <span className="truncate">{r.title || name}</span>
-                      <CommandShortcut className="tracking-normal tabular-nums">
-                        {count(r.visitors)}
-                      </CommandShortcut>
-                    </CommandItem>
-                  )
-                })}
-              </CommandGroup>
-            )
-          })}
-          <CommandGroup heading={periodHeading}>
-            {presets.map((p) => (
-              <CommandItem
-                key={p.key}
-                value={`period ${p.label}`}
-                keywords={[periodHeading]}
-                onSelect={run(() => view.setPreset(p.key))}
-              >
-                <CalendarIcon />
-                {p.label}
-              </CommandItem>
-            ))}
-          </CommandGroup>
-          {sites.length > 1 && (
-            <CommandGroup heading={siteHeading}>
-              {sites.map((s) => (
-                <CommandItem
-                  key={s}
-                  value={`site ${s}`}
-                  keywords={[siteHeading]}
-                  onSelect={run(() => view.setSite(s))}
-                >
-                  <GlobeIcon />
-                  {s}
+        <ChosenInView list={list} search={text} />
+        <CommandList ref={list} className="max-h-[min(24rem,60svh)]">
+          {shown.map((g) => (
+            <CommandGroup key={g.id} heading={g.heading}>
+              {g.choices.map((c) => (
+                <CommandItem key={c.id} value={c.id} onSelect={run(c.run)}>
+                  {c.icon}
+                  <span className="truncate">{c.label}</span>
+                  {c.count !== undefined && (
+                    <CommandShortcut className="tracking-normal tabular-nums">
+                      {count(c.count)}
+                    </CommandShortcut>
+                  )}
                 </CommandItem>
               ))}
             </CommandGroup>
-          )}
-          <CommandGroup
-            heading={t({
-              id: "palette.actions",
-              defaultMessage: "Actions",
-              description:
-                "Heading in the search box above commands such as Clear filters and Settings.",
-            })}
-          >
-            {view.filters.length > 0 && (
-              <CommandItem onSelect={run(view.clearFilters)}>
-                <FilterXIcon />
-                {t({
-                  id: "palette.clearFilters",
-                  defaultMessage: "Clear filters",
-                  description:
-                    "Item in the search box that removes every filter from the dashboard.",
-                })}
-              </CommandItem>
-            )}
-            <CommandItem
-              onSelect={run(() => setTheme(dark ? "light" : "dark"))}
-            >
-              <SunMoonIcon />
-              {dark
-                ? t({
-                    id: "palette.useLight",
-                    defaultMessage: "Use light appearance",
-                    description:
-                      "Item in the search box that switches to dark text on a light background.",
-                  })
-                : t({
-                    id: "palette.useDark",
-                    defaultMessage: "Use dark appearance",
-                    description:
-                      "Item in the search box that switches to light text on a dark background.",
-                  })}
-            </CommandItem>
-            {owner && (
-              <CommandItem onSelect={run(() => exportSite(view.site))}>
-                <DownloadIcon />
-                {t({
-                  id: "palette.export",
-                  defaultMessage: "Export CSV",
-                  description:
-                    "Item in the search box that downloads all hits of the site as a CSV file.",
-                })}
-              </CommandItem>
-            )}
-            {owner && (
-              <CommandItem onSelect={run(onSettings)}>
-                <SettingsIcon />
-                {t({
-                  id: "palette.settings",
-                  defaultMessage: "Settings",
-                  description:
-                    "Item in the search box that opens the settings page.",
-                })}
-              </CommandItem>
-            )}
-            {owner && (
-              <CommandItem
-                keywords={[
-                  "mfa",
-                  "2fa",
-                  "security",
-                  "authenticator",
-                  "codes",
-                  "passkeys",
-                  signInSettings,
-                ]}
-                onSelect={run(onSecurity)}
-              >
-                <KeyRoundIcon />
-                {signInSettings}
-              </CommandItem>
-            )}
-            <CommandItem onSelect={run(owner ? onSignOut : onSignIn)}>
-              {owner ? <LogOutIcon /> : <LogInIcon />}
-              {owner
-                ? t({
-                    id: "palette.signOut",
-                    defaultMessage: "Sign out",
-                    description:
-                      "Item in the search box that signs the owner out.",
-                  })
-                : t({
-                    id: "palette.signIn",
-                    defaultMessage: "Sign in",
-                    description:
-                      "Item in the search box, shown to guests of a public dashboard.",
-                  })}
-            </CommandItem>
-          </CommandGroup>
+          ))}
           {/* Last, so that Enter takes the best match if there is one. */}
           {text && (
             <CommandGroup
@@ -288,10 +350,8 @@ export function Palette({
                 description:
                   "Heading in the search box above the item that filters pages by the typed text.",
               })}
-              forceMount
             >
               <CommandItem
-                forceMount
                 value={`pages containing ${text}`}
                 onSelect={run(() => view.setFilter("search", text))}
               >
@@ -302,7 +362,7 @@ export function Palette({
                       id: "palette.pagesContaining",
                       defaultMessage: "Pages containing “{text}”",
                       description:
-                        "Item in the search box that filters to pages whose address or title contains the typed text. text is what the person typed, such as blog.",
+                        "Item in the search box that filters to pages whose address or title contains every typed word, in any order. text is what the person typed, such as blog.",
                     },
                     { text }
                   )}

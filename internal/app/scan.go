@@ -598,7 +598,7 @@ func (x *siteIndex) prepare(q Query, goals []Goal, open string) *scan {
 		}
 	}
 	if q.Search != "" {
-		c.searchPages(strings.ToLower(q.Search))
+		c.searchPages(searchWords(q.Search))
 	}
 	c.unfiltered = c.paths == nil && c.pages == nil && c.origins == nil && c.events == nil && c.profiles == nil
 	for f, name := range profileNames {
@@ -636,12 +636,14 @@ func (x *siteIndex) prepare(q Query, goals []Goal, open string) *scan {
 	return c
 }
 
-// searchPages lets pages pass whose address or any title has this text.
-func (c *scan) searchPages(text string) {
+// searchPages lets pages pass whose address and one of its titles together
+// have every word.
+func (c *scan) searchPages(words []string) {
 	x := c.x
 	match := make([]bool, len(x.pages.list))
 	for i, p := range x.pages.list {
-		match[i] = strings.Contains(strings.ToLower(x.paths.text[p.path]), text) || strings.Contains(strings.ToLower(x.titles.text[p.title]), text)
+		text := fold(x.paths.text[p.path] + " " + x.titles.text[p.title])
+		match[i] = !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(text, w) })
 	}
 	found := make([]bool, len(x.paths.text))
 	for _, g := range append(slices.Clone(x.segments), x.liveSeg) {

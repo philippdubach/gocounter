@@ -1,7 +1,8 @@
-import { useReducer, useState, type ReactNode } from "react"
+import { use, useReducer, useRef, useState, type ReactNode } from "react"
 import { PlusIcon, XIcon } from "lucide-react"
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts"
 import { AnswerPanel } from "@/components/answer-panel"
+import { ChosenInView } from "@/components/chosen-in-view"
 import { Button } from "@/components/ui/button"
 import {
   ChartContainer,
@@ -21,7 +22,9 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import { t } from "@/lib/i18n"
-import { compact, count, dayMonth, type Stats } from "@/lib/stats"
+import { Look } from "@/lib/look"
+import { ranked } from "@/lib/search"
+import { compact, count, dayMonth, pagesBy, type Stats } from "@/lib/stats"
 import { useAnswer } from "@/lib/use-answer"
 import type { View } from "@/lib/view"
 import {
@@ -366,8 +369,22 @@ function AddPage({
   onAdd: (path: string) => void
 }) {
   const [open, setOpen] = useState(false)
+  const [find, setFind] = useState("")
+  const list = useRef<HTMLDivElement>(null)
+  // In the order of the list of pages, then matched as lib/search.ts does.
+  const { sort } = use(Look)
+  const pages = pagesBy(
+    stats.breakdowns.page,
+    sort === "visitors" ? "visitors" : "views"
+  ).filter((r) => !taken.includes(r.value))
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(open) => {
+        setOpen(open)
+        setFind("")
+      }}
+    >
       <PopoverTrigger
         render={
           <Button
@@ -394,8 +411,10 @@ function AddPage({
             })}
       </PopoverTrigger>
       <PopoverContent align="start" className="w-96 max-w-[90vw] p-0">
-        <Command>
+        <Command shouldFilter={false}>
           <CommandInput
+            value={find}
+            onValueChange={setFind}
             placeholder={t({
               id: "compare.find",
               defaultMessage: "Find a page…",
@@ -403,7 +422,8 @@ function AddPage({
                 "Placeholder of the search field for a page to add to the comparison.",
             })}
           />
-          <CommandList className="max-h-64">
+          <ChosenInView list={list} search={find} />
+          <CommandList ref={list} className="max-h-64">
             <CommandEmpty>
               {t({
                 id: "compare.notFound",
@@ -412,13 +432,11 @@ function AddPage({
                   "Shown when the search for a page to add to the comparison finds nothing.",
               })}
             </CommandEmpty>
-            {stats.breakdowns.page
-              .filter((r) => !taken.includes(r.value))
-              .map((r) => (
+            {ranked(find, pages, (r) => [r.title || r.value, r.value]).map(
+              ({ item: r }) => (
                 <CommandItem
                   key={r.value}
                   value={r.value}
-                  keywords={[r.title ?? ""]}
                   onSelect={() => {
                     setOpen(false)
                     onAdd(r.value)
@@ -431,7 +449,8 @@ function AddPage({
                     </span>
                   )}
                 </CommandItem>
-              ))}
+              )
+            )}
           </CommandList>
         </Command>
       </PopoverContent>
