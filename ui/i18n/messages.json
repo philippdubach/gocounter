@@ -3,6 +3,10 @@
     "defaultMessage": "Connecting…",
     "description": "Status line in the middle of an empty page while the dashboard waits for a slow server."
   },
+  "app.focusFailed": {
+    "defaultMessage": "Could not load the chosen time. {reason}",
+    "description": "Error line under the main chart after a click on one of its bars, beside a Try again button. reason is a sentence from the server, in English."
+  },
   "app.loadFailed": {
     "defaultMessage": "Could not load statistics. {reason}",
     "description": "Error line above an empty dashboard, beside a Try again button. reason is a sentence from the server, in English, such as “The server did not answer.”"
@@ -639,9 +643,17 @@
     "defaultMessage": "Sign in to {product}",
     "description": "Heading of the sign-in form. product is the program's name, GoCounter."
   },
+  "metricsChart.againHint": {
+    "defaultMessage": "{touch, select, yes {Tap again to show the whole period below} other {Click again to show the whole period below}}",
+    "description": "Last line of the tooltip of the point of the main chart that was clicked: another click brings the rest of the dashboard back to the whole period. touch is yes on a touch screen."
+  },
   "metricsChart.clickHint": {
-    "defaultMessage": "{unit, select, hour {Click to show only this hour} day {Click to show only this day} week {Click to show only this week} other {Click to show only this month}}",
-    "description": "Last line of the tooltip of a point in the main chart. A click on the point shows the whole dashboard for that time alone. unit is hour, day, week or month."
+    "defaultMessage": "{unit, select, hour {Click to show only this hour below} day {Click to show only this day below} week {Click to show only this week below} other {Click to show only this month below}}",
+    "description": "Last line of the tooltip of a point in the main chart. A click on the point limits the rest of the dashboard to that time; the chart keeps the whole period. unit is hour, day, week or month."
+  },
+  "metricsChart.focus": {
+    "defaultMessage": "Everything below shows only <b>{period}</b>.",
+    "description": "Line under the main chart after a click on one of its bars. period is that bar's time, such as “3 May” or “3 May, 14:00–15:00”; the part in <b> is darker."
   },
   "metricsChart.goal.hint": {
     "defaultMessage": "Visitors who reached this goal, and their share of all visitors.",
@@ -659,21 +671,25 @@
     "defaultMessage": "{value} <muted>{metric}</muted>",
     "description": "Tooltip of a point in the main chart. value is a number such as 1,204 or 1m 20s; metric is the name of the number as it follows a value, such as “visitors”; the part in <muted> is grey."
   },
+  "metricsChart.showAll": {
+    "defaultMessage": "Show the whole period below",
+    "description": "Button with an X beside the line under the main chart, and tooltip of the chosen time in its table: brings the rest of the dashboard back to the whole period."
+  },
   "metricsChart.showAs": {
     "defaultMessage": "Show as {form, select, chart {chart} other {table}}",
     "description": "Icon button next to the main chart that switches between the chart and a table of its numbers. form is chart or table."
   },
   "metricsChart.showOnly": {
-    "defaultMessage": "{unit, select, hour {Show only this hour} day {Show only this day} week {Show only this week} other {Show only this month}}",
-    "description": "Tooltip of a time in the table shown instead of the main chart; clicking it shows the whole dashboard for that time alone. unit is hour, day, week or month."
+    "defaultMessage": "{unit, select, hour {Show only this hour below} day {Show only this day below} week {Show only this week below} other {Show only this month below}}",
+    "description": "Tooltip of a time in the table shown instead of the main chart; clicking it limits the rest of the dashboard to that time, while the chart keeps the whole period. unit is hour, day, week or month."
   },
   "metricsChart.table.unit": {
     "defaultMessage": "{unit, select, minute {Minute} hour {Hour} day {Day} week {Week} other {Month}}",
     "description": "First column head of the table shown instead of the main chart. unit is minute, hour, day, week or month: one row per minute, hour, day, week or month."
   },
   "metricsChart.tapHint": {
-    "defaultMessage": "{unit, select, hour {Tap again to show only this hour} day {Tap again to show only this day} week {Tap again to show only this week} other {Tap again to show only this month}}",
-    "description": "Last line of the tooltip of a point in the main chart, on a touch screen. A second tap on the point shows the whole dashboard for that time alone. unit is hour, day, week or month."
+    "defaultMessage": "{unit, select, hour {Tap to show only this hour below} day {Tap to show only this day below} week {Tap to show only this week below} other {Tap to show only this month below}}",
+    "description": "Last line of the tooltip of a point in the main chart, on a touch screen. A tap on the point limits the rest of the dashboard to that time; the chart keeps the whole period. unit is hour, day, week or month."
   },
   "metricsChart.title": {
     "defaultMessage": "{metric} per {unit, select, hour {hour} day {day} week {week} other {month}}",

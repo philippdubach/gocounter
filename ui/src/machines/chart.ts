@@ -25,16 +25,11 @@ export function chartOf(measured: boolean, form: ChartForm = "chart"): Chart {
   return measured ? formState(form) : { state: "empty", form }
 }
 
-// A click on a point of the chart opens its period. On a touch screen the
-// first tap only shows the point's numbers, and a second tap on the same point
-// opens it. armed is the point tapped once.
-export function tapPoint(
-  armed: string | null,
-  start: string,
-  touch: boolean
-): { open: boolean; armed: string | null } {
-  if (!touch || armed === start) return { open: true, armed: null }
-  return { open: false, armed: start }
+// A click on a point of the chart shows its part of the period in the rest of
+// the dashboard, and a click on the point shown already brings back the whole
+// period. Both are keys of `at` in the address; null is the whole period.
+export function focusAfter(focus: string | null, clicked: string) {
+  return focus === clicked ? null : clicked
 }
 
 export function nextChart(now: Chart, event: ChartEvent): Chart {

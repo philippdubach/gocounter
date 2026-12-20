@@ -4,8 +4,11 @@ import test from "node:test"
 import {
   nameOf,
   pagesBy,
+  periodKey,
   pointPeriod,
+  readFocus,
   readPeriod,
+  stepKey,
   stepPeriod,
   unitsFor,
   type Filter,
@@ -63,8 +66,8 @@ import {
 } from "../src/machines/ignore.ts"
 import {
   chartOf,
+  focusAfter,
   nextChart,
-  tapPoint,
   type Chart,
 } from "../src/machines/chart.ts"
 import { termsContentOf } from "../src/machines/search-terms.ts"
@@ -521,11 +524,54 @@ test("a point of the chart opens its hour, day, week or month", () => {
   )
 })
 
-test("a touch screen opens a point with the second tap on it", () => {
-  assert.deepEqual(tapPoint(null, "a", false), { open: true, armed: null })
-  assert.deepEqual(tapPoint(null, "a", true), { open: false, armed: "a" })
-  assert.deepEqual(tapPoint("a", "b", true), { open: false, armed: "b" })
-  assert.deepEqual(tapPoint("b", "b", true), { open: true, armed: null })
+test("a click shows a point below, and a second click the whole period", () => {
+  assert.equal(focusAfter(null, "a"), "a")
+  assert.equal(focusAfter("a", "b"), "b")
+  assert.equal(focusAfter("b", "b"), null)
+})
+
+test("the point shown below is read from the address, and only within the period", () => {
+  const today = "2026-03-29"
+  const period = readPeriod(new URLSearchParams("days=30"), today, "30")
+  const focus = (at: string | null) => {
+    const f = readFocus(at, period, today, "30")
+    return f && [f.kind, f.from, f.to, f.kind === "hour" ? f.hour : null]
+  }
+  assert.deepEqual(focus("2026-03-10"), [
+    "range",
+    "2026-03-10",
+    "2026-03-10",
+    null,
+  ])
+  assert.deepEqual(focus("2026-03-09..2026-03-15"), [
+    "range",
+    "2026-03-09",
+    "2026-03-15",
+    null,
+  ])
+  assert.deepEqual(focus("2026-03-10T07"), [
+    "hour",
+    "2026-03-10",
+    "2026-03-10",
+    7,
+  ])
+  assert.equal(focus(null), null)
+  assert.equal(focus("yesterday"), null)
+  assert.equal(focus("2026-03-10T24"), null)
+  assert.equal(focus("2025-01-01"), null)
+  assert.equal(focus("2026-02-01..2026-03-10"), null)
+
+  for (const at of ["2026-03-10", "2026-03-09..2026-03-15", "2026-03-10T07"]) {
+    assert.equal(periodKey(readFocus(at, period, today, "30")!), at)
+  }
+  assert.equal(
+    stepKey({ kind: "range", from: "2026-03-10", to: "2026-03-10" }),
+    "2026-03-10"
+  )
+  assert.equal(
+    stepKey({ kind: "hour", day: "2026-03-10", hour: 7 }),
+    "2026-03-10T07"
+  )
 })
 
 test("a version is named with its browser, a region by its name", () => {

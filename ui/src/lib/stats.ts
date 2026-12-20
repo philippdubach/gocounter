@@ -1000,6 +1000,50 @@ export function pointPeriod(
   }
 }
 
+// How the address holds the part of the period that a point of the chart
+// stands for, in `at`: a day, two days joined by "..", or a day and an hour
+// such as 2026-05-03T14.
+export function stepKey(step: Step) {
+  switch (step.kind) {
+    case "preset":
+      return step.key
+    case "range":
+      return step.from === step.to ? step.from : `${step.from}..${step.to}`
+    case "hour":
+      return `${step.day}T${String(step.hour).padStart(2, "0")}`
+  }
+}
+
+export const periodKey = (p: Period) =>
+  p.kind === "hour"
+    ? stepKey({ kind: "hour", day: p.from, hour: p.hour })
+    : stepKey({ kind: "range", from: p.from, to: p.to })
+
+// The period that `at` names, if it lies inside the period shown.
+export function readFocus(
+  at: string | null,
+  period: Period,
+  today: string,
+  usual: PresetKey
+): Period | null {
+  const hour = /^(\d{4}-\d{2}-\d{2})T(\d{2})$/.exec(at ?? "")
+  const days = /^(\d{4}-\d{2}-\d{2})(?:\.\.(\d{4}-\d{2}-\d{2}))?$/.exec(
+    at ?? ""
+  )
+  let from, to, hh
+  if (hour && Number(hour[2]) < 24) [from, to, hh] = [hour[1], hour[1], hour[2]]
+  else if (days) [from, to] = [days[1], days[2] ?? days[1]]
+  else return null
+  const q = new URLSearchParams({ from, to })
+  if (hh) q.set("hour", String(Number(hh)))
+  const focus = readPeriod(q, today, usual)
+  return focus.kind !== "preset" &&
+    focus.from >= period.from &&
+    focus.to <= period.to
+    ? focus
+    : null
+}
+
 // An error whose text is for the person who looks.
 export class Told extends Error {}
 

@@ -247,7 +247,7 @@ stateDiagram-v2
 
 The main chart or its table. When nothing is measured it is `empty`, whatever form was chosen; the chosen form is remembered and comes back with the next metric that has values. The chart container carries the state in `data-state`.
 
-A click on a bar or point opens its hour, day, week or month as the period. On a touch screen `tapPoint` keeps the bar tapped first as `armed`: that tap only shows the tooltip, and a second tap on the same bar opens it.
+A click on a bar or point puts its hour, day, week or month into the address as `at`. The chart, the summary and the numbers above it keep the whole period; every other part of the dashboard loads a second answer for `at` alone. `focusAfter` takes `at` away again when the click is on the point shown already. A tap on a touch screen does the same as a click.
 
 ```mermaid
 stateDiagram-v2
@@ -302,8 +302,9 @@ These have no rules to break, so they stay plain values in their components. The
 | Goal kind | event or page, in the dialog | `goals.tsx` |
 | Appearance | light, dark or system | `theme-provider.tsx` |
 | Period | `preset` (moves with today), `range` (fixed days) or `hour` (one hour of a day) | `lib/stats.ts` |
+| Point shown below the chart | a `range` or `hour` inside the period, or none | `lib/stats.ts` (`readFocus`) |
 
-The address bar holds the site, period and filters, so the back button undoes a filter. Plain on/off switches, form fields and hover previews stay booleans or strings.
+The address bar holds the site, period, point shown and filters, so the back button undoes a filter. Plain on/off switches, form fields and hover previews stay booleans or strings.
 
 ## Tracking script: `ui/public/script.js`
 

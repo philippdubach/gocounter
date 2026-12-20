@@ -15,11 +15,13 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { showTheme } from "@/lib/colors"
 import { hiddenIn, partsIn } from "@/lib/parts"
 import { t } from "@/lib/i18n"
-import { locale } from "@/lib/stats"
+import { locale, type Period, type Stats } from "@/lib/stats"
+import { useAnswer } from "@/lib/use-answer"
 import { useReport } from "@/lib/use-report"
 import { useSession } from "@/lib/use-session"
 import { cn } from "@/lib/utils"
-import { useView } from "@/lib/view"
+import { statsURL, useView, type View } from "@/lib/view"
+import type { Answer } from "@/machines/answer"
 import { nextPalette } from "@/machines/palette"
 import { contentOf, type Loaded, type Report } from "@/machines/report"
 import type { Settings as Values, Viewer } from "@/machines/session"
@@ -101,6 +103,18 @@ function Dashboard({
   const view = useView(viewer.sites, viewer.settings.period, viewer.owner)
   const screen = view.screen
   const { report, retry } = useReport(view, onExpired)
+  // A point of the chart limits the other parts to its time, with an answer of
+  // their own; the summary and the chart keep the whole period.
+  const narrow: View | null = view.focus && {
+    ...view,
+    period: view.focus,
+    focus: null,
+    unit: null,
+  }
+  const { answer, retry: retryNarrow } = useAnswer<Stats>(
+    narrow && statsURL(narrow)
+  )
+  const below = narrow && { view: narrow, answer, retry: retryNarrow }
   const [palette, dispatchPalette] = useReducer(nextPalette, {
     state: "closed",
   })
@@ -167,6 +181,8 @@ function Dashboard({
           <Body
             report={report}
             retry={retry}
+            focus={view.focus}
+            below={below}
             owner={viewer.owner}
             settings={viewer.settings}
           />
@@ -177,14 +193,21 @@ function Dashboard({
   )
 }
 
+// The other parts while a point of the chart is chosen.
+type Below = { view: View; answer: Answer<Stats>; retry: () => void }
+
 function Body({
   report,
   retry,
+  focus,
+  below,
   owner,
   settings,
 }: {
   report: Report
   retry: () => void
+  focus: Period | null
+  below: Below | null
   owner: boolean
   settings: Values
 }) {
@@ -237,6 +260,8 @@ function Body({
           >
             <Content
               {...report.last}
+              focus={focus}
+              below={below}
               owner={owner}
               settings={settings}
               reload={retry}
@@ -257,15 +282,26 @@ const clock = (at: number) =>
 function Content({
   stats,
   view,
+  focus,
+  below,
   owner,
   settings,
   reload,
 }: Loaded & {
+  focus: Period | null
+  below: Below | null
   owner: boolean
   settings: Values
   reload: () => void
 }) {
   const props = { stats, view, owner, reload }
+  const answer = below?.answer
+  const data = answer && "data" in answer ? answer.data : null
+  // Until the first answer for the chosen point, the parts stay, dimmed.
+  const partProps =
+    below && data ? { ...props, stats: data, view: below.view } : props
+  const dim = answer !== undefined && answer.state !== "shown"
+  const failed = answer?.state === "failed" ? answer.message : null
   const onePage = view.filters.some(([dim]) => dim === "page")
   switch (contentOf({ stats, view })) {
     case "setup":
@@ -305,16 +341,44 @@ function Content({
                     )}
                   >
                     {key === "chart" ? (
-                      <MetricsChart
-                        {...props}
-                        style={settings.chart}
-                        gaps={settings.bars === "apart"}
-                      />
-                    ) : key === "pages" && onePage ? (
-                      // The summary already says what the list would.
-                      <ReadingCurve depth={stats.depth} />
-                    ) : (
-                      <PartPanel part={key} {...props} />
+                      <>
+                        <MetricsChart
+                          {...props}
+                          focus={focus}
+                          style={settings.chart}
+                          gaps={settings.bars === "apart"}
+                        />
+                        {failed && (
+                          <Failure
+                            message={t(
+                              {
+                                id: "app.focusFailed",
+                                defaultMessage:
+                                  "Could not load the chosen time. {reason}",
+                                description:
+                                  "Error line under the main chart after a click on one of its bars, beside a Try again button. reason is a sentence from the server, in English.",
+                              },
+                              { reason: failed }
+                            )}
+                            retry={below!.retry}
+                          />
+                        )}
+                      </>
+                    ) : failed ? null : (
+                      <div
+                        className={
+                          dim
+                            ? "opacity-50 transition-opacity delay-150"
+                            : undefined
+                        }
+                      >
+                        {key === "pages" && onePage ? (
+                          // The summary already says what the list would.
+                          <ReadingCurve depth={partProps.stats.depth} />
+                        ) : (
+                          <PartPanel part={key} {...partProps} />
+                        )}
+                      </div>
                     )}
                   </div>
                 ))}

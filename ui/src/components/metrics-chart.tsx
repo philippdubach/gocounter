@@ -4,6 +4,7 @@ import {
   ChartSplineIcon,
   ChevronDownIcon,
   TableIcon,
+  XIcon,
 } from "lucide-react"
 import {
   Area,
@@ -11,6 +12,7 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  Cell,
   ReferenceLine,
   usePlotArea,
   useXAxisInverseDataSnapScale,
@@ -54,16 +56,19 @@ import {
   metrics,
   pointLabel,
   pointPeriod,
+  periodKey,
   pointsOf,
   share,
+  stepKey,
   unitsFor,
   type Metric,
   type MetricKey,
+  type Period,
   type Stats,
   type Unit,
 } from "@/lib/stats"
 import type { View } from "@/lib/view"
-import { chartOf, nextChart, tapPoint } from "@/machines/chart"
+import { chartOf, focusAfter, nextChart } from "@/machines/chart"
 import type { Settings } from "@/machines/session"
 
 // The goal that is open joins the numbers every site has.
@@ -98,6 +103,7 @@ const pointOf = (day: string, stats: Stats) =>
 export function MetricsChart({
   stats,
   view,
+  focus,
   owner,
   style,
   gaps,
@@ -105,6 +111,7 @@ export function MetricsChart({
 }: {
   stats: Stats
   view: View
+  focus: Period | null // Of the address now; view is the one stats is for.
   owner: boolean
   style: Settings["chart"]
   gaps: boolean // Between bars, which then have round tops.
@@ -142,18 +149,22 @@ export function MetricsChart({
   const Chart = bars ? BarChart : AreaChart
   const ChartIcon = bars ? ChartColumnIcon : ChartSplineIcon
 
-  // A point opens the period it stands for.
-  const [armed, setArmed] = useState<string | null>(null)
+  // A point limits the rest of the dashboard to its part of the period.
   const pointAt = useRef<PointAt>(undefined)
   const touch = () => matchMedia("(hover: none)").matches
   const periodOf = (start: string) => pointPeriod(start, unit, view.period)
-  function open(start: string) {
-    const to = periodOf(start)
-    if (!to) return
-    // A day and its first hour start at the same time.
-    const tap = tapPoint(armed, `${unit} ${start}`, touch())
-    setArmed(tap.armed)
-    if (tap.open) view.setPeriod(to)
+  const keyOf = (start: string) => {
+    const step = periodOf(start)
+    return step && stepKey(step)
+  }
+  const focusKey = focus && periodKey(focus)
+  const focused = focusKey
+    ? points.find((p) => keyOf(p.start) === focusKey)?.start
+    : undefined
+  function choose(start: string) {
+    const step = periodOf(start)
+    if (!step) return
+    view.setFocus(focusAfter(focusKey, stepKey(step)) === null ? null : step)
   }
 
   return (
@@ -283,9 +294,12 @@ export function MetricsChart({
                       {periodOf(p.start) ? (
                         <button
                           type="button"
-                          title={showOnly(unit)}
-                          className="rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
-                          onClick={() => view.setPeriod(periodOf(p.start)!)}
+                          title={
+                            p.start === focused ? showAll() : showOnly(unit)
+                          }
+                          aria-pressed={p.start === focused}
+                          className="rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 aria-pressed:font-semibold"
+                          onClick={() => choose(p.start)}
                         >
                           {pointLabel(p.start, unit, true)}
                         </button>
@@ -326,14 +340,15 @@ export function MetricsChart({
               )}
               style={unit === "minute" ? undefined : { cursor: "pointer" }}
               onClick={(_, e) => {
-                // A double click opens one period, not two in a row.
+                // A double click chooses the point once; a second time would
+                // bring back the whole period.
                 if (e.detail > 1 && !touch()) return
                 const box = e.currentTarget.getBoundingClientRect()
                 const start = pointAt.current?.(
                   e.clientX - box.left,
                   e.clientY - box.top
                 )
-                if (start) open(start)
+                if (start) choose(start)
               }}
             >
               <FindPoint
@@ -369,6 +384,14 @@ export function MetricsChart({
                   strokeDasharray="3 3"
                 />
               ))}
+              {/* Many bars are too thin to tell the chosen one by its colour. */}
+              {focused && (!bars || points.length > 60) && (
+                <ReferenceLine
+                  x={focused}
+                  stroke="var(--foreground)"
+                  strokeWidth={2}
+                />
+              )}
               <ChartTooltip
                 cursor={
                   bars
@@ -412,7 +435,9 @@ export function MetricsChart({
                           ))}
                           {periodOf(start) && (
                             <p className="font-normal text-muted-foreground">
-                              {openHint(unit, touch())}
+                              {start === focused
+                                ? againHint(touch())
+                                : chooseHint(unit, touch())}
                             </p>
                           )}
                         </>
@@ -430,7 +455,14 @@ export function MetricsChart({
                   // A single visitor stays visible next to thousands.
                   minPointSize={(v) => (v ? 2 : 0)}
                   isAnimationActive={false}
-                />
+                >
+                  {points.map((p) => (
+                    <Cell
+                      key={p.start}
+                      fillOpacity={focused && p.start !== focused ? 0.3 : 1}
+                    />
+                  ))}
+                </Bar>
               ) : (
                 <Area
                   dataKey="value"
@@ -451,6 +483,38 @@ export function MetricsChart({
               )}
             </Chart>
           </ChartContainer>
+        )}
+        {focus && (
+          <p className="mt-2 flex items-center gap-1 text-sm text-muted-foreground">
+            <span>
+              {t(
+                {
+                  id: "metricsChart.focus",
+                  defaultMessage:
+                    "Everything below shows only <b>{period}</b>.",
+                  description:
+                    "Line under the main chart after a click on one of its bars. period is that bar's time, such as “3 May” or “3 May, 14:00–15:00”; the part in <b> is darker.",
+                },
+                {
+                  period: focus.label,
+                  b: (chunks: ReactNode[]) => (
+                    <span className="font-medium text-foreground">
+                      {chunks}
+                    </span>
+                  ),
+                }
+              )}
+            </span>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label={showAll()}
+              title={showAll()}
+              onClick={() => view.setFocus(null)}
+            >
+              <XIcon />
+            </Button>
+          </p>
         )}
         {owner && (
           <Notes
@@ -504,24 +568,32 @@ const showOnly = (unit: Unit) =>
     {
       id: "metricsChart.showOnly",
       defaultMessage:
-        "{unit, select, hour {Show only this hour} day {Show only this day} week {Show only this week} other {Show only this month}}",
+        "{unit, select, hour {Show only this hour below} day {Show only this day below} week {Show only this week below} other {Show only this month below}}",
       description:
-        "Tooltip of a time in the table shown instead of the main chart; clicking it shows the whole dashboard for that time alone. unit is hour, day, week or month.",
+        "Tooltip of a time in the table shown instead of the main chart; clicking it limits the rest of the dashboard to that time, while the chart keeps the whole period. unit is hour, day, week or month.",
     },
     { unit }
   )
 
+const showAll = () =>
+  t({
+    id: "metricsChart.showAll",
+    defaultMessage: "Show the whole period below",
+    description:
+      "Button with an X beside the line under the main chart, and tooltip of the chosen time in its table: brings the rest of the dashboard back to the whole period.",
+  })
+
 // Under the numbers of a point of the chart, on a screen with a mouse or with
 // touch.
-const openHint = (unit: Unit, touch: boolean) =>
+const chooseHint = (unit: Unit, touch: boolean) =>
   touch
     ? t(
         {
           id: "metricsChart.tapHint",
           defaultMessage:
-            "{unit, select, hour {Tap again to show only this hour} day {Tap again to show only this day} week {Tap again to show only this week} other {Tap again to show only this month}}",
+            "{unit, select, hour {Tap to show only this hour below} day {Tap to show only this day below} week {Tap to show only this week below} other {Tap to show only this month below}}",
           description:
-            "Last line of the tooltip of a point in the main chart, on a touch screen. A second tap on the point shows the whole dashboard for that time alone. unit is hour, day, week or month.",
+            "Last line of the tooltip of a point in the main chart, on a touch screen. A tap on the point limits the rest of the dashboard to that time; the chart keeps the whole period. unit is hour, day, week or month.",
         },
         { unit }
       )
@@ -529,12 +601,25 @@ const openHint = (unit: Unit, touch: boolean) =>
         {
           id: "metricsChart.clickHint",
           defaultMessage:
-            "{unit, select, hour {Click to show only this hour} day {Click to show only this day} week {Click to show only this week} other {Click to show only this month}}",
+            "{unit, select, hour {Click to show only this hour below} day {Click to show only this day below} week {Click to show only this week below} other {Click to show only this month below}}",
           description:
-            "Last line of the tooltip of a point in the main chart. A click on the point shows the whole dashboard for that time alone. unit is hour, day, week or month.",
+            "Last line of the tooltip of a point in the main chart. A click on the point limits the rest of the dashboard to that time; the chart keeps the whole period. unit is hour, day, week or month.",
         },
         { unit }
       )
+
+// Under the numbers of the point chosen already.
+const againHint = (touch: boolean) =>
+  t(
+    {
+      id: "metricsChart.againHint",
+      defaultMessage:
+        "{touch, select, yes {Tap again to show the whole period below} other {Click again to show the whole period below}}",
+      description:
+        "Last line of the tooltip of the point of the main chart that was clicked: another click brings the rest of the dashboard back to the whole period. touch is yes on a touch screen.",
+    },
+    { touch: touch ? "yes" : "no" }
+  )
 
 const unitName = (unit: Unit) =>
   t(

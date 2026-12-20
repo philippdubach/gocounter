@@ -4,7 +4,9 @@ import {
   detailOf,
   filterKeys,
   isField,
+  readFocus,
   readPeriod,
+  stepKey,
   ymd,
   type Filter,
   type FilterKey,
@@ -30,6 +32,7 @@ function subscribe(fn: () => void) {
 export type View = {
   site: string
   period: Period
+  focus: Period | null // The part of it shown below the chart, from a point.
   today: string // Of the browser, as YYYY-MM-DD.
   unit: string | null // Of the chart; without one the server chooses.
   goal: string | null // Its id; without one the server takes the first.
@@ -42,7 +45,8 @@ export type View = {
   setPreset: (key: PresetKey) => void
   clearPeriod: () => void // Back to the one from the settings.
   setDates: (from: string, to: string) => void
-  setPeriod: (to: Step) => void // Such as the one behind a point of the chart.
+  setPeriod: (to: Step) => void
+  setFocus: (to: Step | null) => void // null shows the whole period again.
   step: (to: Step) => void // To the period before or after.
   setUnit: (unit: Unit) => void
   setGoal: (id: string) => void
@@ -94,7 +98,7 @@ const dropFilters = (q: URLSearchParams) =>
 
 const dropPeriod = (q: URLSearchParams) =>
   // The unit was chosen for the old period.
-  ["days", "from", "to", "hour", "unit"].forEach((k) => q.delete(k))
+  ["days", "from", "to", "hour", "unit", "at"].forEach((k) => q.delete(k))
 
 function setStep(q: URLSearchParams, to: Step) {
   switch (to.kind) {
@@ -158,7 +162,14 @@ const actions = {
       setStep(q, to)
       if (unit) q.set("unit", unit)
     }),
-  setUnit: (unit: Unit) => go((q) => q.set("unit", unit)),
+  setFocus: (to: Step | null) =>
+    go((q) => (to ? q.set("at", stepKey(to)) : q.delete("at"))),
+  // The points change, so none of them is chosen any more.
+  setUnit: (unit: Unit) =>
+    go((q) => {
+      q.set("unit", unit)
+      q.delete("at")
+    }),
   setGoal: (id: string) => go((q) => q.set("goal", id)),
   setFilter: (key: FilterKey, value: string) => {
     go((q) => {
@@ -186,9 +197,11 @@ export function useView(
   return useMemo(() => {
     const q = new URLSearchParams(search)
     const site = q.get("site")
+    const period = readPeriod(q, today, usual)
     return {
       site: site && sites.includes(site) ? site : sites[0],
-      period: readPeriod(q, today, usual),
+      period,
+      focus: readFocus(q.get("at"), period, today, usual),
       today,
       unit: q.get("unit"),
       screen: screenOf(search, owner).state,
