@@ -60,7 +60,7 @@ func Demo(out string, now time.Time, r, c string) error {
 	if err := os.MkdirAll(out, 0o755); err != nil {
 		return err
 	}
-	crawl := &demoCrawl{h: app.routes(in), out: out, today: now.Truncate(24 * time.Hour)}
+	crawl := &demoCrawl{h: app.routes(in), out: out, now: now, today: now.Truncate(24 * time.Hour), opened: map[string]bool{}}
 	if err := crawl.signIn(); err != nil {
 		return err
 	}
@@ -362,11 +362,12 @@ func demoEvent(view Event, name, detail string, ts time.Time) []driver.Value {
 
 // demoCrawl asks the handlers as the signed-in owner and keeps their answers.
 type demoCrawl struct {
-	h      http.Handler
-	cookie []*http.Cookie
-	out    string
-	today  time.Time
-	files  int
+	h          http.Handler
+	cookie     []*http.Cookie
+	out        string
+	now, today time.Time
+	files      int
+	opened     map[string]bool // Periods behind the points of charts, asked for once.
 }
 
 func (c *demoCrawl) signIn() error {
@@ -402,6 +403,12 @@ func (c *demoCrawl) save(path string, q url.Values, body []byte) {
 
 func (c *demoCrawl) day(back int) string { return c.today.AddDate(0, 0, back).Format(time.DateOnly) }
 
+// back is the number of days from today to day, the opposite of c.day.
+func (c *demoCrawl) back(day string) int {
+	t, _ := time.Parse(time.DateOnly, day)
+	return int(t.Sub(c.today).Hours() / 24)
+}
+
 func (c *demoCrawl) stats(from, to int, extra ...string) *Stats {
 	q := url.Values{"site": {DemoSite}, "tz": {"UTC"}}
 	if from == 1 { // The last 24 hours.
@@ -418,6 +425,50 @@ func (c *demoCrawl) stats(from, to int, extra ...string) *Stats {
 		return nil
 	}
 	return &st
+}
+
+// open asks for the periods that a click on a point of a chart opens, as
+// pointPeriod in ui/src/lib/stats.ts finds them: the hours of the last 30
+// days, the period that the dashboard opens with, and the weeks and months of
+// the latest periods, cut to the period from to. The days are among the spans
+// of all.
+func (c *demoCrawl) open(st *Stats, from, to string, latest bool) {
+	for _, p := range st.Series {
+		start, err := time.Parse("2006-01-02T15:04:05", p.Start)
+		// The page may stay open into the next hour.
+		if err != nil || start.After(c.now.Add(time.Hour)) {
+			continue
+		}
+		day := start.Format(time.DateOnly)
+		q := url.Values{"site": {DemoSite}, "tz": {"UTC"}, "from": {day}, "to": {day}}
+		switch st.Unit {
+		case "hour":
+			if start.Before(c.today.AddDate(0, 0, -29)) {
+				continue
+			}
+			q.Set("hour", strconv.Itoa(start.Hour()))
+		case "week", "month":
+			if !latest {
+				continue
+			}
+			end := start.AddDate(0, 0, 6)
+			if st.Unit == "month" {
+				end = start.AddDate(0, 1, -1)
+			}
+			q.Set("from", max(day, from))
+			q.Set("to", min(end.Format(time.DateOnly), to))
+		default:
+			continue
+		}
+		if key := q.Encode(); !c.opened[key] {
+			c.opened[key] = true
+			c.get("/api/stats", q)
+			// An hour shows the search terms of its day, which all asks for.
+			if st.Unit != "hour" {
+				c.search(c.back(q.Get("from")), c.back(q.Get("to")), &Stats{})
+			}
+		}
+	}
 }
 
 func (c *demoCrawl) all() error {
@@ -445,13 +496,18 @@ func (c *demoCrawl) all() error {
 			return fmt.Errorf("demo: no answer for %d to %d", s.from, s.to)
 		}
 		if i >= 20 && s.from != 1 {
+			// Search terms without a filter, as when a day of the chart opens.
+			c.search(s.from, s.to, &Stats{})
 			continue
 		}
 		if i%4 == 0 {
 			latest = st
 		}
+		c.open(st, c.day(s.from), c.day(s.to), i%4 == 0)
 		for _, unit := range []string{"hour", "day", "week", "month"} {
-			c.stats(s.from, s.to, "unit", unit)
+			if st := c.stats(s.from, s.to, "unit", unit); st != nil {
+				c.open(st, c.day(s.from), c.day(s.to), i%4 == 0)
+			}
 		}
 		for _, g := range st.Goals {
 			c.stats(s.from, s.to, "goal", g.ID)
@@ -502,6 +558,8 @@ var demoTerms = []demoTerm{
 	{"test your backups", "/posts/backups", 2}, {"field notes blog", "/", 2}, {"state machine button react", "/posts/state-machines-ui", 2},
 }
 
+// search saves the search terms of a period, and of each page and country in
+// st. An empty st leaves those out.
 func (c *demoCrawl) search(from, to int, st *Stats) {
 	if from == 1 {
 		return // The search terms have no last 24 hours.

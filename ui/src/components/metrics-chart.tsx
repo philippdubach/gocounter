@@ -1,4 +1,4 @@
-import { useReducer, useState, type ReactNode } from "react"
+import { useEffect, useReducer, useRef, useState, type ReactNode } from "react"
 import {
   ChartColumnIcon,
   ChartSplineIcon,
@@ -12,6 +12,8 @@ import {
   BarChart,
   CartesianGrid,
   ReferenceLine,
+  usePlotArea,
+  useXAxisInverseDataSnapScale,
   XAxis,
   YAxis,
 } from "recharts"
@@ -51,6 +53,7 @@ import {
   count,
   metrics,
   pointLabel,
+  pointPeriod,
   pointsOf,
   share,
   unitsFor,
@@ -60,7 +63,7 @@ import {
   type Unit,
 } from "@/lib/stats"
 import type { View } from "@/lib/view"
-import { chartOf, nextChart } from "@/machines/chart"
+import { chartOf, nextChart, tapPoint } from "@/machines/chart"
 import type { Settings } from "@/machines/session"
 
 // The goal that is open joins the numbers every site has.
@@ -116,9 +119,9 @@ export function MetricsChart({
   const goal = stats.goals.find((g) => g.id === stats.goal)
   const marks = new Map<string, string[]>()
   for (const n of stats.notes) {
-    // Hours of one day: the note is at its first.
+    // Hours or minutes of one day: the note is at its first.
     const at =
-      unit === "hour"
+      unit === "hour" || unit === "minute"
         ? (stats.series.find((p) => p.start.startsWith(n.day))?.start ?? "")
         : pointOf(n.day, stats)
     marks.set(at, [...(marks.get(at) ?? []), n.text])
@@ -138,6 +141,20 @@ export function MetricsChart({
   const bars = style === "bars"
   const Chart = bars ? BarChart : AreaChart
   const ChartIcon = bars ? ChartColumnIcon : ChartSplineIcon
+
+  // A point opens the period it stands for.
+  const [armed, setArmed] = useState<string | null>(null)
+  const pointAt = useRef<PointAt>(undefined)
+  const touch = () => matchMedia("(hover: none)").matches
+  const periodOf = (start: string) => pointPeriod(start, unit, view.period)
+  function open(start: string) {
+    const to = periodOf(start)
+    if (!to) return
+    // A day and its first hour start at the same time.
+    const tap = tapPoint(armed, `${unit} ${start}`, touch())
+    setArmed(tap.armed)
+    if (tap.open) view.setPeriod(to)
+  }
 
   return (
     <Tabs
@@ -247,9 +264,9 @@ export function MetricsChart({
                       {
                         id: "metricsChart.table.unit",
                         defaultMessage:
-                          "{unit, select, hour {Hour} day {Day} week {Week} other {Month}}",
+                          "{unit, select, minute {Minute} hour {Hour} day {Day} week {Week} other {Month}}",
                         description:
-                          "First column head of the table shown instead of the main chart. unit is hour, day, week or month: one row per hour, day, week or month.",
+                          "First column head of the table shown instead of the main chart. unit is minute, hour, day, week or month: one row per minute, hour, day, week or month.",
                       },
                       { unit }
                     )}
@@ -263,7 +280,18 @@ export function MetricsChart({
                 {measured.map((p) => (
                   <TableRow key={p.start}>
                     <TableCell className="px-0 py-1.5">
-                      {pointLabel(p.start, unit, true)}
+                      {periodOf(p.start) ? (
+                        <button
+                          type="button"
+                          title={showOnly(unit)}
+                          className="rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+                          onClick={() => view.setPeriod(periodOf(p.start)!)}
+                        >
+                          {pointLabel(p.start, unit, true)}
+                        </button>
+                      ) : (
+                        pointLabel(p.start, unit, true)
+                      )}
                     </TableCell>
                     <TableCell className="px-0 py-1.5 text-end tabular-nums">
                       {metric.format(p.value!)}
@@ -279,6 +307,10 @@ export function MetricsChart({
             className="aspect-auto h-40 w-full sm:h-56"
           >
             <Chart
+              // Recharts keeps the point picked last, even when the chart shows
+              // another period, and would show its tooltip with the numbers of
+              // the point now in that place until the pointer moves.
+              key={`${unit} ${points[0]?.start}`}
               barCategoryGap={gaps ? "10%" : 0}
               data={points}
               margin={{ top: 8, right: 8, bottom: 0, left: 0 }}
@@ -286,13 +318,29 @@ export function MetricsChart({
                 {
                   id: "metricsChart.title",
                   defaultMessage:
-                    "{metric} per {unit, select, hour {hour} day {day} week {week} other {month}}",
+                    "{metric} per {unit, select, minute {minute} hour {hour} day {day} week {week} other {month}}",
                   description:
-                    "Title of the main chart, for screen readers. metric is a name such as “Visitors” or “Reading time”; unit is hour, day, week or month.",
+                    "Title of the main chart, for screen readers. metric is a name such as “Visitors” or “Reading time”; unit is minute, hour, day, week or month.",
                 },
                 { metric: metric.label, unit }
               )}
+              style={unit === "minute" ? undefined : { cursor: "pointer" }}
+              onClick={(_, e) => {
+                // A double click opens one period, not two in a row.
+                if (e.detail > 1 && !touch()) return
+                const box = e.currentTarget.getBoundingClientRect()
+                const start = pointAt.current?.(
+                  e.clientX - box.left,
+                  e.clientY - box.top
+                )
+                if (start) open(start)
+              }}
             >
+              <FindPoint
+                found={(at) => {
+                  pointAt.current = at
+                }}
+              />
               <CartesianGrid vertical={false} />
               <XAxis
                 dataKey="start"
@@ -362,6 +410,11 @@ export function MetricsChart({
                               {text}
                             </p>
                           ))}
+                          {periodOf(start) && (
+                            <p className="font-normal text-muted-foreground">
+                              {openHint(unit, touch())}
+                            </p>
+                          )}
                         </>
                       )
                     }}
@@ -412,6 +465,29 @@ export function MetricsChart({
   )
 }
 
+// The start of the point at a place in the chart, if the place is in the plot.
+type PointAt = (x: number, y: number) => string | undefined
+
+// Recharts tells onClick the point under the last hover, and on a phone a tap
+// moves that one frame after the click. This finds the point under the click.
+function FindPoint({ found }: { found: (at: PointAt) => void }) {
+  const startAt = useXAxisInverseDataSnapScale()
+  const plot = usePlotArea()
+  useEffect(() =>
+    found((x, y) =>
+      startAt &&
+      plot &&
+      x >= plot.x &&
+      x <= plot.x + plot.width &&
+      y >= plot.y &&
+      y <= plot.y + plot.height
+        ? String(startAt(x))
+        : undefined
+    )
+  )
+  return null
+}
+
 const showAs = (form: "chart" | "table") =>
   t(
     {
@@ -422,6 +498,43 @@ const showAs = (form: "chart" | "table") =>
     },
     { form }
   )
+
+const showOnly = (unit: Unit) =>
+  t(
+    {
+      id: "metricsChart.showOnly",
+      defaultMessage:
+        "{unit, select, hour {Show only this hour} day {Show only this day} week {Show only this week} other {Show only this month}}",
+      description:
+        "Tooltip of a time in the table shown instead of the main chart; clicking it shows the whole dashboard for that time alone. unit is hour, day, week or month.",
+    },
+    { unit }
+  )
+
+// Under the numbers of a point of the chart, on a screen with a mouse or with
+// touch.
+const openHint = (unit: Unit, touch: boolean) =>
+  touch
+    ? t(
+        {
+          id: "metricsChart.tapHint",
+          defaultMessage:
+            "{unit, select, hour {Tap again to show only this hour} day {Tap again to show only this day} week {Tap again to show only this week} other {Tap again to show only this month}}",
+          description:
+            "Last line of the tooltip of a point in the main chart, on a touch screen. A second tap on the point shows the whole dashboard for that time alone. unit is hour, day, week or month.",
+        },
+        { unit }
+      )
+    : t(
+        {
+          id: "metricsChart.clickHint",
+          defaultMessage:
+            "{unit, select, hour {Click to show only this hour} day {Click to show only this day} week {Click to show only this week} other {Click to show only this month}}",
+          description:
+            "Last line of the tooltip of a point in the main chart. A click on the point shows the whole dashboard for that time alone. unit is hour, day, week or month.",
+        },
+        { unit }
+      )
 
 const unitName = (unit: Unit) =>
   t(

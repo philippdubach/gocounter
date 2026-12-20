@@ -157,6 +157,17 @@ func TestIndexAgrees(t *testing.T) {
 		if r.IntN(6) == 0 {
 			q.Start, q.FullEnd = lastDay(now.In(loc))
 			q.End, q.PrevStart, q.Unit = now, q.Start.Add(-24*time.Hour), "hour"
+		} else if r.IntN(5) == 0 {
+			// One hour, by the minute; one of today's may not have begun.
+			q.Start = time.Date(today.Year(), today.Month(), today.Day(), r.IntN(24), 0, 0, 0, loc)
+			q.FullEnd, q.PrevStart = q.Start.Add(time.Hour), q.Start.Add(-time.Hour)
+			q.End = q.FullEnd
+			if q.End.After(now) {
+				q.End = now
+			}
+			if q.End.Before(q.Start) {
+				q.End = q.Start
+			}
 		}
 		q.PrevEnd = q.PrevStart.Add(q.End.Sub(q.Start))
 		values := map[string][]string{"page": {"/a", "/shop/x", "/none"}, "event": {"signup", "Download"}, "ref": {"", "example.org/x"},

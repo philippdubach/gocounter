@@ -116,35 +116,49 @@ export function PeriodPicker({ view }: { view: View }) {
   )
 }
 
-// Goes to the same number of days just before or after the period. The last
-// 24 hours have no such step, so they show no arrows.
+// Goes to the same number of days just before or after the period, or from an
+// hour to the next. The last 24 hours have no such step, so they show no arrows.
 function StepButton({ view, way }: { view: View; way: "back" | "next" }) {
   const { period } = view
   if (period.kind === "preset" && period.key === "24h") return null
   const to = stepPeriod(period, view.today, way)
   const days = daysIn(period)
   const label =
-    way === "back"
-      ? t(
-          {
-            id: "periodPicker.back",
-            defaultMessage:
-              "{days, plural, one {The day before} other {The # days before}}",
+    period.kind === "hour"
+      ? way === "back"
+        ? t({
+            id: "periodPicker.hourBefore",
+            defaultMessage: "The hour before",
             description:
-              "Button with a left arrow beside the period in the top bar. It shows as many days as the period has, just before it. days is that number.",
-          },
-          { days }
-        )
-      : t(
-          {
-            id: "periodPicker.next",
-            defaultMessage:
-              "{days, plural, one {The day after} other {The # days after}}",
+              "Button with a left arrow beside the period in the top bar when the dashboard shows one hour. It shows the hour just before.",
+          })
+        : t({
+            id: "periodPicker.hourAfter",
+            defaultMessage: "The hour after",
             description:
-              "Button with a right arrow beside the period in the top bar. It shows as many days as the period has, just after it, but never past today. days is that number.",
-          },
-          { days }
-        )
+              "Button with a right arrow beside the period in the top bar when the dashboard shows one hour. It shows the hour just after, but never one that has not begun.",
+          })
+      : way === "back"
+        ? t(
+            {
+              id: "periodPicker.back",
+              defaultMessage:
+                "{days, plural, one {The day before} other {The # days before}}",
+              description:
+                "Button with a left arrow beside the period in the top bar. It shows as many days as the period has, just before it. days is that number.",
+            },
+            { days }
+          )
+        : t(
+            {
+              id: "periodPicker.next",
+              defaultMessage:
+                "{days, plural, one {The day after} other {The # days after}}",
+              description:
+                "Button with a right arrow beside the period in the top bar. It shows as many days as the period has, just after it, but never past today. days is that number.",
+            },
+            { days }
+          )
   const Icon = way === "back" ? ChevronLeftIcon : ChevronRightIcon
   return (
     <Button

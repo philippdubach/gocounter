@@ -4,6 +4,7 @@ import test from "node:test"
 import {
   nameOf,
   pagesBy,
+  pointPeriod,
   readPeriod,
   stepPeriod,
   unitsFor,
@@ -11,6 +12,7 @@ import {
   type PresetKey,
   type Row,
   type Stats,
+  type Unit,
 } from "../src/lib/stats.ts"
 import {
   hiddenIn,
@@ -59,7 +61,12 @@ import {
   type IgnoreChange,
   type IgnoreChangeEvent,
 } from "../src/machines/ignore.ts"
-import { chartOf, nextChart, type Chart } from "../src/machines/chart.ts"
+import {
+  chartOf,
+  nextChart,
+  tapPoint,
+  type Chart,
+} from "../src/machines/chart.ts"
 import { termsContentOf } from "../src/machines/search-terms.ts"
 import { nextCompare, placesOf, type Compare } from "../src/machines/compare.ts"
 import { screenOf } from "../src/machines/screen.ts"
@@ -431,6 +438,94 @@ test("a step goes as many days back or ahead, and never past today", () => {
   )
   assert.equal(step("days=24h", "back"), null, "counted by the hour")
   assert.equal(step("days=24h", "next"), null)
+})
+
+test("one hour of a day is a period of its own, by the minute", () => {
+  const read = (search: string) =>
+    readPeriod(new URLSearchParams(search), "2026-03-29", "30")
+  const hour = read("from=2026-03-29&to=2026-03-29&hour=14")
+  assert.equal(hour.kind, "hour")
+  assert.equal(hour.kind === "hour" && hour.hour, 14)
+  assert.equal(hour.from, "2026-03-29")
+  assert.equal(hour.before, "the hour before")
+  assert.deepEqual(unitsFor(hour), ["minute"])
+  assert.equal(read("from=2026-03-28&to=2026-03-29&hour=14").kind, "range")
+  assert.equal(read("from=2026-03-29&to=2026-03-29&hour=24").kind, "range")
+})
+
+test("an hour steps to the one before or after, also where the clock changes", () => {
+  const tz = process.env.TZ
+  process.env.TZ = "Europe/Zurich"
+  try {
+    const now = new Date("2026-10-25T10:30:00")
+    const step = (day: string, hour: number, way: "back" | "next") =>
+      stepPeriod(
+        readPeriod(
+          new URLSearchParams(`from=${day}&to=${day}&hour=${hour}`),
+          "2026-10-25",
+          "30"
+        ),
+        "2026-10-25",
+        way,
+        now
+      )
+    const at = (day: string, hour: number) => ({ kind: "hour", day, hour })
+    assert.deepEqual(step("2026-10-25", 0, "back"), at("2026-10-24", 23))
+    assert.deepEqual(step("2026-10-24", 23, "next"), at("2026-10-25", 0))
+    assert.equal(step("2026-10-25", 10, "next"), null, "11:00 has not begun")
+    assert.deepEqual(step("2026-10-25", 2, "next"), at("2026-10-25", 3))
+    assert.deepEqual(step("2026-10-25", 3, "back"), at("2026-10-25", 2))
+    assert.deepEqual(step("2026-10-25", 2, "back"), at("2026-10-25", 1))
+    assert.deepEqual(step("2026-03-29", 1, "next"), at("2026-03-29", 3))
+    assert.deepEqual(step("2026-03-29", 3, "back"), at("2026-03-29", 1))
+  } finally {
+    if (tz === undefined) delete process.env.TZ
+    else process.env.TZ = tz
+  }
+})
+
+test("a point of the chart opens its hour, day, week or month", () => {
+  const now = new Date("2026-03-29T10:30:00")
+  const period = { from: "2026-02-10", to: "2026-03-29" }
+  const open = (start: string, unit: Unit) =>
+    pointPeriod(start, unit, period, now)
+  const range = (from: string, to: string) => ({ kind: "range", from, to })
+  assert.deepEqual(open("2026-03-29T10:00:00", "hour"), {
+    kind: "hour",
+    day: "2026-03-29",
+    hour: 10,
+  })
+  assert.equal(open("2026-03-29T11:00:00", "hour"), null, "not begun")
+  assert.equal(open("2026-03-29T10:15:00", "minute"), null)
+  assert.deepEqual(
+    open("2026-03-02T00:00:00", "day"),
+    range("2026-03-02", "2026-03-02")
+  )
+  assert.deepEqual(
+    open("2026-02-09T00:00:00", "week"),
+    range("2026-02-10", "2026-02-15"),
+    "cut to the first day of the period"
+  )
+  assert.deepEqual(
+    open("2026-03-23T00:00:00", "week"),
+    range("2026-03-23", "2026-03-29"),
+    "and to its last"
+  )
+  assert.deepEqual(
+    open("2026-02-01T00:00:00", "month"),
+    range("2026-02-10", "2026-02-28")
+  )
+  assert.deepEqual(
+    open("2026-03-01T00:00:00", "month"),
+    range("2026-03-01", "2026-03-29")
+  )
+})
+
+test("a touch screen opens a point with the second tap on it", () => {
+  assert.deepEqual(tapPoint(null, "a", false), { open: true, armed: null })
+  assert.deepEqual(tapPoint(null, "a", true), { open: false, armed: "a" })
+  assert.deepEqual(tapPoint("a", "b", true), { open: false, armed: "b" })
+  assert.deepEqual(tapPoint("b", "b", true), { open: true, armed: null })
 })
 
 test("a version is named with its browser, a region by its name", () => {

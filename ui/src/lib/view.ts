@@ -42,6 +42,7 @@ export type View = {
   setPreset: (key: PresetKey) => void
   clearPeriod: () => void // Back to the one from the settings.
   setDates: (from: string, to: string) => void
+  setPeriod: (to: Step) => void // Such as the one behind a point of the chart.
   step: (to: Step) => void // To the period before or after.
   setUnit: (unit: Unit) => void
   setGoal: (id: string) => void
@@ -93,7 +94,23 @@ const dropFilters = (q: URLSearchParams) =>
 
 const dropPeriod = (q: URLSearchParams) =>
   // The unit was chosen for the old period.
-  ["days", "from", "to", "unit"].forEach((k) => q.delete(k))
+  ["days", "from", "to", "hour", "unit"].forEach((k) => q.delete(k))
+
+function setStep(q: URLSearchParams, to: Step) {
+  switch (to.kind) {
+    case "preset":
+      q.set("days", to.key)
+      break
+    case "range":
+      q.set("from", to.from)
+      q.set("to", to.to)
+      break
+    case "hour":
+      q.set("from", to.day)
+      q.set("to", to.day)
+      q.set("hour", String(to.hour))
+  }
+}
 
 const actions = {
   home: () => {
@@ -127,16 +144,18 @@ const actions = {
       q.set("from", from)
       q.set("to", to)
     }),
+  // The chart picks its unit again for a period of its own.
+  setPeriod: (to: Step) =>
+    go((q) => {
+      dropPeriod(q)
+      setStep(q, to)
+    }),
   // A period of the same length keeps the unit chosen for the last one.
   step: (to: Step) =>
     go((q) => {
       const unit = q.get("unit")
       dropPeriod(q)
-      if (to.kind === "preset") q.set("days", to.key)
-      else {
-        q.set("from", to.from)
-        q.set("to", to.to)
-      }
+      setStep(q, to)
       if (unit) q.set("unit", unit)
     }),
   setUnit: (unit: Unit) => go((q) => q.set("unit", unit)),
@@ -196,6 +215,7 @@ export function statsURL(view: View) {
   else {
     q.set("from", period.from)
     q.set("to", period.to)
+    if (period.kind === "hour") q.set("hour", String(period.hour))
   }
   if (view.unit) q.set("unit", view.unit)
   if (view.goal) q.set("goal", view.goal)

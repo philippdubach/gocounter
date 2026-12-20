@@ -639,6 +639,10 @@
     "defaultMessage": "Sign in to {product}",
     "description": "Heading of the sign-in form. product is the program's name, GoCounter."
   },
+  "metricsChart.clickHint": {
+    "defaultMessage": "{unit, select, hour {Click to show only this hour} day {Click to show only this day} week {Click to show only this week} other {Click to show only this month}}",
+    "description": "Last line of the tooltip of a point in the main chart. A click on the point shows the whole dashboard for that time alone. unit is hour, day, week or month."
+  },
   "metricsChart.goal.hint": {
     "defaultMessage": "Visitors who reached this goal, and their share of all visitors.",
     "description": "Tooltip of the number above the chart that is named after the goal that is open."
@@ -659,9 +663,17 @@
     "defaultMessage": "Show as {form, select, chart {chart} other {table}}",
     "description": "Icon button next to the main chart that switches between the chart and a table of its numbers. form is chart or table."
   },
+  "metricsChart.showOnly": {
+    "defaultMessage": "{unit, select, hour {Show only this hour} day {Show only this day} week {Show only this week} other {Show only this month}}",
+    "description": "Tooltip of a time in the table shown instead of the main chart; clicking it shows the whole dashboard for that time alone. unit is hour, day, week or month."
+  },
   "metricsChart.table.unit": {
-    "defaultMessage": "{unit, select, hour {Hour} day {Day} week {Week} other {Month}}",
-    "description": "First column head of the table shown instead of the main chart. unit is hour, day, week or month: one row per hour, day, week or month."
+    "defaultMessage": "{unit, select, minute {Minute} hour {Hour} day {Day} week {Week} other {Month}}",
+    "description": "First column head of the table shown instead of the main chart. unit is minute, hour, day, week or month: one row per minute, hour, day, week or month."
+  },
+  "metricsChart.tapHint": {
+    "defaultMessage": "{unit, select, hour {Tap again to show only this hour} day {Tap again to show only this day} week {Tap again to show only this week} other {Tap again to show only this month}}",
+    "description": "Last line of the tooltip of a point in the main chart, on a touch screen. A second tap on the point shows the whole dashboard for that time alone. unit is hour, day, week or month."
   },
   "metricsChart.title": {
     "defaultMessage": "{metric} per {unit, select, hour {hour} day {day} week {week} other {month}}",
@@ -998,6 +1010,14 @@
   "periodPicker.back": {
     "defaultMessage": "{days, plural, one {The day before} other {The # days before}}",
     "description": "Button with a left arrow beside the period in the top bar. It shows as many days as the period has, just before it. days is that number."
+  },
+  "periodPicker.hourAfter": {
+    "defaultMessage": "The hour after",
+    "description": "Button with a right arrow beside the period in the top bar when the dashboard shows one hour. It shows the hour just after, but never one that has not begun."
+  },
+  "periodPicker.hourBefore": {
+    "defaultMessage": "The hour before",
+    "description": "Button with a left arrow beside the period in the top bar when the dashboard shows one hour. It shows the hour just before."
   },
   "periodPicker.label": {
     "defaultMessage": "Period: {period}",
@@ -1663,6 +1683,10 @@
     "defaultMessage": "{days, plural, one {the day before} other {the # days before}}",
     "description": "Ends the comparison “34% more than …” in the sentence above the chart. The same number of days just before the chosen days."
   },
+  "stats.before.hour": {
+    "defaultMessage": "the hour before",
+    "description": "Ends the comparison “34% more than …” in the sentence above the chart when it shows one hour."
+  },
   "stats.before.today": {
     "defaultMessage": "by this time yesterday",
     "description": "Ends the comparison “34% more than …” in the sentence above the chart. Compares today so far with yesterday up to the same hour."
@@ -1682,6 +1706,10 @@
   "stats.compared.days": {
     "defaultMessage": "{days, plural, one {Compared with {value} on the day before.} other {Compared with {value} in the # days before.}}",
     "description": "Second line of the tooltip on a number above the chart, such as Visitors. value is that number in the same number of days just before the chosen days: a count such as 57, a share such as 45% or a time such as 1m 20s."
+  },
+  "stats.compared.hour": {
+    "defaultMessage": "Compared with {value} in the hour before.",
+    "description": "Second line of the tooltip on a number above the chart, such as Visitors, when the chart shows one hour. value is that number in the hour before: a count such as 57, a share such as 45% or a time such as 1m 20s."
   },
   "stats.compared.today": {
     "defaultMessage": "Compared with {value} by this time yesterday.",
@@ -1866,6 +1894,10 @@
   "stats.phrase.days": {
     "defaultMessage": "in the last {days} days",
     "description": "Ends the sentence “4,318 visitors …” above the chart. days is 7, 30 or 90."
+  },
+  "stats.phrase.hour": {
+    "defaultMessage": "on {day} from {start} to {end}",
+    "description": "Ends the sentence “4,318 visitors …” above the chart when it shows one hour. day is a date such as “3 May”; start and end are times such as 14:00 and 15:00."
   },
   "stats.phrase.range": {
     "defaultMessage": "from {from} to {to}",

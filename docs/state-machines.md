@@ -247,6 +247,8 @@ stateDiagram-v2
 
 The main chart or its table. When nothing is measured it is `empty`, whatever form was chosen; the chosen form is remembered and comes back with the next metric that has values. The chart container carries the state in `data-state`.
 
+A click on a bar or point opens its hour, day, week or month as the period. On a touch screen `tapPoint` keeps the bar tapped first as `armed`: that tap only shows the tooltip, and a second tap on the same bar opens it.
+
 ```mermaid
 stateDiagram-v2
   [*] --> empty
@@ -289,7 +291,7 @@ stateDiagram-v2
 
 ### Plain choices
 
-These have no rules to break, so they stay plain values in their components. The period is already a sum type (`kind: "preset" | "range"`) in `lib/stats.ts`, computed from the address on every render.
+These have no rules to break, so they stay plain values in their components. The period is already a sum type (`kind: "preset" | "range" | "hour"`) in `lib/stats.ts`, computed from the address on every render.
 
 | What | Value | Where |
 |---|---|---|
@@ -299,7 +301,7 @@ These have no rules to break, so they stay plain values in their components. The
 | Add page search | open or closed popover | `compare.tsx` |
 | Goal kind | event or page, in the dialog | `goals.tsx` |
 | Appearance | light, dark or system | `theme-provider.tsx` |
-| Period | `preset` (moves with today) or `range` (fixed days) | `lib/stats.ts` |
+| Period | `preset` (moves with today), `range` (fixed days) or `hour` (one hour of a day) | `lib/stats.ts` |
 
 The address bar holds the site, period and filters, so the back button undoes a filter. Plain on/off switches, form fields and hover previews stay booleans or strings.
 

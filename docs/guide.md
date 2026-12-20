@@ -160,7 +160,8 @@ The secret of the app is in the database, so keep copies of that file as safe as
 
 - To add a goal, choose Add goal under Goals and name an event or a page, such as `/thank-you` or `subscribe*`, where `*` stands for anything. A goal covers the past too. Every list then shows how many of its visitors reached the goal; click another goal to switch. Each site can have up to 20.
 - Notes mark a day in the chart, such as "Moved to a new host". Guests of a public site don't see them.
-- The arrows beside the period in the top bar show the same number of days just before or after it: from today to yesterday, or from the last 7 days to the 7 days before. The step forward stops at today. The last 24 hours have no arrows, because they are counted by the hour.
+- The arrows beside the period in the top bar show the same number of days just before or after it: from today to yesterday, or from the last 7 days to the 7 days before. The step forward stops at today. The last 24 hours have no arrows, because they are counted by the hour. A single hour steps to the hour before or after, up to the hour in progress.
+- Click a bar or point of the chart to show only that hour, day, week or month. The whole dashboard follows, and the browser's back button returns to the period before. A week or month at the edge of the period keeps only its days inside the period, and a single hour is shown by the minute. On a touch screen the first tap shows the numbers and a second tap on the same bar opens it. In the table under the chart, click the hour, day, week or month at the start of a row.
 - "First days", next to Pages, shows how many visitors up to five posts had gathered after the same number of days. It begins with the newest posts.
 - Click a page in the list of pages to see a small chart of its visitors and where they came from. "Show only this page" below that shows the dashboard for the page alone.
 - Click a source in the list of sources to see a small chart of its visitors and which pages they read. "Show only this source" shows the dashboard for those visitors alone.
@@ -299,7 +300,7 @@ Never edit `internal/app/web` by hand; each build replaces it. For live reload, 
 
 ## The demo
 
-[gocounter.philippd.workers.dev](https://gocounter.philippd.workers.dev) runs the dashboard of the latest release without a server. `cmd/gocounter-demo`, built with `-tags demo`, makes 400 days of visits to a blog that does not exist, asks the real handlers for every view the dashboard can show, and saves each answer as a file. The demo build of the dashboard reads those files instead of asking a server. It keeps the look of the dashboard in the browser and refuses every other change. It knows the presets, three steps back with the arrows, the last 90 days one by one, and one filter at a time.
+[gocounter.philippd.workers.dev](https://gocounter.philippd.workers.dev) runs the dashboard of the latest release without a server. `cmd/gocounter-demo`, built with `-tags demo`, makes 400 days of visits to a blog that does not exist, asks the real handlers for every view the dashboard can show, and saves each answer as a file. The demo build of the dashboard reads those files instead of asking a server. It keeps the look of the dashboard in the browser and refuses every other change. It knows the presets, three steps back with the arrows, the last 90 days one by one, the hours of the last 30 days, the weeks and months in the presets, and one filter at a time.
 
 To try it on your computer:
 

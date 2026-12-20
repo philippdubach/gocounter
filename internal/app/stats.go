@@ -141,6 +141,8 @@ const (
 
 // ParseQuery reads site, from, to (both inclusive days), tz and f.<name>.
 // hours=24 takes the place of from and to: the hour in progress and the 23 before.
+// hour (0 to 23) keeps one hour of a single day, and compares it with the hour
+// before.
 func ParseQuery(r *http.Request, now time.Time) (Query, error) {
 	v := r.URL.Query()
 	q := Query{Site: v.Get("site"), Filters: map[string]string{}}
@@ -165,6 +167,14 @@ func ParseQuery(r *http.Request, now time.Time) (Query, error) {
 			}
 		}
 		q.Start, q.FullEnd, q.PrevStart = from, to.AddDate(0, 0, 1), from.AddDate(0, 0, -days)
+		if v.Has("hour") {
+			hour, err := strconv.Atoi(v.Get("hour"))
+			if err != nil || hour < 0 || hour > 23 || days != 1 {
+				return q, errors.New("hour must be 0 to 23, with from and to the same day")
+			}
+			q.Start = time.Date(from.Year(), from.Month(), from.Day(), hour, 0, 0, 0, q.Loc)
+			q.FullEnd, q.PrevStart = q.Start.Add(time.Hour), q.Start.Add(-time.Hour)
+		}
 	case "24":
 		q.Start, q.FullEnd = lastDay(now.In(q.Loc))
 		q.PrevStart = q.Start.Add(-24 * time.Hour)
@@ -239,10 +249,14 @@ func lastDay(now time.Time) (start, end time.Time) {
 // More points than this are no chart, so the unit asked for is not used.
 const maxPoints = 800
 
-// Buckets splits the range into calendar units in the viewer's time zone.
+// Buckets splits the range into calendar units in the viewer's time zone. An
+// hour has only its minutes.
 func (q Query) Buckets() (unit string, starts []time.Time) {
-	days := int(q.FullEnd.Sub(q.Start).Hours()/24 + 0.5)
+	span := q.FullEnd.Sub(q.Start)
+	days := int(span.Hours()/24 + 0.5)
 	switch {
+	case span <= time.Hour:
+		unit = "minute"
 	case days <= 2:
 		unit = "hour"
 	case days <= 92:
@@ -253,13 +267,15 @@ func (q Query) Buckets() (unit string, starts []time.Time) {
 		unit = "month"
 	}
 	perDay := map[string]float64{"hour": 24, "day": 1, "week": 1. / 7, "month": 1. / 30}
-	if q.Unit != "" && float64(days)*perDay[q.Unit] <= maxPoints {
+	if unit != "minute" && q.Unit != "" && float64(days)*perDay[q.Unit] <= maxPoints {
 		unit = q.Unit
 	}
 
 	start := q.Start
 	var next func(time.Time) time.Time
 	switch unit {
+	case "minute":
+		next = func(t time.Time) time.Time { return t.Add(time.Minute) }
 	case "hour":
 		next = func(t time.Time) time.Time { return t.Add(time.Hour) }
 	case "day":

@@ -628,6 +628,38 @@ func TestLastDay(t *testing.T) {
 	}
 }
 
+// An hour of one day, by the viewer's clock, has its minutes and compares with
+// the hour before, also across midnight and into the hour in progress.
+func TestOneHour(t *testing.T) {
+	now, _ := time.Parse(time.RFC3339, "2026-06-02T10:20:30Z")
+	for _, c := range []struct{ tz, day, hour, start, end, until string }{
+		{"UTC", "2026-06-01", "0", "2026-06-01T00:00:00Z", "2026-06-01T01:00:00Z", "2026-06-01T01:00:00Z"},
+		{"Asia/Kolkata", "2026-06-02", "15", "2026-06-02T09:30:00Z", "2026-06-02T10:30:00Z", "2026-06-02T10:20:30Z"},
+		{"Europe/Zurich", "2026-06-02", "23", "2026-06-02T21:00:00Z", "2026-06-02T22:00:00Z", "2026-06-02T21:00:00Z"},
+	} {
+		r := httptest.NewRequest("GET", "/?site=x&unit=day&tz="+c.tz+"&from="+c.day+"&to="+c.day+"&hour="+c.hour, nil)
+		q, err := ParseQuery(r, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := func(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+		if at(q.Start) != c.start || at(q.FullEnd) != c.end || at(q.End) != c.until {
+			t.Errorf("%s: %s to %s, until %s", c.tz, at(q.Start), at(q.FullEnd), at(q.End))
+		}
+		if !q.PrevStart.Equal(q.Start.Add(-time.Hour)) || !q.PrevEnd.Equal(q.PrevStart.Add(q.End.Sub(q.Start))) {
+			t.Errorf("%s: before, %s to %s", c.tz, q.PrevStart, q.PrevEnd)
+		}
+		if unit, starts := q.Buckets(); unit != "minute" || len(starts) != 60 || !starts[59].Equal(q.Start.Add(59*time.Minute)) {
+			t.Errorf("%s: %d points by %s", c.tz, len(starts), unit)
+		}
+	}
+	for _, bad := range []string{"from=2026-06-01&to=2026-06-02&hour=3", "from=2026-06-01&to=2026-06-01&hour=24", "from=2026-06-01&to=2026-06-01&hour=x"} {
+		if _, err := ParseQuery(httptest.NewRequest("GET", "/?site=x&tz=UTC&"+bad, nil), now); err == nil {
+			t.Error(bad, "is no hour")
+		}
+	}
+}
+
 func TestPublicSite(t *testing.T) {
 	_, srv := testServer(t)
 	const period = "&from=2026-01-01&to=2026-01-02&tz=UTC"

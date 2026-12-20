@@ -36,7 +36,7 @@ export type Pace = {
   ttfb: number | null
   load: number | null
 }
-export type Unit = "hour" | "day" | "week" | "month"
+export type Unit = "minute" | "hour" | "day" | "week" | "month" // Minutes only of one hour.
 export type Stats = {
   hasData: boolean
   unit: Unit
@@ -575,6 +575,7 @@ export type PresetKey = (typeof presets)[number]["key"]
 export type Period = (
   | { kind: "preset"; key: PresetKey } // Moves with the clock.
   | { kind: "range" } // Fixed days.
+  | { kind: "hour"; hour: number } // One hour of the day from, which is also to.
 ) & {
   from: string
   to: string
@@ -594,6 +595,9 @@ export function readPeriod(
 ): Period {
   const a = q.get("from")
   const b = q.get("to")
+  const hour = q.get("hour")
+  if (isDay(a) && a === b && hour !== null && /^(1?\d|2[0-3])$/.test(hour))
+    return hourPeriod(a, Number(hour))
   if (isDay(a) && isDay(b)) {
     const [from, to] = a <= b ? [a, b] : [b, a]
     const start = parseDay(from)
@@ -656,6 +660,56 @@ export function readPeriod(
   }
 }
 
+// The start of an hour of a day, by the browser's clock. Hour 24 is the next
+// midnight.
+const hourAt = (day: string, hour: number) => {
+  const d = parseDay(day)
+  d.setHours(hour)
+  return d
+}
+
+// For the axis, where the times line up.
+const clock = (d: Date) =>
+  d.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })
+
+// For a sentence.
+const time = (d: Date) =>
+  d.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" })
+
+// One hour of a day, compared with the hour before.
+function hourPeriod(day: string, hour: number): Period {
+  const start = hourAt(day, hour)
+  const end = hourAt(day, hour + 1)
+  return {
+    kind: "hour",
+    hour,
+    from: day,
+    to: day,
+    label: new Intl.DateTimeFormat(locale, {
+      day: "numeric",
+      month: "short",
+      year: yearIfOther(start),
+      hour: "2-digit",
+      minute: "2-digit",
+    }).formatRange(start, end),
+    phrase: t(
+      {
+        id: "stats.phrase.hour",
+        defaultMessage: "on {day} from {start} to {end}",
+        description:
+          "Ends the sentence “4,318 visitors …” above the chart when it shows one hour. day is a date such as “3 May”; start and end are times such as 14:00 and 15:00.",
+      },
+      { day: dayMonth(start), start: time(start), end: time(end) }
+    ),
+    before: t({
+      id: "stats.before.hour",
+      defaultMessage: "the hour before",
+      description:
+        "Ends the comparison “34% more than …” in the sentence above the chart when it shows one hour.",
+    }),
+  }
+}
+
 // How many days a period touches.
 export const daysIn = (period: { from: string; to: string }) =>
   Math.round(
@@ -666,17 +720,27 @@ export const daysIn = (period: { from: string; to: string }) =>
 export type Step =
   | { kind: "preset"; key: PresetKey }
   | { kind: "range"; from: string; to: string }
+  | { kind: "hour"; day: string; hour: number }
 
 // The period of the same length just before or after this one. None follows
 // a period that ends today, and the last 24 hours have none, because they are
 // counted by the hour. A step never goes past today, and one that ends today
 // is the preset of its length, so that today is again compared with yesterday
-// up to the same hour.
+// up to the same hour. An hour steps to the next one that has begun; where the
+// clock changes, a step skips the hour that is missing or comes twice.
 export function stepPeriod(
   period: Period,
   today: string,
-  way: "back" | "next"
+  way: "back" | "next",
+  now = new Date()
 ): Step | null {
+  if (period.kind === "hour") {
+    let at = hourAt(period.from, period.hour)
+    do {
+      at = new Date(at.getTime() + (way === "back" ? -1 : 1) * 3_600_000)
+    } while (ymd(at) === period.from && at.getHours() === period.hour)
+    return at > now ? null : { kind: "hour", day: ymd(at), hour: at.getHours() }
+  }
   if (period.kind === "preset" && period.key === "24h") return null
   if (way === "next" && period.to >= today) return null
   const days = daysIn(period)
@@ -778,6 +842,16 @@ export function comparedWith(period: Period, value: string): string {
       },
       { value, days: daysIn(period) }
     )
+  if (period.kind === "hour")
+    return t(
+      {
+        id: "stats.compared.hour",
+        defaultMessage: "Compared with {value} in the hour before.",
+        description:
+          "Second line of the tooltip on a number above the chart, such as Visitors, when the chart shows one hour. value is that number in the hour before: a count such as 57, a share such as 45% or a time such as 1m 20s.",
+      },
+      { value }
+    )
   if (period.kind === "range") return days()
   switch (period.key) {
     case "1":
@@ -818,6 +892,7 @@ export function comparedWith(period: Period, value: string): string {
 }
 
 const daysPer: Record<Unit, number> = {
+  minute: 1 / 1440,
   hour: 1 / 24,
   day: 1,
   week: 7,
@@ -837,8 +912,12 @@ export function pointsOf(stats: Stats, key: MetricKey) {
 
 // The units that give a chart between two and 800 points, the server's limit.
 export function unitsFor(
-  period: Pick<Period, "from" | "to"> & { key?: PresetKey }
+  period: Pick<Period, "from" | "to"> & {
+    kind?: Period["kind"]
+    key?: PresetKey
+  }
 ): Unit[] {
+  if (period.kind === "hour") return ["minute"]
   if (period.key === "24h") return ["hour"]
   const { from, to } = period
   const ms = parseDay(to).getTime() - parseDay(from).getTime()
@@ -853,6 +932,8 @@ export function pointLabel(start: string, unit: Unit, long: boolean) {
   const d = new Date(start)
   const month = long ? "long" : "short"
   switch (unit) {
+    case "minute":
+      return clock(d)
     case "hour":
       return d.toLocaleString(locale, {
         hour: "2-digit",
@@ -884,6 +965,38 @@ export function pointLabel(start: string, unit: Unit, long: boolean) {
         month,
         year: long ? "numeric" : "2-digit",
       })
+  }
+}
+
+// The period that a click on a point of the chart opens: its hour or day, or
+// its week or month cut to the period shown. A minute opens nothing, and
+// neither does a point that has not begun.
+export function pointPeriod(
+  start: string,
+  unit: Unit,
+  period: Pick<Period, "from" | "to">,
+  now = new Date()
+): Step | null {
+  if (new Date(start) > now) return null
+  const day = start.slice(0, 10)
+  switch (unit) {
+    case "minute":
+      return null
+    case "hour":
+      return { kind: "hour", day, hour: Number(start.slice(11, 13)) }
+    case "day":
+      return { kind: "range", from: day, to: day }
+    case "week":
+    case "month": {
+      const end = parseDay(day)
+      if (unit === "week") end.setDate(end.getDate() + 6)
+      else end.setMonth(end.getMonth() + 1, 0)
+      return {
+        kind: "range",
+        from: day > period.from ? day : period.from,
+        to: ymd(end) < period.to ? ymd(end) : period.to,
+      }
+    }
   }
 }
 
