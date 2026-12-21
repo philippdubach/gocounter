@@ -24,7 +24,7 @@ The image is `ghcr.io/philippdubach/gocounter`, for Intel, AMD and ARM processor
 GOCOUNTER_PASSWORD='choose one' docker compose up -d
 ```
 
-The image `ghcr.io/philippdubach/gocounter` follows the newest code. To stay on one release, name it, as in `ghcr.io/philippdubach/gocounter:0.4.0`, or `:0.4` for its fixes too. `gocounter version` and the end of Settings say which one runs.
+The image `ghcr.io/philippdubach/gocounter` follows the newest code. To stay on one release, name it, as in `ghcr.io/philippdubach/gocounter:0.4.1`, or `:0.4` for its fixes too. `gocounter version` and the end of Settings say which one runs.
 
 Flags go after `serve`, as without Docker. The database is in the volume at `/data`. GoCounter runs as user 65532, so if you mount a folder of your own there, let that user write to it. Give other files, such as a location database, a mount too: `-v ./country.mmdb:/country.mmdb:ro`, then `-geoip /country.mmdb`.
 
