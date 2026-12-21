@@ -576,3 +576,21 @@ test("measures nothing that the site leaves out", () => {
   some.hide()
   assert.deepEqual(some.log(), ["view /a", "engage 5s 50%"])
 })
+
+test("a browser that a program drives sends nothing", () => {
+  for (const mark of [
+    "navigator.webdriver = true",
+    "window.callPhantom = () => {}",
+    "window._phantom = {}",
+    "window.phantom = {}",
+    "window.__nightmare = {}",
+    "document.__selenium_unwrapped = true",
+    "document.__webdriver_evaluate = () => {}",
+    "document.__driver_evaluate = () => {}",
+  ]) {
+    const b = new Browser({ before: mark })
+    b.wait(5000)
+    b.hide()
+    assert.deepEqual(b.sent, [], mark)
+  }
+})

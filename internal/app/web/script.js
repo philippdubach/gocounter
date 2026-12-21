@@ -2,8 +2,10 @@
 // <script defer src="https://stats.example.com/script.js" data-site="example.com"></script>
 (() => {
 	'use strict'
-	const script = document.currentScript
-	if (!script || navigator.webdriver) return
+	const script = document.currentScript, w = window, d = document
+	// Browsers that a program drives, by the marks it leaves: PhantomJS, Nightmare, Selenium.
+	if (!script || navigator.webdriver || w.callPhantom || w._phantom || w.phantom || w.__nightmare ||
+		d.__selenium_unwrapped || d.__webdriver_evaluate || d.__driver_evaluate) return
 	const site = script.dataset.site || location.hostname
 	// data-endpoint is for sites that serve a copy of this file themselves.
 	let endpoint
