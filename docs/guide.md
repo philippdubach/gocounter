@@ -272,7 +272,7 @@ GoCounter uses IP addresses and full user agents to make the visitor id, and doe
 
 GoCounter keeps each site's newest hits in memory too, five million across all sites. A view of 30 days takes about 18 ms on a laptop if the site has four million hits, and 2 ms if it has 60,000. With five million hits the program uses about 1.8 GB; with 60,000, about 50 MB.
 
-After a start, GoCounter needs some seconds to read a large site into memory (four million hits: 13 seconds). Until then, and for hits older than the newest five million, the database answers, which takes up to a second.
+After a start, GoCounter needs a moment to read a large site into memory (four million hits: about 2 seconds on a laptop). Until then, and for hits older than the newest five million, the database answers, which takes up to a second.
 
 ## Back up
 

@@ -114,12 +114,37 @@ func BenchmarkStats(b *testing.B) {
 		for _, days := range []int{1, 30, 180} {
 			run(fmt.Sprintf("%ddays", days), benchQuery(days, nil))
 		}
+		if how == "index" && x != nil {
+			// As after each new hit: the visitors of today and yesterday are sorted again.
+			b.Run("index/1days-new-hit", func(b *testing.B) {
+				q := benchQuery(1, nil)
+				for b.Loop() {
+					x.mu.Lock()
+					x.liveSeg = nil
+					x.mu.Unlock()
+					if err := ask["index"](q); err != nil {
+						b.Fatal(err)
+					}
+				}
+			})
+		}
 		run("180days-page", benchQuery(180, map[string]string{"page": "/posts/7/"}))
 		run("180days-browser", benchQuery(180, map[string]string{"browser": "Browser 3"}))
 		run("180days-country", benchQuery(180, map[string]string{"country": "BB"})) // With its regions.
 		q := benchQuery(180, nil)
 		q.Search = "title for post 7"
 		run("180days-search", q)
+	}
+}
+
+// After a start, an import or a deleted page, SQL answers until the index is built.
+func BenchmarkBuild(b *testing.B) {
+	s := benchStore(b)
+	for b.Loop() {
+		s.index.feed.Lock()
+		s.index.forget()
+		s.index.feed.Unlock()
+		s.Warm(context.Background(), []string{"example.com"})
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"math"
 	"runtime/debug"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -123,32 +124,61 @@ type segment struct {
 
 type block struct{ first, last int64 } // Times of its hits.
 
+// newSegment leaves hits as they are.
 func newSegment(hits []indexHit) *segment {
-	// Sort visitors by their first hit, so that blocks cover short times.
-	first := make(map[int64]int64, len(hits)/2)
-	for _, h := range hits {
-		if t, ok := first[h.visitor]; !ok || h.ts < t {
-			first[h.visitor] = h.ts
-		}
+	type person struct {
+		visitor, first int64
+		id, hits       int32
 	}
-	slices.SortFunc(hits, func(a, b indexHit) int {
-		if a.visitor == b.visitor {
-			return cmp.Or(cmp.Compare(a.ts, b.ts), cmp.Compare(a.seq, b.seq))
-		}
-		return cmp.Or(cmp.Compare(first[a.visitor], first[b.visitor]), cmp.Compare(a.visitor, b.visitor))
-	})
 	n := len(hits)
+	ids, who, people := make(map[int64]int32, n/2), make([]int32, n), make([]person, 0, n/2)
+	for i := range hits {
+		h := &hits[i]
+		id, ok := ids[h.visitor]
+		if !ok {
+			id = int32(len(people))
+			ids[h.visitor] = id
+			people = append(people, person{h.visitor, h.ts, id, 0})
+		}
+		who[i] = id
+		people[id].hits++
+		people[id].first = min(people[id].first, h.ts)
+	}
+	// Sort visitors by their first hit, so that blocks cover short times.
+	slices.SortFunc(people, func(a, b person) int {
+		return cmp.Or(cmp.Compare(a.first, b.first), cmp.Compare(a.visitor, b.visitor))
+	})
 	g := &segment{ts: make([]int64, n), view: make([]uint64, n), page: make([]int32, n), origin: make([]int32, n), event: make([]int32, n),
-		profile: make([]int32, n), seconds: make([]int32, n), scroll: make([]int8, n), speed: make([]int32, n), start: make([]int32, 0, len(first)+1)}
-	for i, h := range hits {
-		if i == 0 || h.visitor != hits[i-1].visitor {
-			if len(g.start)%blockSize == 0 {
-				g.blocks = append(g.blocks, block{math.MaxInt64, math.MinInt64})
-			}
-			g.start = append(g.start, int32(i))
+		profile: make([]int32, n), seconds: make([]int32, n), scroll: make([]int8, n), speed: make([]int32, n), start: make([]int32, 0, len(people)+1)}
+	next, at := make([]int32, len(people)), int32(0) // Where the next hit of each visitor goes.
+	for _, p := range people {
+		g.start = append(g.start, at)
+		next[p.id] = at
+		at += p.hits
+	}
+	g.start = append(g.start, at)
+	order := make([]int32, n)
+	for i, id := range who {
+		order[next[id]] = int32(i)
+		next[id]++
+	}
+
+	inTime := func(a, b int32) int {
+		return cmp.Or(cmp.Compare(hits[a].ts, hits[b].ts), cmp.Compare(hits[a].seq, hits[b].seq))
+	}
+	for v := range people {
+		from, to := g.start[v], g.start[v+1]
+		if to-from > 1 {
+			slices.SortFunc(order[from:to], inTime)
+		}
+		if v%blockSize == 0 {
+			g.blocks = append(g.blocks, block{math.MaxInt64, math.MinInt64})
 		}
 		b := &g.blocks[len(g.blocks)-1]
-		b.first, b.last = min(b.first, h.ts), max(b.last, h.ts)
+		b.first, b.last = min(b.first, hits[order[from]].ts), max(b.last, hits[order[to-1]].ts)
+	}
+	for i, from := range order {
+		h := &hits[from]
 		g.ts[i], g.view[i], g.page[i], g.origin[i], g.event[i], g.profile[i] = h.ts, h.view, h.page, h.origin, h.event, h.profile
 		g.seconds[i], g.scroll[i], g.speed[i] = max(h.seconds, absent), int8(min(max(h.scroll, absent), 100)), absent
 		if h.speed != nil {
@@ -156,7 +186,6 @@ func newSegment(hits []indexHit) *segment {
 			g.speeds = append(g.speeds, *h.speed)
 		}
 	}
-	g.start = append(g.start, int32(n))
 	return g
 }
 
@@ -402,7 +431,7 @@ func (s *Store) build(site string, slot *siteSlot) <-chan struct{} {
 		}()
 		begun := time.Now()
 		if err == nil {
-			err = x.read(s.ctx, tx, max(maxIndexed-others, buildAtOnce))
+			err = x.read(s.ctx, conn, tx, max(maxIndexed-others, buildAtOnce))
 		}
 		if tx != nil {
 			tx.Rollback()
@@ -435,7 +464,7 @@ func startOfLive(now time.Time) int64 {
 }
 
 // read fills the index from the database.
-func (x *siteIndex) read(ctx context.Context, tx *sql.Tx, limit int) error {
+func (x *siteIndex) read(ctx context.Context, conn *sql.Conn, tx *sql.Tx, limit int) error {
 	x.from, x.liveFrom = math.MinInt64, startOfLive(time.Now())
 	if x.rows > limit {
 		err := tx.QueryRowContext(ctx, `select epoch_us(min(ts)) from (select ts from events where site = ? order by ts desc limit ?)`, x.site, limit).Scan(&x.from)
@@ -485,48 +514,57 @@ func (x *siteIndex) read(ctx context.Context, tx *sql.Tx, limit int) error {
 		return err
 	}
 
+	// Join each hit with what was measured once, for all parts. The table is gone
+	// when the transaction ends.
 	parts := x.rows/segmentRows + 1
+	_, err = tx.ExecContext(ctx, `
+		create temp table reading as
+		with e as (
+			select epoch_us(ts) as ts, rowid as seq, visitor, case when view_id = '' then 0 else md5_number_lower(view_id) end as view,
+				hash(path, title, fields) as page, hash(ref, source, campaign) as origin, hash(name, detail) as event, hash(`+profileCols+`) as profile
+			from events where `+in+`
+		), g as (
+			select md5_number_lower(view_id) as view, max(seconds) as seconds, max(scroll) as scroll
+			from engagement where site = ? group by 1
+		), p as (
+			select md5_number_lower(view_id) as view, max(lcp) as lcp, max(inp) as inp, max(cls) as cls, max(ttfb) as ttfb, max(load) as load, 1 as measured
+			from speed where site = ? group by 1
+		)
+		select ts::bigint as ts, seq::bigint as seq, visitor::bigint as visitor, e.view::ubigint as view,
+			page::ubigint as page, origin::ubigint as origin, event::ubigint as event, profile::ubigint as profile,
+			coalesce(seconds, -1)::integer as seconds, coalesce(scroll, -1)::integer as scroll, coalesce(measured, 0)::integer as measured,
+			coalesce(lcp, -1)::integer as lcp, coalesce(inp, -1)::integer as inp, coalesce(cls, -1)::integer as cls,
+			coalesce(ttfb, -1)::integer as ttfb, coalesce(load, -1)::integer as load, abs(visitor % ?)::integer as part
+		from e left join g on e.view = g.view left join p on e.view = p.view`, x.site, x.from, x.site, x.site, parts)
+	if err != nil {
+		return err
+	}
 	for part := range parts {
 		// Whole visitors, so that each segment can be counted on its own.
-		rows, err := tx.QueryContext(ctx, `
-			with e as (
-				select epoch_us(ts) as ts, rowid as seq, visitor, case when view_id = '' then 0 else md5_number_lower(view_id) end as view,
-					hash(path, title, fields) as page, hash(ref, source, campaign) as origin, hash(name, detail) as event, hash(`+profileCols+`) as profile
-				from events where `+in+` and abs(visitor % ?) = ?
-			), g as (
-				select md5_number_lower(view_id) as view, max(seconds) as seconds, max(scroll) as scroll
-				from engagement where site = ? group by 1
-			), p as (
-				select md5_number_lower(view_id) as view, max(lcp) as lcp, max(inp) as inp, max(cls) as cls, max(ttfb) as ttfb, max(load) as load, true as measured
-				from speed where site = ? group by 1
-			)
-			select ts, seq, visitor, e.view, page, origin, event, profile, coalesce(seconds, -1), coalesce(scroll, -1),
-				coalesce(measured, false), coalesce(lcp, -1), coalesce(inp, -1), coalesce(cls, -1), coalesce(ttfb, -1), coalesce(load, -1)
-			from e left join g on e.view = g.view left join p on e.view = p.view`, x.site, x.from, parts, part, x.site, x.site)
+		hits := make([]indexHit, 0, x.rows/parts+x.rows/parts/8)
+		err := eachChunk(ctx, conn, `select * exclude (part) from reading where part = `+strconv.Itoa(part), func(c chunk) {
+			ts, seq, visitor, view := column[int64](c, 0), column[int64](c, 1), column[int64](c, 2), column[uint64](c, 3)
+			page, origin, event, profile := column[uint64](c, 4), column[uint64](c, 5), column[uint64](c, 6), column[uint64](c, 7)
+			seconds, scroll, measured := column[int32](c, 8), column[int32](c, 9), column[int32](c, 10)
+			var speed [len(speeds{})][]int32
+			for i := range speed {
+				speed[i] = column[int32](c, 11+i)
+			}
+			paces := make([]speeds, 0, c.rows)
+			for i := range c.rows {
+				h := indexHit{ts: ts[i], seq: seq[i], visitor: visitor[i], view: view[i],
+					page: pages[page[i]], origin: origins[origin[i]], event: events[event[i]], profile: profiles[profile[i]],
+					seconds: seconds[i], scroll: scroll[i]}
+				if measured[i] != 0 {
+					paces = append(paces, speeds{speed[0][i], speed[1][i], speed[2][i], speed[3][i], speed[4][i]})
+					h.speed = &paces[len(paces)-1]
+				}
+				hits = append(hits, h)
+			}
+		})
 		if err != nil {
 			return err
 		}
-		hits := make([]indexHit, 0, x.rows/parts+x.rows/parts/8)
-		for rows.Next() {
-			var h indexHit
-			var page, origin, event, profile uint64
-			var some bool
-			var p speeds
-			if err := rows.Scan(&h.ts, &h.seq, &h.visitor, &h.view, &page, &origin, &event, &profile, &h.seconds, &h.scroll,
-				&some, &p[0], &p[1], &p[2], &p[3], &p[4]); err != nil {
-				rows.Close()
-				return err
-			}
-			h.page, h.origin, h.event, h.profile = pages[page], origins[origin], events[event], profiles[profile]
-			if some {
-				h.speed = new(p)
-			}
-			hits = append(hits, h)
-		}
-		if err := rows.Err(); err != nil {
-			return err
-		}
-		rows.Close()
 		x.seal(hits)
 	}
 
@@ -583,6 +621,9 @@ func (x *siteIndex) seal(hits []indexHit) {
 		done = make([]indexHit, 0, len(hits))
 		for _, h := range hits {
 			if here[h.visitor] {
+				if h.speed != nil {
+					h.speed = new(*h.speed) // Not to keep all others that read put beside it.
+				}
 				x.live = append(x.live, h)
 			} else {
 				done = append(done, h)
@@ -716,7 +757,7 @@ func (x *siteIndex) catchUp() bool {
 		return false
 	}
 	if len(queue) > 0 || x.liveSeg == nil {
-		x.liveSeg = newSegment(slices.Clone(x.live))
+		x.liveSeg = newSegment(x.live)
 	}
 	return true
 }

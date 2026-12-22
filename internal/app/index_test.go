@@ -273,7 +273,7 @@ func TestIndexLimit(t *testing.T) {
 	tx, _ := conn.BeginTx(t.Context(), nil)
 	defer tx.Rollback()
 	x.rows = 20
-	if err := x.read(t.Context(), tx, 10); err != nil {
+	if err := x.read(t.Context(), conn, tx, 10); err != nil {
 		t.Fatal(err)
 	}
 	if q := benchQuery(3, nil); !x.covers(q) || x.rows != 10 {
