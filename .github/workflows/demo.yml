@@ -1,6 +1,9 @@
 # Deploys the demo at gocounter.philippd.workers.dev: the dashboard of the latest
 # release, with made-up visits up to the hour. Every hour the visits catch up,
 # and a new tag v* shows its version.
+#
+# Two jobs, because the build runs hundreds of npm packages: none of them may
+# see the token that can change the site.
 name: demo
 on:
   push:
@@ -13,13 +16,15 @@ concurrency:
   group: demo
   cancel-in-progress: false
 jobs:
-  demo:
+  build:
     # The code lives on Forgejo, which reads this file too.
     if: github.server_url == 'https://github.com' && github.repository == 'philippdubach/gocounter'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
+    outputs:
+      commit: ${{ steps.release.outputs.commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,21 +39,23 @@ jobs:
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             version=${GITHUB_REF_NAME#v}
           else
-            tag=$(git tag --list 'v*' --sort=-version:refname | head -1)
+            tag=$(git tag --list 'v*' --sort=-version:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
             if git cat-file -e "$tag:cmd/gocounter-demo/main.go" 2>/dev/null; then
               git checkout --quiet "$tag"
               version=${tag#v}
             fi
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          cache: false # Whatever runs here could change it for other jobs.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - name: Build the dashboard
-        run: npm --prefix ui ci && npm --prefix ui run build:demo
+        run: npm --prefix ui ci --ignore-scripts && npm --prefix ui run build:demo
       - name: Make the visits and the answers
         env:
           VERSION: ${{ steps.release.outputs.version }}
@@ -56,8 +63,35 @@ jobs:
           go vet -tags demo ./... && go test -tags demo -run TestDemoKey ./internal/app
           go build -tags demo -trimpath -ldflags="-X main.release=$VERSION -X main.commit=$(git rev-parse HEAD)" -o gocounter-demo ./cmd/gocounter-demo
           ./gocounter-demo demo/dist/demo
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: demo
+          path: demo/dist
+          retention-days: 1
+          if-no-files-found: error
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.build.outputs.commit }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Install the deploy tool
+        run: npm --prefix demo ci --ignore-scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: demo
+          path: demo/dist
       - name: Deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npm --prefix demo ci && npm --prefix demo run deploy
+        run: npm --prefix demo run deploy

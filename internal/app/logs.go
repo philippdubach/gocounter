@@ -118,17 +118,30 @@ func (r logResult) String() string {
 // ImportLog adds the page views in a log file. Lines that were added before are
 // left out, so files may overlap and a second run adds nothing.
 func (in *Ingest) ImportLog(site string, r io.Reader, params []string) (res logResult, err error) {
-	type view struct {
-		id  string
-		row []driver.Value
-	}
-	var views []view
+	var views []logView // Not saved yet.
 	var first, last time.Time
-	seen := map[string]int{}
-	lines := bufio.NewScanner(r)
-	lines.Buffer(nil, 1<<20)
-	for lines.Scan() {
-		line := strings.TrimSpace(lines.Text())
+	n := 0
+	seen := map[[16]byte]int{}
+	save := func() error {
+		added, err := in.store.addViews(site, first, last, views)
+		res.Added, res.Known = res.Added+added, res.Known+len(views)-added
+		views = views[:0]
+		return err
+	}
+	lines := bufio.NewReaderSize(r, 64<<10)
+	for {
+		text, long, err := readLine(lines, maxLogLine)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return res, err
+		}
+		if long { // Someone sent a request with a very long address or header.
+			res.Unreadable++
+			continue
+		}
+		line := strings.TrimSpace(text)
 		if line == "" {
 			continue
 		}
@@ -139,7 +152,7 @@ func (in *Ingest) ImportLog(site string, r io.Reader, params []string) (res logR
 		}
 		u, err := url.ParseRequestURI(l.uri)
 		if err != nil || !strings.HasPrefix(u.Path, "/") || !l.isPage(u) || l.host != "" && normalizeHost(l.host) != site ||
-			l.ua != "" && isbot.Is(isbot.UserAgent(l.ua)) || in.ignored(l.ip) {
+			l.ua != "" && isbot.Is(isbot.UserAgent(l.ua)) || inCloud(l.ip) || in.ignored(l.ip) {
 			res.Ignored++
 			continue
 		}
@@ -158,15 +171,17 @@ func (in *Ingest) ImportLog(site string, r io.Reader, params []string) (res logR
 		// The id recognises the line later. It is made without the address and the
 		// browser, which could be guessed from it. Equal lines are numbered.
 		key := strings.Join([]string{site, l.ts.Format(time.RFC3339Nano), l.uri, l.ref, l.size}, "\x00")
-		seen[key]++
-		sum := sha256.Sum256([]byte(key + "\x00" + strconv.Itoa(seen[key])))
+		whole := sha256.Sum256([]byte(key))
+		short := [16]byte(whole[:16]) // Addresses can be long, and a log has many.
+		seen[short]++
+		sum := sha256.Sum256([]byte(key + "\x00" + strconv.Itoa(seen[short])))
 		h.ViewID = "log-" + hex.EncodeToString(sum[:12])
 
 		// Most logs have whole seconds. Microseconds keep the order of the lines,
 		// which decides a visit's entry page and source.
 		ts := l.ts
 		if ts.Nanosecond() == 0 {
-			ts = ts.Add(time.Duration(len(views)%1_000_000) * time.Microsecond)
+			ts = ts.Add(time.Duration(n%1_000_000) * time.Microsecond)
 		}
 		e, err := in.event(ts, h, sender{ip: l.ip, ua: l.ua, lang: l.lang})
 		if err != nil {
@@ -178,43 +193,84 @@ func (in *Ingest) ImportLog(site string, r io.Reader, params []string) (res logR
 		if len(views) == 0 || ts.After(last) {
 			last = ts
 		}
-		views = append(views, view{h.ViewID, e.row()})
+		n++
+		if views = append(views, logView{h.ViewID, e.row()}); len(views) == logPart {
+			if err := save(); err != nil {
+				return res, err
+			}
+		}
 	}
-	if err := lines.Err(); err != nil {
-		return res, err
-	}
-	if len(views) == 0 {
-		return res, nil
-	}
+	err = save()
+	return res, err
+}
 
-	rows, err := in.store.db.QueryContext(context.Background(), `
+// logPart is how many views of a log file are saved at once. The file can be
+// imported again after a failure, because those saved before are known.
+var logPart = 100_000
+
+type logView struct {
+	id  string
+	row []driver.Value
+}
+
+// addViews adds the views of a log file that are not known. All of them are
+// from first to last.
+func (s *Store) addViews(site string, first, last time.Time, views []logView) (n int, err error) {
+	if len(views) == 0 {
+		return 0, nil
+	}
+	if err := s.room(); err != nil {
+		return 0, err
+	}
+	rows, err := s.db.QueryContext(context.Background(), `
 		select view_id from events where site = ? and view_id like 'log-%' and ts between ? and ?`,
 		site, first.Add(-time.Second), last.Add(time.Second))
 	if err != nil {
-		return res, err
+		return 0, err
 	}
 	defer rows.Close()
 	known := map[string]bool{}
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
-			return res, err
+			return 0, err
 		}
 		known[id] = true
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return res, err
+		return 0, err
 	}
 	var added [][]driver.Value
 	for _, v := range views {
-		if known[v.id] {
-			res.Known++
-		} else {
+		if !known[v.id] {
 			added = append(added, v.row)
 		}
 	}
-	res.Added = len(added)
-	return res, in.store.Append("events", added)
+	return len(added), s.Append("events", added)
+}
+
+const maxLogLine = 1 << 20
+
+// readLine returns the next line. Of one longer than most it says only that,
+// and passes over it. After the last line it returns io.EOF.
+func readLine(r *bufio.Reader, most int) (line string, long bool, err error) {
+	var all []byte
+	for {
+		part, err := r.ReadSlice('\n')
+		if !long {
+			all = append(all, part...)
+		}
+		if len(all) > most {
+			all, long = nil, true
+		}
+		switch {
+		case err == bufio.ErrBufferFull:
+		case err == io.EOF && (long || len(all) > 0), err == nil:
+			return string(all), long, nil
+		default:
+			return "", false, err
+		}
+	}
 }
 
 // withParams adds the named query parameters to a path, as script.js does.

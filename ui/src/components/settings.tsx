@@ -69,7 +69,7 @@ export function SettingsPage({
 
   // An address with #sign-in opens there.
   useEffect(() => {
-    if (location.hash) document.querySelector(location.hash)?.scrollIntoView()
+    if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView()
   }, [])
 
   return (

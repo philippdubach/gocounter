@@ -1260,7 +1260,7 @@
     "description": "Title of the authenticator app setting when codes are on."
   },
   "security.codesOnDescription": {
-    "defaultMessage": "Scan the QR code with an authenticator app, then enter the code it shows. This signs out your other devices.",
+    "defaultMessage": "Scan the QR code with an authenticator app, then enter the code it shows. This signs out your other devices. Passkeys still sign in without a code, so delete any that you do not know.",
     "description": "Text of the dialog that turns on authenticator codes."
   },
   "security.codesOnHint": {
@@ -1304,7 +1304,7 @@
     "description": "Title of the dialog that replaces the recovery codes, and the button in the settings that opens it."
   },
   "security.newRecoveryDescription": {
-    "defaultMessage": "Your current recovery codes stop working.",
+    "defaultMessage": "Your current recovery codes stop working, and your other devices are signed out.",
     "description": "Text of the dialog that makes new recovery codes."
   },
   "security.oldBrowser": {

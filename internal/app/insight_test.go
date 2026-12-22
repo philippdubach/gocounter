@@ -310,6 +310,11 @@ func TestCompare(t *testing.T) {
 	if err != nil || len(runs) != 2 || fmt.Sprint(runs[0].Days) != "[1 1]" || !runs[1].Older || runs[1].Days[29] != 12 || runs[1].Title != "About /old" {
 		t.Errorf("chosen: %+v %v", runs, err)
 	}
+	// A log file from a machine with a wrong clock.
+	add(t, s, Event{TS: now.AddDate(0, 0, 9), Visitor: 1, Path: "/later"})
+	if runs, err = s.Compare(context.Background(), "example.com", []string{"/later"}, 30, now); err != nil || len(runs) != 1 || fmt.Sprint(runs[0].Days) != "[1]" {
+		t.Errorf("in the future: %+v %v", runs, err)
+	}
 	for path, want := range map[string]int{"/api/compare?site=open.org&days=30": 200, "/api/compare?site=example.com&days=30": 401, "/api/compare?site=open.org&days=0": 400} {
 		if c, body := call(t, srv, "GET", path, ""); c != want {
 			t.Error(path, c, body)
@@ -695,6 +700,24 @@ func TestMailStops(t *testing.T) {
 	begun := time.Now()
 	if err := testMailer(t, ln.Addr().String()).send(ctx, letter{Subject: "x"}); err == nil || time.Since(begun) > 5*time.Second {
 		t.Error(err, time.Since(begun))
+	}
+}
+
+func TestMailNeedsEncryption(t *testing.T) {
+	addr, got := mailbox(t) // Without STARTTLS.
+	m := testMailer(t, addr)
+	if err := m.send(context.Background(), letter{Subject: "x"}); err != nil || len(got()) != 1 {
+		t.Error("to this machine:", err)
+	}
+	for host, want := range map[string]bool{"localhost": true, "127.0.0.1": true, "::1": true, "mail.example.com": false, "192.0.2.1": false, "localhost.example.com": false, "": false} {
+		if isLocal(host) != want {
+			t.Errorf("%q is local: %v", host, !want)
+		}
+	}
+	defer func(old func(string) bool) { isLocalHost = old }(isLocalHost)
+	isLocalHost = func(string) bool { return false }
+	if err := m.send(context.Background(), letter{Subject: "x"}); err == nil || !strings.Contains(err.Error(), "STARTTLS") || len(got()) != 0 {
+		t.Error("to another machine:", err)
 	}
 }
 

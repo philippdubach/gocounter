@@ -512,8 +512,7 @@ func (s *Store) statsSQL(ctx context.Context, q Query) (*Stats, error) {
 	if err := s.own(ctx, q, st); err != nil {
 		return nil, err
 	}
-	converted, err := reachGoals(ctx, conn, st, q, hits, hitArgs, where.String(), args[len(hitArgs):])
-	if err != nil {
+	if err := reachGoals(ctx, conn, st, q, hits, hitArgs, where.String(), args[len(hitArgs):]); err != nil {
 		return nil, fmt.Errorf("goals: %w", err)
 	}
 	err = conn.QueryRowContext(ctx, `select exists(select 1 from events where site = ?)`, q.Site).Scan(&st.HasData)
@@ -594,18 +593,19 @@ func (s *Store) statsSQL(ctx context.Context, q Query) (*Stats, error) {
 		if st.Breakdowns[name], err = breakdown(ctx, conn, name, sql, args); err != nil {
 			return nil, fmt.Errorf("breakdown %s: %w", name, err)
 		}
-		for i, r := range st.Breakdowns[name] {
-			st.Breakdowns[name][i].Converted = converted[[2]string{name, r.Value}]
-		}
 	}
-	if err := fieldRows(ctx, conn, st, hits, hitArgs, converted); err != nil {
+	if err := fieldRows(ctx, conn, st, hits, hitArgs); err != nil {
 		return nil, fmt.Errorf("fields: %w", err)
+	}
+	if err := convertedOf(ctx, conn, st); err != nil {
+		return nil, fmt.Errorf("converted: %w", err)
 	}
 	return st, s.nameRegions(ctx, st)
 }
 
-// fieldRows adds a breakdown for each field.
-func fieldRows(ctx context.Context, conn *sql.Conn, st *Stats, hits string, hitArgs []any, converted map[[2]string]int) error {
+// fieldRows adds a breakdown for each field. DuckDB leaves out what putFields
+// would, because a site can have millions of values.
+func fieldRows(ctx context.Context, conn *sql.Conn, st *Stats, hits string, hitArgs []any) error {
 	_, err := conn.ExecContext(ctx, `
 		create or replace temp table tagged as
 		select hash(fields) as fields, unnest(string_split(fields, '&')) as pair
@@ -613,13 +613,22 @@ func fieldRows(ctx context.Context, conn *sql.Conn, st *Stats, hits string, hitA
 	if err != nil {
 		return err
 	}
+	const decoded = `url_decode(replace(%s, '+', ' '))`
 	rows, err := conn.QueryContext(ctx, `
-		select pair, visitors, previous, seconds, finished from (
-			select pair, `+countVisitors+`
-			from (select distinct pair, visitor, cur from temp.fact join temp.tagged using (fields)) group by pair
-		) left join (
-			select pair, `+readingSQL+` from temp.reading join temp.tagged using (fields) where cur group by pair
-		) using (pair) where visitors > 0`)
+		with counted as (
+			select pair, split_part(pair, '=', 1) as name, visitors, previous from (
+				select pair, `+countVisitors+`
+				from (select distinct pair, visitor, cur from temp.fact join temp.tagged using (fields)) group by pair
+			) where visitors > 0
+		), most as (
+			select name from counted group by name order by sum(visitors) desc, `+fmt.Sprintf(decoded, "name")+` limit `+strconv.Itoa(maxNames)+`
+		), shown as (
+			select pair, visitors, previous from counted semi join most using (name)
+			qualify row_number() over (partition by name order by visitors desc, `+fmt.Sprintf(decoded, "pair")+`) <= `+strconv.Itoa(mostRows)+`
+		)
+		select pair, visitors, previous, seconds, finished from shown left join (
+			select pair, `+readingSQL+` from temp.reading join (select * from temp.tagged semi join shown using (pair)) using (fields) where cur group by pair
+		) using (pair)`)
 	if err != nil {
 		return err
 	}
@@ -630,7 +639,6 @@ func fieldRows(ctx context.Context, conn *sql.Conn, st *Stats, hits string, hitA
 		if err := rows.Scan(&r.Value, &r.Visitors, &r.Previous, &r.Seconds, &r.Finished); err != nil {
 			return err
 		}
-		r.Converted = converted[[2]string{fieldFilter, r.Value}]
 		list = append(list, r)
 	}
 	st.putFields(list)
@@ -674,11 +682,10 @@ func totals(ctx context.Context, conn *sql.Conn, st *Stats) error {
 	return rows.Err()
 }
 
-// reachGoals finds who reached which goal, and fills in the goals. It returns how
-// many visitors of each value of each breakdown reached the open one.
-func reachGoals(ctx context.Context, conn *sql.Conn, st *Stats, q Query, hits string, hitArgs []any, where string, whereArgs []any) (map[[2]string]int, error) {
+// reachGoals finds who reached which goal, and fills in the goals.
+func reachGoals(ctx context.Context, conn *sql.Conn, st *Stats, q Query, hits string, hitArgs []any, where string, whereArgs []any) error {
 	if len(st.Goals) == 0 {
-		return nil, nil
+		return nil
 	}
 	var reached []string
 	var args []any
@@ -689,7 +696,7 @@ func reachGoals(ctx context.Context, conn *sql.Conn, st *Stats, q Query, hits st
 	}
 	_, err := conn.ExecContext(ctx, `create or replace temp table reached as `+strings.Join(reached, " union all "), args...)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	sql := `select goal, ` + countVisitors + ` from temp.reached`
@@ -698,13 +705,13 @@ func reachGoals(ctx context.Context, conn *sql.Conn, st *Stats, q Query, hits st
 	}
 	rows, err := conn.QueryContext(ctx, sql+` group by goal`)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var got Goal
 		if err := rows.Scan(&got.ID, &got.Visitors, &got.Previous); err != nil {
-			return nil, err
+			return err
 		}
 		for i, g := range st.Goals {
 			if g.ID == got.ID {
@@ -713,7 +720,7 @@ func reachGoals(ctx context.Context, conn *sql.Conn, st *Stats, q Query, hits st
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return err
 	}
 
 	_, err = conn.ExecContext(ctx, `
@@ -722,38 +729,62 @@ func reachGoals(ctx context.Context, conn *sql.Conn, st *Stats, q Query, hits st
 		from (select *, true as cur from events where site = ? and ts >= ? and ts < ?) e join visit using (visitor, cur)
 		where visitor in (select visitor from reached where cur and goal = ?)`+where,
 		append([]any{q.Site, q.Start.UTC(), q.End.UTC(), st.Goal}, whereArgs...)...)
-	if err != nil {
-		return nil, err
+	return err
+}
+
+// convertedOf fills in how many visitors of each value shown reached the open
+// goal.
+func convertedOf(ctx context.Context, conn *sql.Conn, st *Stats) error {
+	if len(st.Goals) == 0 {
+		return nil
 	}
+	rows := map[[2]string]*Row{}
 	var by []string
-	for name, col := range breakdowns {
-		_, col, _ := strings.Cut(col, ".")
-		is := "true"
-		switch name {
-		case "page":
-			is = "name = ''"
-		case "event", "detail":
-			is = "name <> ''"
+	var args []any
+	for name, shown := range st.Breakdowns {
+		if len(shown) == 0 {
+			continue
 		}
-		by = append(by, `select '`+name+`', `+col+`, count(distinct visitor) from temp.won where `+is+` group by `+col)
+		_, col, _ := strings.Cut(breakdowns[name], ".")
+		from := "temp.won"
+		of, isField := strings.CutPrefix(name, fieldFilter)
+		switch {
+		case isField:
+			col, from = "pair", "(select visitor, unnest(string_split(fields, '&')) as pair from temp.won where fields <> '')"
+		case name == "page":
+			from = "(from temp.won where name = '')"
+		case name == "event" || name == "detail":
+			from = "(from temp.won where name <> '')"
+		}
+		args = append(args, name)
+		for i := range shown {
+			value := shown[i].Value
+			if isField {
+				value = field{of, value}.String()
+			}
+			args = append(args, value)
+			rows[[2]string{name, value}] = &shown[i]
+		}
+		by = append(by, `select ?, `+col+`, count(distinct visitor) from `+from+`
+			where `+col+` in (?`+strings.Repeat(", ?", len(shown)-1)+`) group by `+col)
 	}
-	by = append(by, `select '`+fieldFilter+`', pair, count(distinct visitor) from (
-		select visitor, unnest(string_split(fields, '&')) as pair from temp.won where fields <> '') group by pair`)
-	found, err := conn.QueryContext(ctx, strings.Join(by, " union all "))
+	if len(by) == 0 {
+		return nil
+	}
+	found, err := conn.QueryContext(ctx, strings.Join(by, " union all "), args...)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer found.Close()
-	out := map[[2]string]int{}
 	for found.Next() {
 		var name, value string
 		var n int
 		if err := found.Scan(&name, &value, &n); err != nil {
-			return nil, err
+			return err
 		}
-		out[[2]string{name, value}] = n
+		rows[[2]string{name, value}].Converted = n
 	}
-	return out, found.Err()
+	return found.Err()
 }
 
 // hours averages the views of each hour of the week.
@@ -934,9 +965,11 @@ func fold(text string) string {
 	return strings.ToLower(text)
 }
 
+const mostRows = 300 // Of any breakdown.
+
 func rowLimit(name string) int {
 	if name == "country" {
-		return 300 // All there are, for the map.
+		return mostRows // All there are, for the map.
 	}
 	return 100
 }

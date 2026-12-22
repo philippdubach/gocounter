@@ -159,7 +159,7 @@ func requestOrigin(r *http.Request) string {
 		return origin
 	}
 	scheme := "http"
-	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+	if overHTTPS(r) {
 		scheme = "https"
 	}
 	return scheme + "://" + r.Host
@@ -176,6 +176,8 @@ func (a *Auth) SignInWays(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]bool{"passkey": has})
 }
 
+var tooManyPasskeys = refusal{http.StatusConflict, "There are too many passkeys. Remove one first."}
+
 // PasskeyAdd checks the password and asks the browser for a new passkey.
 func (a *Auth) PasskeyAdd(w http.ResponseWriter, r *http.Request) {
 	origin := requestOrigin(r)
@@ -187,7 +189,7 @@ func (a *Auth) PasskeyAdd(w http.ResponseWriter, r *http.Request) {
 	var f factors
 	_, err = a.confirmed(w, r, false, func(now *factors) error {
 		if len(now.Passkeys) >= maxPasskeys {
-			return refusal{http.StatusConflict, "There are too many passkeys. Remove one first."}
+			return tooManyPasskeys
 		}
 		if now.User == nil {
 			now.User = make([]byte, 32)
@@ -244,6 +246,9 @@ func (a *Auth) PasskeyAdded(w http.ResponseWriter, r *http.Request) {
 	}
 	made.Attestation = webauthn.CredentialAttestation{} // Not needed again, and it can be large.
 	_, _, err = a.changeReq(r, false, func(f *factors) error {
+		if len(f.Passkeys) >= maxPasskeys {
+			return tooManyPasskeys
+		}
 		if slices.ContainsFunc(f.Passkeys, func(p passkey) bool { return bytes.Equal(p.Key.ID, made.ID) }) {
 			return refusal{http.StatusConflict, "That passkey was added already."}
 		}
@@ -308,6 +313,11 @@ func (a *Auth) PasskeyAsk(w http.ResponseWriter, r *http.Request) {
 
 // PasskeyLogin signs in with a passkey's answer.
 func (a *Auth) PasskeyLogin(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if !a.answers.Allow(limitKey(clientIP(r, a.ipHeader))) {
+		refuse(w, refusal{http.StatusTooManyRequests, "Too many attempts. Wait a minute and try again."})
+		return
+	}
 	failed := refusal{http.StatusUnauthorized, "That passkey does not work here. It may have been removed."}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPasskeyAnswer))
 	if err != nil {
@@ -371,8 +381,9 @@ func why(what string, err error, told refusal) refusal {
 // deviceName tells passkeys apart, such as "Safari on iOS".
 func deviceName(agent string) string {
 	ua := useragent.Parse(clip(agent, maxHeaderText))
-	if ua.Name == "" || ua.OS == "" {
+	name, _ := browserName(ua)
+	if name == "" || ua.OS == "" {
 		return ""
 	}
-	return clip(ua.Name+" on "+ua.OS, 60)
+	return clip(name+" on "+ua.OS, 60)
 }

@@ -2,10 +2,22 @@
 // <script defer src="https://stats.example.com/script.js" data-site="example.com"></script>
 (() => {
 	'use strict'
-	const script = document.currentScript, w = window, d = document
-	// Browsers that a program drives, by the marks it leaves: PhantomJS, Nightmare, Selenium.
-	if (!script || navigator.webdriver || w.callPhantom || w._phantom || w.phantom || w.__nightmare ||
-		d.__selenium_unwrapped || d.__webdriver_evaluate || d.__driver_evaluate) return
+	const w = window, d = document
+	// An element with a name or an id is a property of window or document too, and
+	// readers may post some on the page. They hide the browser's own properties,
+	// which are still on the prototypes.
+	const listen = (...args) => EventTarget.prototype.addEventListener.apply(d, args)
+	const find = selector => Document.prototype.querySelectorAll.call(d, selector)
+	const element = v => v instanceof Node || v instanceof HTMLCollection || v?.window === v // The last is a frame.
+	const near = (el, selector) => el instanceof Element && Element.prototype.closest.call(el, selector) // Fields hide a form's own.
+	const say = (el, name) => Element.prototype.getAttribute.call(el, name)
+	const real = name => element(d[name]) ? Object.getOwnPropertyDescriptor(Document.prototype, name)?.get.call(d) : d[name]
+	// Some programs that load scripts later put the tag there themselves.
+	const script = d.currentScript instanceof HTMLScriptElement ? d.currentScript : real('currentScript')
+	// Browsers that a program drives, by the marks it leaves: PhantomJS, Nightmare,
+	// Selenium. Not window.phantom, which a wallet with many users has as well.
+	const marks = [w.callPhantom, w._phantom, w.__nightmare, d.__selenium_unwrapped, d.__webdriver_evaluate, d.__driver_evaluate]
+	if (!script || navigator.webdriver || marks.some(v => v && !element(v))) return
 	const site = script.dataset.site || location.hostname
 	// data-endpoint is for sites that serve a copy of this file themselves.
 	let endpoint
@@ -22,7 +34,7 @@
 		ask.searchParams.set('site', site)
 		ask.searchParams.set('token', skipHash[2])
 		fetch(ask.href).then(r => {
-			if (!r.ok) return
+			if (r.status !== 204) return // Sites that serve a copy may answer 200 to anything.
 			try {
 				if (skipHash[1] === 'skip') localStorage.setItem('gocounter-skip', '1')
 				else localStorage.removeItem('gocounter-skip')
@@ -84,7 +96,7 @@
 	// The page's own name for itself, if it has one on this site. Some apps keep the
 	// first page's link on every page, so after a move only a changed link counts.
 	const pageName = () => {
-		const link = document.querySelector('link[rel="canonical"][href]')
+		const link = find('link[rel="canonical"][href]')[0]
 		const before = canonical
 		canonical = link ? link.getAttribute('href') : ''
 		if (!canonical || canonical === before) return here()
@@ -100,9 +112,9 @@
 	// What it leaves out stays as it is; false means not to count the page.
 	const custom = () => {
 		let own
-		try { own = window.gocounterPage?.({path: page, title: document.title}) } catch {}
+		try { own = window.gocounterPage?.({path: page, title: real('title')}) } catch {}
 		if (own?.path) page = String(own.path)
-		title = own?.title ? String(own.title) : document.title
+		title = own?.title ? String(own.title) : real('title')
 		fields = {...given}
 		try {
 			for (const [name, value] of Object.entries(own?.fields || {}))
@@ -114,12 +126,12 @@
 	const measure = () => {
 		if (!reading || state !== 'reading') return
 		const now = Date.now()
-		if (!document.hidden && now - lastInput < idleAfter) seconds += Math.min(now - lastTick, 2000) / 1000
+		if (!real('hidden') && now - lastInput < idleAfter) seconds += Math.min(now - lastTick, 2000) / 1000
 		lastTick = now
 		// Measure the article when there is one, so comments and footers don't count.
-		const all = document.querySelectorAll('article')
-		const r = (all.length === 1 ? all[0] : document.documentElement).getBoundingClientRect()
-		if (!document.hidden && r.height > 0)
+		const all = find('article')
+		const r = (all.length === 1 ? all[0] : find(':root')[0]).getBoundingClientRect()
+		if (!real('hidden') && r.height > 0)
 			scroll = Math.max(scroll, Math.min(100, Math.round((innerHeight - r.top) / r.height * 100)))
 	}
 
@@ -136,7 +148,7 @@
 	let loaded, speedSent, hiddenAt = Infinity
 	const speed = {}, nav = () => performance.getEntriesByType('navigation')[0] || {}, shown = () => nav().activationStart || 0
 	const watch = () => {
-		if (omit.includes('speed') || document.hidden) return // Loaded in the background, at no particular speed.
+		if (omit.includes('speed') || real('hidden')) return // Loaded in the background, at no particular speed.
 		// A script that came late asks whether the page was hidden before; only
 		// Chrome and its kin remember. A page loaded ahead is hidden until shown.
 		for (const e of performance.getEntriesByType('visibility-state'))
@@ -251,11 +263,11 @@
 	window.gocounter = (name, detail) => {
 		if (!view || !name) return
 		const same = here() === address
-		send({k: 'event', n: String(name), x: String(detail ?? ''), p: same ? page : here(), t: same ? title : document.title, f: same ? fields : given, w: innerWidth})
+		send({k: 'event', n: String(name), x: String(detail ?? ''), p: same ? page : here(), t: same ? title : real('title'), f: same ? fields : given, w: innerWidth})
 	}
-	document.addEventListener('click', e => {
-		const el = e.target instanceof Element && e.target.closest('[data-gocounter-event]')
-		if (el) window.gocounter(el.dataset.gocounterEvent, el.dataset.gocounterDetail)
+	listen('click', e => {
+		const el = near(e.target, '[data-gocounter-event]')
+		if (el) window.gocounter(say(el, 'data-gocounter-event'), say(el, 'data-gocounter-detail'))
 		else follow(e)
 	}, true)
 
@@ -264,7 +276,7 @@
 	const track = (script.dataset.track || '').split(',').map(t => t.trim())
 	const file = /\.(pdf|epub|mobi|zip|gz|tar|tgz|7z|rar|dmg|exe|msi|pkg|deb|rpm|apk|csv|xlsx?|docx?|pptx?|key|txt|md|json|xml|mp3|m4a|wav|mp4|mov|iso|ics)$/i
 	const follow = e => {
-		const a = e.target instanceof Element && e.target.closest('a[href]')
+		const a = near(e.target, 'a[href]')
 		let u
 		try { u = new URL(a.href) } catch { return }
 		if (!/^https?:$/.test(u.protocol)) return // Not mail addresses and phone numbers.
@@ -274,11 +286,11 @@
 		else if (away && track.includes('links')) window.gocounter('Outbound link', address)
 	}
 	// The middle button opens a link in a new tab.
-	document.addEventListener('auxclick', e => { if (e.button === 1) follow(e) }, true)
-	if (track.includes('forms')) document.addEventListener('submit', e => {
+	listen('auxclick', e => { if (e.button === 1) follow(e) }, true)
+	if (track.includes('forms')) listen('submit', e => {
 		const f = e.target
-		if (f instanceof Element && !f.closest('[data-gocounter-event]'))
-			window.gocounter('Form', f.getAttribute('name') || f.id || page)
+		if (f instanceof Element && !near(f, '[data-gocounter-event]'))
+			window.gocounter('Form', say(f, 'name') || say(f, 'id') || page)
 	}, true)
 
 	// data-wait="person" counts the view only at the first sign of a person, so a
@@ -295,7 +307,7 @@
 		person.forEach(type => addEventListener(type, first, {passive: true, capture: true}))
 	}
 	const count = () => {
-		start(document.referrer)
+		start(real('referrer'))
 		loaded = view
 		if (reading) {
 			for (const type of ['scroll', 'pointermove', 'pointerdown', 'keydown'])
@@ -306,15 +318,15 @@
 			settle() // This may be the last chance to count a page just opened.
 			flush()
 		}
-		document.addEventListener('visibilitychange', () => {
-			if (document.hidden) leave()
+		listen('visibilitychange', () => {
+			if (real('hidden')) leave()
 			else lastInput = lastTick = Date.now()
 		})
 		addEventListener('pagehide', leave)
 		// The browser brought the page back from its back/forward cache.
 		addEventListener('pageshow', e => { if (e.persisted) start('') })
 	}
-	if (document.prerendering) document.addEventListener('prerenderingchange', begin, {once: true})
+	if (real('prerendering')) listen('prerenderingchange', begin, {once: true})
 	else begin()
 	})
 })()

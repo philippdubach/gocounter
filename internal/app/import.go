@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"compress/gzip"
 	"encoding/csv"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -96,7 +97,55 @@ func unzip(r io.Reader) (*bufio.Reader, error) {
 	return bufio.NewReaderSize(gz, 64<<10), err
 }
 
-func openCSV(r io.Reader) (*csv.Reader, error) {
+// ration is a reader that gives only so much for one record, so that a broken
+// or a malicious file does not have to fit in memory.
+type ration struct {
+	r    io.Reader
+	left int
+}
+
+// Of one line of a file. A hit with all its fields has less than 20 KB.
+const maxRecord = 1 << 20
+
+var errLongRecord = errors.New("a line is longer than 1 MB")
+
+func (r *ration) Read(p []byte) (int, error) {
+	if r.left <= 0 {
+		return 0, errLongRecord
+	}
+	n, err := r.r.Read(p[:min(len(p), r.left)])
+	r.left -= n
+	return n, err
+}
+
+type csvFile struct {
+	*csv.Reader
+	in *ration
+}
+
+func (c csvFile) Read() ([]string, error) {
+	c.in.left = maxRecord
+	return c.Reader.Read()
+}
+
+func openCSV(r io.Reader) (csvFile, error) {
 	in, err := unzip(r)
-	return csv.NewReader(in), err
+	limited := &ration{r: in}
+	return csvFile{csv.NewReader(limited), limited}, err
+}
+
+// jsonFile has one value after the other.
+type jsonFile struct {
+	values *json.Decoder
+	in     *ration
+}
+
+func openJSON(r io.Reader) jsonFile {
+	limited := &ration{r: r}
+	return jsonFile{json.NewDecoder(limited), limited}
+}
+
+func (j jsonFile) read(v any) error {
+	j.in.left = maxRecord
+	return j.values.Decode(v)
 }

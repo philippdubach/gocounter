@@ -1,25 +1,32 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
+	"database/sql"
 	"database/sql/driver"
 	"encoding/csv"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
+	"math"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/go-webauthn/webauthn/webauthn"
+	"github.com/mileusna/useragent"
 )
 
 func TestExportNeutralizesFormulas(t *testing.T) {
@@ -27,8 +34,8 @@ func TestExportNeutralizesFormulas(t *testing.T) {
 	when := time.Now().UTC().Truncate(time.Microsecond).Add(-time.Minute)
 	view := Event{TS: when, Site: "example.com", ViewID: "view-formula", Path: "/safe",
 		Title: "=1+1", Ref: "+cmd", Source: "-2+3", Campaign: "@SUM(A1)"}
-	ev := Event{TS: when.Add(time.Second), Site: "example.com", Name: "event", ViewID: "view-formula",
-		Path: "/safe", Title: "'quoted", Detail: "\t=cmd"}
+	ev := Event{TS: when.Add(time.Second), Site: "example.com", Name: "event", ViewID: "event-formula",
+		Path: "/safe", Title: "'quoted;=HYPERLINK(1)", Detail: "\t=cmd", Campaign: "a;'=b;@c\n-d"}
 	if err := s.Append("events", [][]driver.Value{view.row(), ev.row()}); err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +55,7 @@ func TestExportNeutralizesFormulas(t *testing.T) {
 			}
 		}
 	}
-	for _, want := range []string{"'=1+1", "'+cmd", "'-2+3", "'@SUM(A1)", "'\t=cmd", "''quoted"} {
+	for _, want := range []string{"'=1+1", "'+cmd", "'-2+3", "'@SUM(A1)", "'\t=cmd", "''quoted;'=HYPERLINK(1)", "a;''=b;'@c\n'-d"} {
 		if !strings.Contains(file, want) {
 			t.Errorf("export lacks %q", want)
 		}
@@ -314,10 +321,10 @@ func TestPasswordRotationClearsFactors(t *testing.T) {
 	if f := rotated.current(); f.Secret != nil || len(f.Recovery) != 0 || len(f.Passkeys) != 0 {
 		t.Errorf("new password kept old factors: %+v", f)
 	}
-	if err := rotated.checkPassword("old"); err == nil {
+	if err := rotated.checkPassword(httptest.NewRequest("POST", "/", nil), "old"); err == nil {
 		t.Error("old password accepted")
 	}
-	if err := rotated.checkPassword("new"); err != nil {
+	if err := rotated.checkPassword(httptest.NewRequest("POST", "/", nil), "new"); err != nil {
 		t.Errorf("new password refused: %v", err)
 	}
 }
@@ -581,5 +588,621 @@ func TestForgottenSlotIsNotRebuilt(t *testing.T) {
 	}
 	if done := s.build("example.com", slot); done != nil {
 		t.Error("a forgotten slot started a build")
+	}
+}
+
+// A page on blog.example.com is "same-site" to stats.example.com, so its
+// requests carry the cookie.
+func TestChangesNeedTheDashboardsAddress(t *testing.T) {
+	s, srv := testServer(t)
+	resp, _ := rawRequest(t, srv, "POST", "/api/login", `{"password":"secret"}`, nil)
+	cookie := resp.Cookies()[0]
+	send := func(path, body string, headers ...string) int {
+		req, _ := http.NewRequest("POST", srv.URL+path, strings.NewReader(body))
+		req.AddCookie(cookie)
+		req.Header.Set("User-Agent", firefox)
+		for i := 0; i < len(headers); i += 2 {
+			req.Header.Set(headers[i], headers[i+1])
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	const settings = `{"theme":"classic"}`
+	for _, from := range [][]string{
+		{"Sec-Fetch-Site", "same-site", "Origin", "https://blog.example.com"},
+		{"Sec-Fetch-Site", "cross-site", "Origin", "https://evil.com"},
+		{"Origin", "http://blog.example.com"}, // Over plain HTTP, browsers send no Sec-Fetch-Site.
+		{"Origin", "null"},
+	} {
+		for _, path := range []string{"/api/settings", "/api/ignore", "/api/logout", "/api/login", "/api/page/delete",
+			"/api/search-console", "/api/search-console/delete"} {
+			if code := send(path, settings, from...); code != http.StatusForbidden {
+				t.Errorf("%s from %v: %d", path, from, code)
+			}
+		}
+	}
+	if theme, _ := s.Meta("theme"); theme != "" {
+		t.Errorf("another address set the theme to %q", theme)
+	}
+	for _, from := range [][]string{{"Sec-Fetch-Site", "same-origin", "Origin", "https://stats.example.com"}, {"Origin", srv.URL}, nil} {
+		if code := send("/api/settings", settings, from...); code != http.StatusNoContent {
+			t.Errorf("settings from %v: %d", from, code)
+		}
+	}
+	// Hits come from the sites themselves.
+	hit := `{"k":"view","s":"example.com","v":"aaaaaaaaaaaaaaa1","p":"/"}`
+	if code := send("/api/event", hit, "Sec-Fetch-Site", "same-site", "Origin", "https://www.example.com"); code != http.StatusAccepted {
+		t.Errorf("hit: %d", code)
+	}
+	if code := send("/api/hits", "{}", "Sec-Fetch-Site", "cross-site", "Origin", "https://evil.com"); code == http.StatusForbidden {
+		t.Error("the API for servers is behind the check for browsers")
+	}
+}
+
+// Another host of the domain can set a cookie of the same name.
+func TestForeignCookieDoesNotHideTheSession(t *testing.T) {
+	_, srv := signInServer(t)
+	me := &person{t: t, srv: srv}
+	me.want(204, "POST", "/api/login", form{"password": "secret"})
+	send := func(method, path, cookies string) int {
+		req, _ := http.NewRequest(method, srv.URL+path, nil)
+		req.Header.Set("Cookie", cookies)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	mine := "gocounter=" + me.cookie.Value
+	for _, cookies := range []string{"gocounter=x; " + mine, mine + "; gocounter=9999999999.00"} {
+		if code := send("GET", "/api/security", cookies); code != http.StatusOK {
+			t.Errorf("%q: %d", cookies, code)
+		}
+	}
+	if code := send("GET", "/api/security", "gocounter=x; gocounter=9999999999.00"); code != http.StatusUnauthorized {
+		t.Errorf("wrong cookies: %d", code)
+	}
+	if code := send("POST", "/api/logout", "gocounter=x; "+mine); code != http.StatusNoContent {
+		t.Errorf("logout: %d", code)
+	}
+}
+
+func TestPasswordChangeEndsWhatTheOldOneGave(t *testing.T) {
+	store, err := OpenStore(filepath.Join(t.TempDir(), "test.duckdb"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	start := func(password string) *Auth {
+		t.Helper()
+		auth, err := NewAuth(store, password, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return auth
+	}
+	signedIn := func(auth *Auth) *http.Request {
+		rec := httptest.NewRecorder()
+		auth.startWith(rec, httptest.NewRequest("POST", "/", nil), auth.key)
+		req := httptest.NewRequest("GET", "/", nil)
+		req.AddCookie(rec.Result().Cookies()[0])
+		return req
+	}
+	left := func() (all string) {
+		for _, k := range []string{skipMeta, searchKeyMeta, "sign_in"} {
+			v, _ := store.Meta(k)
+			all += v
+		}
+		return all
+	}
+	leave := func() {
+		t.Helper()
+		if err := store.SetMeta(skipMeta, "s", searchKeyMeta, "{}", "sign_in", `{"passkeys":[{}]}`); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	first := start("first")
+	old := signedIn(first)
+	leave()
+	if same := start("first"); !same.valid(old) || left() == "" {
+		t.Error("a start with the same password ended something")
+	}
+	// A start without the variable has a password of its own and changes nothing.
+	run := start("")
+	if len(run.given) < 20 || run.checkPassword(old, "") == nil || run.checkPassword(old, run.given) != nil {
+		t.Errorf("password for one run: %q", run.given)
+	}
+	if run.valid(old) {
+		t.Error("the cookie of another password works in a run without one")
+	}
+	if len(run.current().Passkeys) != 1 || !start("first").valid(old) {
+		t.Error("a start without a password removed passkeys or sessions")
+	}
+
+	if second := start("second"); second.valid(old) || left() != "" {
+		t.Errorf("after the change: cookie %v, left %q", second.valid(old), left())
+	}
+	if start("first").valid(old) {
+		t.Error("the old cookie works again with the old password")
+	}
+	leave()
+	if err := ResetSignIn(store); err != nil || left() != "" {
+		t.Errorf("reset-signin left %q, %v", left(), err)
+	}
+}
+
+func TestNewRecoveryCodesEndOtherSessions(t *testing.T) {
+	auth, srv := signInServer(t)
+	if _, _, err := auth.change(false, func(f *factors) error {
+		f.Secret, f.Recovery = []byte("12345678901234567890"), [][]byte{{1}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	enter := func(step int64) *person {
+		p := &person{t: t, srv: srv}
+		p.want(204, "POST", "/api/login", form{"password": "secret", "code": appCode(auth.current().Secret, step)})
+		return p
+	}
+	step := time.Now().Unix() / 30
+	stranger, me := enter(step), enter(step+1)
+	me.want(200, "POST", "/api/codes/recovery", form{"password": "secret"})
+	me.want(200, "GET", "/api/security", nil)
+	stranger.want(401, "GET", "/api/security", nil)
+}
+
+// Strangers who use up the tries for a password must not lock the owner out.
+func TestStrangersDoNotUseUpTheOwnersTries(t *testing.T) {
+	store, err := OpenStore(filepath.Join(t.TempDir(), "test.duckdb"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	auth, err := NewAuth(store, "secret", "X-Test-IP")
+	if err != nil {
+		t.Fatal(err)
+	}
+	login := func(ip, password string) int {
+		req := httptest.NewRequest("POST", "/api/login", strings.NewReader(`{"password":"`+password+`"}`))
+		req.Header.Set("X-Test-IP", ip)
+		rec := httptest.NewRecorder()
+		auth.Login(rec, req)
+		return rec.Code
+	}
+	if code := login("192.0.2.1", "secret"); code != http.StatusNoContent {
+		t.Fatal(code)
+	}
+	for i := range auth.passwords.max {
+		login(fmt.Sprintf("198.51.100.%d", i), "guess")
+	}
+	if code := login("203.0.113.5", "secret"); code != http.StatusTooManyRequests {
+		t.Errorf("a new address after the limit: %d", code)
+	}
+	if code := login("192.0.2.1", "secret"); code != http.StatusNoContent {
+		t.Errorf("the owner's address after the limit: %d", code)
+	}
+	for i := range 2 * maxFriends {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.Header.Set("X-Test-IP", fmt.Sprintf("192.0.2.%d", i))
+		auth.befriend(r)
+	}
+	if len(auth.friends) != maxFriends {
+		t.Errorf("%d addresses kept", len(auth.friends))
+	}
+}
+
+func TestPasskeyAnswersAreLimited(t *testing.T) {
+	auth, srv := signInServer(t)
+	auth.answers.max = 2
+	for i, want := range []int{401, 401, 429} {
+		if resp, _ := rawRequest(t, srv, "POST", "/api/passkey/login", "{}", nil); resp.StatusCode != want && !(want == 401 && resp.StatusCode < 429) {
+			t.Errorf("answer %d: %d, want %d", i, resp.StatusCode, want)
+		}
+	}
+}
+
+func TestSecureCookie(t *testing.T) {
+	auth, _ := signInServer(t)
+	for _, c := range []struct {
+		name, value string
+		want        bool
+	}{
+		{"Origin", "https://stats.example.com", true},
+		{"X-Forwarded-Proto", "https", true},
+		{"Origin", "http://localhost:8080", false},
+		{"Origin", "", false},
+	} {
+		req := httptest.NewRequest("POST", "/api/login", nil)
+		req.Header.Set(c.name, c.value)
+		rec := httptest.NewRecorder()
+		auth.startWith(rec, req, auth.key)
+		if got := rec.Result().Cookies()[0].Secure; got != c.want {
+			t.Errorf("%s %q: secure %v", c.name, c.value, got)
+		}
+	}
+}
+
+// stuckWriter is a guest who never reads: a write takes until its deadline.
+type stuckWriter struct {
+	*httptest.ResponseRecorder
+	writing chan struct{}
+	ends    chan struct{}
+}
+
+func (w stuckWriter) Write(b []byte) (int, error) {
+	w.writing <- struct{}{}
+	<-w.ends
+	return 0, io.ErrClosedPipe
+}
+
+func TestSlowGuestsHoldNoPlace(t *testing.T) {
+	app := &App{public: []string{"open.org"}, guests: newGuestLimits(), auth: &Auth{}}
+	handler := app.readable(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusTeapot)
+		fmt.Fprint(w, "numbers")
+	})
+	ends := make(chan struct{})
+	places := cap(app.guests.atOnce)
+	writing := make(chan struct{}, places)
+	for range places {
+		go handler(stuckWriter{httptest.NewRecorder(), writing, ends}, httptest.NewRequest("GET", "/api/stats?site=open.org", nil))
+	}
+	for range places {
+		<-writing
+	}
+	defer close(ends)
+	done := make(chan *httptest.ResponseRecorder)
+	go func() {
+		rec := httptest.NewRecorder()
+		handler(rec, httptest.NewRequest("GET", "/api/stats?site=open.org", nil))
+		done <- rec
+	}()
+	select {
+	case rec := <-done:
+		if rec.Code != http.StatusTeapot || rec.Body.String() != "numbers" {
+			t.Errorf("%d %q", rec.Code, rec.Body)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("two guests who do not read keep out the others")
+	}
+}
+
+// Before the server answers, it waits for a body that was announced. A guest who
+// never sends one must not hold a place meanwhile.
+func TestGuestsWhoAnnounceABodyHoldNoPlace(t *testing.T) {
+	_, srv := testServer(t)
+	const path = "/api/stats?site=open.org&from=2026-01-01&to=2026-01-02&tz=UTC"
+	for range cap(newGuestLimits().atOnce) + 1 {
+		conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		fmt.Fprintf(conn, "GET %s HTTP/1.1\r\nHost: x\r\nContent-Length: 1000\r\n\r\n", path)
+	}
+	time.Sleep(200 * time.Millisecond) // Until all of them wait.
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Get(srv.URL + path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("%d", resp.StatusCode)
+	}
+}
+
+// What an export changes for spreadsheets, a restore undoes.
+func TestCSVCellsComeBack(t *testing.T) {
+	parts := []string{";", "'", "=", "+", "-", "@", "\t", "\r", "\n", "a", " "}
+	formula := regexp.MustCompile(`(^|[;\r\n])[=+\-@\t]`)
+	var try func(s string, left int)
+	try = func(s string, left int) {
+		cell := csvCell(s)
+		if got := csvValue(cell); got != s {
+			t.Fatalf("%q became %q, then %q", s, cell, got)
+		}
+		if formula.MatchString(cell) {
+			t.Fatalf("%q still has a formula: %q", s, cell)
+		}
+		if left > 0 {
+			for _, p := range parts {
+				try(s+p, left-1)
+			}
+		}
+	}
+	try("", 5)
+}
+
+// An older export has events with the ids of their views. A path without a
+// slash would make the dashboard link to another host.
+func TestRestoreTidies(t *testing.T) {
+	old, _ := testServer(t)
+	now := time.Now().UTC().Truncate(time.Microsecond).Add(-time.Minute)
+	if err := old.Append("events", [][]driver.Value{
+		Event{TS: now, Site: "example.com", Visitor: 1, ViewID: "one", Path: "@evil.example/x", Browser: "Mozilla/5.0 (X)", BrowserVersion: "5"}.row(),
+		Event{TS: now.Add(time.Second), Site: "example.com", Visitor: 2, ViewID: "one", Name: "signup", Path: "/x", Browser: "Firefox"}.row(),
+		Event{TS: now.Add(2 * time.Second), Site: "example.com", Visitor: 2, ViewID: "own", Name: "signup", Path: "/x"}.row(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	file := export(t, old, "example.com")
+	check := func(s *Store, path string) {
+		t.Helper()
+		e := events(t, s)
+		if len(e) != 3 || e[0].ViewID != "one" || e[0].Path != path || e[0].Browser != "" || e[0].BrowserVersion != "" ||
+			e[1].ViewID == "one" || len(e[1].ViewID) != 32 || e[1].Browser != "Firefox" || e[2].ViewID != "own" {
+			t.Errorf("%+v", e)
+		}
+	}
+	s, _ := testServer(t)
+	if _, err := s.Restore("example.com", strings.NewReader(file), false); err != nil {
+		t.Fatal(err)
+	}
+	check(s, "/@evil.example/x")
+
+	// The same for a database from before, once.
+	if err := old.tidy(); err != nil || events(t, old)[1].ViewID != "one" {
+		t.Error("tidied a second time:", err)
+	}
+	old.SetMeta(tidied, "")
+	if err := old.tidy(); err != nil {
+		t.Fatal(err)
+	}
+	check(old, "@evil.example/x")
+}
+
+// A page can stay open past midnight. Its events must not carry its id, or they
+// would join the visitor ids of two days.
+func TestEventsHaveTheirOwnIDs(t *testing.T) {
+	s, srv := testServer(t)
+	const id = "aaaaaaaaaaaaaaa1"
+	post(t, srv, "1.1.1.1", "", `{"k":"view","s":"example.com","v":"`+id+`","p":"/"}`)
+	for range 2 {
+		post(t, srv, "1.1.1.1", "", `{"k":"event","n":"signup","s":"example.com","v":"`+id+`","p":"/"}`)
+	}
+	e := events(t, s)
+	if len(e) != 3 || e[0].ViewID != id || e[1].ViewID == id || e[1].ViewID == e[2].ViewID || !validViewID.MatchString(e[1].ViewID) {
+		t.Errorf("%+v", e)
+	}
+}
+
+// Older versions stored other things in the place of a browser's name.
+func TestTidyBrowsers(t *testing.T) {
+	s, _ := testServer(t)
+	cases := []struct {
+		name, version string
+		imported      bool
+		want          string
+	}{
+		{"Firefox", "140", false, "Firefox"}, {"Safari", "", false, "Safari"}, {"YaBrowser", "25", false, "YaBrowser"}, {"Samsung Browser", "29", false, "Samsung Browser"},
+		{"Intel Mac OS X 10_15_7", "", false, ""}, {"iPhone", "", false, ""}, {"SM-G991B", "", false, ""}, {"SM-G991B Build", "1", false, ""},
+		{"a text about its reader", "", false, ""}, {"Someone's phone", "5", false, ""}, {"Mozilla/5.0 (X)", "5", true, ""},
+		{"360 Browser", "", true, "360 Browser"}, {"", "", false, ""},
+	}
+	var rows [][]driver.Value
+	for i, c := range cases {
+		rows = append(rows, Event{TS: time.Now().UTC().Add(time.Duration(i-100) * time.Second), Site: "example.com", ViewID: fmt.Sprint("v", i), Path: "/",
+			Browser: c.name, BrowserVersion: c.version, Imported: c.imported}.row())
+	}
+	if err := s.Append("events", rows); err != nil {
+		t.Fatal(err)
+	}
+	s.SetMeta(tidied, "")
+	if err := s.tidy(); err != nil {
+		t.Fatal(err)
+	}
+	for i, e := range events(t, s) {
+		if e.Browser != cases[i].want || e.Browser == "" && e.BrowserVersion != "" {
+			t.Errorf("%q became %q %q", cases[i].name, e.Browser, e.BrowserVersion)
+		}
+	}
+}
+
+// What a browser says about itself is stored only if it is a name, not a model
+// or the whole text.
+func TestBrowserName(t *testing.T) {
+	for ua, want := range map[string]string{
+		firefox: "Firefox 140", iphone: "Safari 18",
+		"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36":                                                  "Chrome 143",
+		"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0":                                    "Edge 143",
+		"Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/29.0 Chrome/136.0.0.0 Mobile Safari/537.36":                              "Samsung Browser 29",
+		"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15 Ddg/18.1":                                   "Safari 18",
+		"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 YaBrowser/25.8 Safari/537.36":                                   "YaBrowser 25",
+		"Mozilla/5.0 (Linux; Android 13; SM-G991B) AppleWebKit/537.36 (KHTML, like Gecko)":                                                                                 "",
+		"Mozilla/5.0 (Linux; Android 13; SM-G991B Build/TP1A.220624.014; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/119.0.6045.66 Mobile Safari/537.36": "Chrome 119",
+		"Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148":                                                    "",
+		"Mozilla/5.0 (Linux; Android 14; My very own phone 0123456789 Build/1.2) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.6045.66 Mobile Safari/537.36":         "Chrome 119",
+		"Dalvik/2.1.0 (Linux; U; Android 9; Someone's phone)":                                                                                                              "Dalvik 2",
+		"nothing known": "", "": "",
+	} {
+		name, v := browserName(useragent.Parse(ua))
+		if got := strings.TrimSpace(name + " " + v); got != want {
+			t.Errorf("%s: %q, want %q", ua, got, want)
+		}
+	}
+}
+
+// Other sites can hide who they are, but browsers still say that it is another.
+func TestHitsOfHiddenPages(t *testing.T) {
+	s, srv := testServer(t)
+	for _, c := range []struct {
+		site, origin string
+		want         int
+	}{
+		{"cross-site", "", 403}, {"cross-site", "null", 403}, {"cross-site", "https://example.com", 200},
+		{"same-site", "", 200}, {"none", "", 200}, {"", "", 200},
+	} {
+		view, _ := http.NewRequest("POST", srv.URL+"/api/event", strings.NewReader(`{"k":"view","s":"example.com","v":"aaaaaaaaaaaaaaa1","p":"/"}`))
+		pixel, _ := http.NewRequest("GET", srv.URL+"/pixel.gif?site=example.com&path=/", nil)
+		view.Header.Set("Origin", c.origin)
+		pixel.Header.Set("Referer", c.origin)
+		for _, r := range []*http.Request{view, pixel} {
+			for _, name := range []string{"Origin", "Referer"} {
+				if r.Header.Get(name) == "" {
+					r.Header.Del(name)
+				}
+			}
+			r.Header.Set("User-Agent", firefox)
+			if c.site != "" {
+				r.Header.Set("Sec-Fetch-Site", c.site)
+			}
+			resp, err := http.DefaultClient.Do(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if code := resp.StatusCode; code != c.want && !(c.want == 200 && code == 202) {
+				t.Errorf("%s %+v: %d", r.URL.Path, c, code)
+			}
+		}
+	}
+	if e := events(t, s); len(e) != 8 {
+		t.Errorf("%d hits, want 8", len(e))
+	}
+	if normalizeHost("WWW.Example.com. ") != "example.com" || !originAllowed("https://example.com.", "example.com") {
+		t.Error("a dot at the end makes another host")
+	}
+}
+
+// Cloud providers' addresses count as bots, whether they come from the
+// connection or from a proxy.
+func TestCloudAddresses(t *testing.T) {
+	s, in, _ := collector(t)
+	const cloud = "3.5.140.2" // Of AWS.
+	for _, c := range []struct {
+		remote, header string
+		want           int
+	}{
+		{cloud + ":1234", "", 0}, {"[::ffff:" + cloud + "]:1234", "", 0}, {"10.0.0.1:1234", cloud, 0},
+		{"10.0.0.1:1234", "81.2.69.142", 1}, {"81.2.69.142:1234", "", 2},
+	} {
+		r := httptest.NewRequest("POST", "/api/event", strings.NewReader(`{"k":"view","s":"example.com","v":"aaaaaaaaaaaaaaa1","p":"/"}`))
+		r.RemoteAddr = c.remote
+		r.Header.Set("User-Agent", firefox)
+		if c.header != "" {
+			r.Header.Set("X-Test-IP", c.header)
+		}
+		w := httptest.NewRecorder()
+		in.ServeHTTP(w, r)
+		if n := len(events(t, s)); w.Code != 202 || n != c.want {
+			t.Errorf("%+v: %d, %d hits", c, w.Code, n)
+		}
+	}
+}
+
+func TestRoomForHits(t *testing.T) {
+	s, in, srv := collector(t)
+	again := func() { s.space.mu.Lock(); s.space.asked = time.Time{}; s.space.mu.Unlock() }
+	view := `{"k":"view","s":"example.com","v":"aaaaaaaaaaaaaaa1","p":"/"}`
+	send := func(want int) {
+		t.Helper()
+		again()
+		if c := post(t, srv, "1.1.1.1", "", view); c != want {
+			t.Errorf("status %d, want %d", c, want)
+		}
+	}
+	send(202)
+	left := uint64(keepFree / 2)
+	s.space.free = func(string) (uint64, error) { return left, nil }
+	send(503)
+	r := httptest.NewRequest("POST", "/api/hits", strings.NewReader(`{"site":"example.com","hits":[{"path":"/"}]}`))
+	r.Header.Set("Authorization", "Bearer "+in.apiKey)
+	w := httptest.NewRecorder()
+	if in.API(w, r); w.Code != 503 {
+		t.Error("the API counts on a full disk:", w.Code)
+	}
+	left = keepFree
+	send(202)
+	s.space.most = 1
+	send(503)
+	s.space.most = 1 << 30
+	send(202)
+	s.space.free = func(string) (uint64, error) { return 0, errors.New("unknown") }
+	send(202)
+	if n := len(events(t, s)); n != 4 {
+		t.Errorf("%d hits", n)
+	}
+	if free, err := freeSpace(filepath.Dir(s.space.path)); err != nil || free == 0 {
+		t.Error(free, err)
+	}
+	for in, ok := range map[float64]bool{0: true, 0.5: true, 2000: true, -1: false, math.NaN(): false, math.Inf(1): false, 1e300: false} {
+		if _, err := bytesOf(in); (err == nil) != ok {
+			t.Errorf("-max-gb %v: %v", in, err)
+		}
+	}
+}
+
+// Hits that were deleted leave room for new ones, without a restart.
+func TestDeletingMakesRoom(t *testing.T) {
+	s, _ := testServer(t)
+	fill := func() {
+		t.Helper()
+		// Texts that DuckDB cannot compress much.
+		if err := s.change(context.Background(), func(tx *sql.Tx, _ *sql.Conn) error {
+			_, err := tx.Exec(`insert into events by name select now()::timestamp - interval 2 day as ts, 'example.com' as site, '' as name, i as visitor,
+				uuid()::varchar as view_id, '/' || uuid() as path, uuid() || uuid()::varchar as title, '' as ref, '' as source, '' as campaign, '' as browser,
+				'' as os, '' as device, '' as country, '' as lang, false as imported from range(300000) t(i)`)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.db.Exec("checkpoint"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	room := func() error { s.space.asked = time.Time{}; return s.room() }
+	free := s.space.free
+	for name, limit := range map[string]func(used int64){
+		"-max-gb": func(used int64) { s.space.most = used },
+		"disk":    func(int64) { s.space.free = func(string) (uint64, error) { return keepFree - 5<<20, nil } },
+	} {
+		fill()
+		s.space.most = 1 // Or roomLeft does not look at the file.
+		full, err := s.roomLeft()
+		if s.space.most = 0; err != nil || full.used < 10<<20 {
+			t.Fatal(full, err)
+		}
+		limit(full.used)
+		if err := room(); err != errFull {
+			t.Fatal(name, err)
+		}
+		if n, err := s.DeleteBefore(context.Background(), time.Now().UTC().AddDate(0, 0, -1)); n != 300000 || err != nil {
+			t.Fatal(name, n, err)
+		}
+		if err := room(); err != nil {
+			t.Error(name, "still full after hits were deleted:", err)
+		}
+		s.space.free, s.space.most = free, 0
+	}
+	// But DuckDB needs some of the disk itself.
+	s.space.free = func(string) (uint64, error) { return leastFree - 1, nil }
+	if _, err := s.DeleteBefore(context.Background(), time.Now().UTC()); err != nil || room() != errFull {
+		t.Error("counts on a full disk:", err)
+	}
+}
+
+// A mail server that never ends its line must not fill the memory.
+func TestMailAnswersAreBounded(t *testing.T) {
+	client, server := net.Pipe()
+	defer server.Close()
+	go func() {
+		for line := bytes.Repeat([]byte("2"), 4096); ; {
+			if _, err := server.Write(line); err != nil {
+				return
+			}
+		}
+	}()
+	c := &boundedConn{client, maxMailAnswer}
+	n, err := io.Copy(io.Discard, c)
+	client.Close()
+	if n != maxMailAnswer || err == nil {
+		t.Error(n, err)
 	}
 }

@@ -1,7 +1,9 @@
 package app
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"regexp"
@@ -129,11 +131,57 @@ func (a *App) readable(next http.HandlerFunc) http.HandlerFunc {
 			http.Error(w, "Too many requests. Wait a minute and try again.", http.StatusTooManyRequests)
 			return
 		}
+		answer := heldAnswer{ResponseWriter: w, code: http.StatusOK}
 		select {
 		case a.guests.atOnce <- struct{}{}:
-			defer func() { <-a.guests.atOnce }()
-			next(w, r)
+			func() {
+				defer func() { <-a.guests.atOnce }()
+				next(&answer, r)
+			}()
+			answer.send()
 		case <-r.Context().Done():
 		}
 	}
+}
+
+// heldAnswer keeps an answer until it is complete, so that a guest who reads
+// slowly, or not at all, does not hold a place that others wait for.
+type heldAnswer struct {
+	http.ResponseWriter
+	code int
+	body bytes.Buffer
+}
+
+// How long a guest may take to read an answer.
+const guestReadTime = 30 * time.Second
+
+func (h *heldAnswer) WriteHeader(code int)        { h.code = code }
+func (h *heldAnswer) Write(b []byte) (int, error) { return h.body.Write(b) }
+
+func (h *heldAnswer) send() {
+	allowMore(h.ResponseWriter, guestReadTime)
+	h.ResponseWriter.WriteHeader(h.code)
+	h.ResponseWriter.Write(h.body.Bytes())
+}
+
+// allowMore ends a connection that has not taken what is written to it within d.
+func allowMore(w http.ResponseWriter, d time.Duration) {
+	if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(d)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		slog.Warn("write deadline", "err", err)
+	}
+}
+
+// patientWriter allows an answer to take long, as long as the other side keeps
+// on reading.
+type patientWriter struct {
+	http.ResponseWriter
+	next time.Time // When the deadline moves again.
+}
+
+func (p *patientWriter) Write(b []byte) (int, error) {
+	if now := time.Now(); now.After(p.next) {
+		allowMore(p.ResponseWriter, time.Minute)
+		p.next = now.Add(time.Second)
+	}
+	return p.ResponseWriter.Write(b)
 }

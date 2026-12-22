@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"encoding/binary"
+	"errors"
 	"log/slog"
 	"math"
 	"runtime/debug"
@@ -39,26 +40,52 @@ const (
 	buildAtOnce = 200_000
 	segmentRows = 500_000 // Read at a time, to keep the memory for building small.
 	blockSize   = 2048    // Visitors that are skipped or counted together.
-	maxQueued   = 200_000 // Hits not yet added; with more, forget the index.
 	maxSegments = 60
+	maxEarly    = 100_000 // Measurements of views not seen yet.
+
+	// Texts come from strangers, who can send new ones with every hit. So they
+	// are limited by their bytes, in all indexes together: those in use, and
+	// those of hits not yet added. A blog with 5 million hits has less than 1 MB.
+	maxTexts  = 128 << 20
+	minTexts  = 32 << 20 // Of a site, whatever the others have.
+	maxQueued = 128 << 20
+	// Any site's newest hits, this many, have fewer bytes than minTexts.
+	minIndexed = 500
+)
+
+var (
+	errHeavy     = errors.New("too much text for the index")
+	errCollision = errors.New("two texts with one hash")
 )
 
 const absent = -1 // Of seconds, scroll and speed: not measured.
 
 // words numbers texts. The empty one is always 0.
 type words struct {
-	text []string
-	id   map[string]int32
+	text  []string
+	id    map[string]int32
+	bytes int // About what they take.
 }
 
-func newWords() *words { return &words{[]string{""}, map[string]int32{"": 0}} }
+func newWords() *words { return &words{text: []string{""}, id: map[string]int32{"": 0}} }
+
+const wordSize = 80 // In text and id, besides its letters.
 
 func (w *words) add(s string) int32 {
+	if id, ok := w.id[s]; ok {
+		return id
+	}
+	w.bytes += len(s)
+	return w.addPart(strings.Clone(s))
+}
+
+// addPart adds a part of a text that is kept anyway, without copying it.
+func (w *words) addPart(s string) int32 {
 	id, ok := w.id[s]
 	if !ok {
 		id = int32(len(w.text))
-		s = strings.Clone(s)
 		w.text, w.id[s] = append(w.text, s), id
+		w.bytes += wordSize
 	}
 	return id
 }
@@ -200,6 +227,7 @@ type siteIndex struct {
 
 	queueMu sync.Mutex
 	queue   []queued // Committed, not yet added.
+	queued  int      // Bytes in queue.
 	stale   bool
 
 	mu       sync.RWMutex // Held to add what is queued; shared to count.
@@ -211,9 +239,20 @@ type siteIndex struct {
 	early    map[uint64]measurement // Of views not seen yet.
 	rows     int
 
+	maxRows, maxTexts int  // How large it may get.
+	exact             bool // Tell texts apart by a slower hash, as two have the same quick one.
+
+	dictionary
+}
+
+// dictionary has the texts of the hits, numbered.
+type dictionary struct {
 	paths, titles, refs, sources, campaigns, channels, names, details *words
 	pairs, fields                                                     *words    // One field with its value, and all of a hit.
 	pairsOf                                                           [][]int32 // Those in fields.
+	inPairsOf                                                         int       // How many.
+	pairNames                                                         *words    // Of fields, as pairs have them.
+	nameOf                                                            []int32   // Each pair's.
 	facets                                                            [8]*words // As profileNames.
 	pages                                                             tuples[pageKey]
 	origins                                                           tuples[originKey]
@@ -227,16 +266,34 @@ type queued struct {
 }
 
 func newSiteIndex(site string) *siteIndex {
-	x := &siteIndex{site: site, early: map[uint64]measurement{}}
-	for _, w := range []**words{&x.paths, &x.titles, &x.refs, &x.sources, &x.campaigns, &x.channels, &x.names, &x.details, &x.pairs, &x.fields} {
+	return &siteIndex{site: site, early: map[uint64]measurement{}, maxRows: maxIndexed, maxTexts: maxTexts, dictionary: newDictionary()}
+}
+
+func newDictionary() dictionary {
+	var x dictionary
+	for _, w := range x.all() {
 		*w = newWords()
 	}
-	for i := range x.facets {
-		x.facets[i] = newWords()
-	}
 	x.events.add(eventKey{})
-	x.pairsOf = [][]int32{nil}
+	x.pairsOf, x.nameOf = [][]int32{nil}, []int32{0}
 	return x
+}
+
+func (x *dictionary) all() []**words {
+	list := []**words{&x.paths, &x.titles, &x.refs, &x.sources, &x.campaigns, &x.channels, &x.names, &x.details, &x.pairs, &x.fields, &x.pairNames}
+	for i := range x.facets {
+		list = append(list, &x.facets[i])
+	}
+	return list
+}
+
+// weight is about how many bytes the texts take.
+func (x *dictionary) weight() int {
+	n := 48*len(x.pages.list) + 64*len(x.origins.list) + 32*len(x.events.list) + 112*len(x.profiles.list) + 32*len(x.pairsOf) + 4*x.inPairsOf + 4*len(x.nameOf)
+	for _, w := range x.all() {
+		n += (*w).bytes
+	}
+	return n
 }
 
 func viewKey(id string) uint64 {
@@ -247,30 +304,36 @@ func viewKey(id string) uint64 {
 	return binary.LittleEndian.Uint64(sum[8:]) // As md5_number_lower has it.
 }
 
-func (x *siteIndex) pageOf(path, title, fields string) int32 {
+func (x *dictionary) pageOf(path, title, fields string) int32 {
 	all := x.fields.add(fields)
 	if int(all) == len(x.pairsOf) {
-		var ids []int32
-		for pair := range strings.SplitSeq(fields, "&") {
-			ids = append(ids, x.pairs.add(pair))
+		ids := make([]int32, 0, strings.Count(fields, "&")+1)
+		for pair := range strings.SplitSeq(x.fields.text[all], "&") {
+			id := x.pairs.addPart(pair)
+			if int(id) == len(x.nameOf) {
+				name, _, _ := strings.Cut(pair, "=")
+				x.nameOf = append(x.nameOf, x.pairNames.addPart(name))
+			}
+			ids = append(ids, id)
 		}
 		x.pairsOf = append(x.pairsOf, ids)
+		x.inPairsOf += len(ids)
 	}
 	return x.pages.add(pageKey{x.paths.add(path), x.titles.add(title), all})
 }
 
-func (x *siteIndex) originOf(ref, source, campaign string) int32 {
+func (x *dictionary) originOf(ref, source, campaign string) int32 {
 	return x.origins.add(originKey{x.refs.add(ref), x.sources.add(source), x.campaigns.add(campaign), x.channels.add(channelOf(source))})
 }
 
-func (x *siteIndex) eventOf(name, detail string) int32 {
+func (x *dictionary) eventOf(name, detail string) int32 {
 	if name == "" {
 		detail = ""
 	}
 	return x.events.add(eventKey{x.names.add(name), x.details.add(detail)})
 }
 
-func (x *siteIndex) profileOf(values [8]string) int32 {
+func (x *dictionary) profileOf(values [8]string) int32 {
 	var k profileKey
 	for i, v := range values {
 		k[i] = x.facets[i].add(v)
@@ -285,6 +348,12 @@ type indexes struct {
 	feed  sync.Mutex
 	sites map[string]*siteSlot
 	jobs  sync.WaitGroup // Builds; the database closes after them.
+
+	maxTexts, minTexts, maxQueued int // Bytes; other values are for tests.
+}
+
+func newIndexes() indexes {
+	return indexes{sites: map[string]*siteSlot{}, maxTexts: maxTexts, minTexts: minTexts, maxQueued: maxQueued}
 }
 
 type siteSlot struct {
@@ -301,18 +370,40 @@ func (xs *indexes) fed(table string, rows [][]driver.Value) {
 		if slot == nil {
 			continue
 		}
-		for _, x := range []*siteIndex{slot.ready, slot.building} {
-			if x != nil {
-				x.queueMu.Lock()
-				if len(x.queue) < maxQueued {
-					x.queue = append(x.queue, queued{table, row})
-				} else {
-					x.queue, x.stale = nil, true
-				}
-				x.queueMu.Unlock()
-			}
+		limit := xs.maxQueued / len(xs.sites)
+		if slot.building != nil {
+			slot.building.wait(table, row, limit)
+		}
+		if slot.ready != nil && !slot.ready.wait(table, row, limit) {
+			slot.ready = nil // Nobody looked for long. The next view builds a new one.
 		}
 	}
+}
+
+// wait puts a hit into the queue. If that has no room, the index is stale, and
+// wait returns false.
+func (x *siteIndex) wait(table string, row []driver.Value, limit int) bool {
+	x.queueMu.Lock()
+	defer x.queueMu.Unlock()
+	if x.queued += rowSize(row); x.queued > limit {
+		x.queue, x.stale = nil, true
+	}
+	if !x.stale {
+		x.queue = append(x.queue, queued{table, row})
+	}
+	return !x.stale
+}
+
+// rowSize is about how many bytes a row takes.
+func rowSize(row []driver.Value) int {
+	n := 64
+	for _, v := range row {
+		n += 32
+		if s, ok := v.(string); ok {
+			n += len(s)
+		}
+	}
+	return n
 }
 
 // forget drops all indexes, because hits changed. The caller holds feed.
@@ -384,11 +475,11 @@ func (xs *indexes) slotOf(site string) *siteSlot {
 	return xs.sites[site]
 }
 
-// worn tells whether so many days were added that a new index is better.
+// worn tells whether so much was added that a new index is better.
 func (x *siteIndex) worn() bool {
 	x.mu.RLock()
 	defer x.mu.RUnlock()
-	return len(x.segments) > maxSegments
+	return len(x.segments) > maxSegments || x.rows > x.maxRows+x.maxRows/10 || x.weight() > x.maxTexts+x.maxTexts/4
 }
 
 // build starts to read a site's hits, unless that is under way, and returns a
@@ -405,14 +496,16 @@ func (s *Store) build(site string, slot *siteSlot) <-chan struct{} {
 	}
 	x, done := newSiteIndex(site), make(chan struct{})
 	slot.building, slot.done = x, done
-	others := 0
+	otherRows, otherTexts := 0, 0
 	for name, o := range xs.sites {
 		if name != site && o.ready != nil {
 			o.ready.mu.RLock()
-			others += o.ready.rows
+			otherRows += o.ready.rows
+			otherTexts += o.ready.weight()
 			o.ready.mu.RUnlock()
 		}
 	}
+	x.maxRows, x.maxTexts = max(maxIndexed-otherRows, buildAtOnce), max(xs.maxTexts-otherTexts, xs.minTexts)
 	conn, err := s.db.Conn(s.ctx)
 	var tx *sql.Tx
 	if err == nil {
@@ -431,7 +524,7 @@ func (s *Store) build(site string, slot *siteSlot) <-chan struct{} {
 		}()
 		begun := time.Now()
 		if err == nil {
-			err = x.read(s.ctx, conn, tx, max(maxIndexed-others, buildAtOnce))
+			err = x.fill(s.ctx, conn, tx)
 		}
 		if tx != nil {
 			tx.Rollback()
@@ -463,6 +556,31 @@ func startOfLive(now time.Time) int64 {
 	return now.UTC().Truncate(24*time.Hour).AddDate(0, 0, -1).UnixMicro()
 }
 
+// fill reads as many of the newest hits as the index has room for.
+func (x *siteIndex) fill(ctx context.Context, conn *sql.Conn, tx *sql.Tx) error {
+	limit := x.maxRows
+	for {
+		err := x.read(ctx, conn, tx, limit)
+		switch {
+		case errors.Is(err, errCollision) && !x.exact:
+			x.exact = true
+		case errors.Is(err, errHeavy) && x.rows > minIndexed:
+			limit = x.rows / 2
+			slog.Warn("the texts of a site need much memory; fewer hits are kept in it", "site", x.site, "hits", limit)
+		default:
+			return err
+		}
+		x.dictionary = newDictionary()
+	}
+}
+
+// roughHash is quick, but someone could make two texts for which it is the same.
+var roughHash = func(cols string) string { return "hash(" + cols + ")" }
+
+func exactHash(cols string) string {
+	return "md5_number_lower(md5(" + strings.ReplaceAll(cols, ", ", ") || md5(") + "))"
+}
+
 // read fills the index from the database.
 func (x *siteIndex) read(ctx context.Context, conn *sql.Conn, tx *sql.Tx, limit int) error {
 	x.from, x.liveFrom = math.MinInt64, startOfLive(time.Now())
@@ -475,9 +593,27 @@ func (x *siteIndex) read(ctx context.Context, conn *sql.Conn, tx *sql.Tx, limit 
 	}
 	in := `site = ? and epoch_us(ts) >= ?`
 
+	hash := roughHash
+	if x.exact {
+		hash = exactHash
+	}
 	// Texts first, each combination once, then the hits with hashes of them.
 	texts := func(cols string, n int, add func(v []string) int32) (map[uint64]int32, error) {
-		rows, err := tx.QueryContext(ctx, `select hash(`+cols+`), `+cols+` from (select distinct `+cols+` from events where `+in+`)`, x.site, x.from)
+		_, err := tx.ExecContext(ctx, `create or replace temp table texts as select distinct `+cols+` from events where `+in, x.site, x.from)
+		if err != nil {
+			return nil, err
+		}
+		// DuckDB makes the whole answer before the first row, and does not count
+		// it to its own limit. A text can be in many combinations.
+		var size int
+		err = tx.QueryRowContext(ctx, `select coalesce(sum(strlen(`+strings.ReplaceAll(cols, ", ", `) + strlen(`)+`)), 0)::bigint from texts`).Scan(&size)
+		if err != nil {
+			return nil, err
+		}
+		if size > 2*x.maxTexts {
+			return nil, errHeavy
+		}
+		rows, err := tx.QueryContext(ctx, `select `+hash(cols)+`::ubigint, `+cols+` from texts`)
 		if err != nil {
 			return nil, err
 		}
@@ -492,20 +628,26 @@ func (x *siteIndex) read(ctx context.Context, conn *sql.Conn, tx *sql.Tx, limit 
 			if err := rows.Scan(dest...); err != nil {
 				return nil, err
 			}
-			ids[h] = add(v)
+			if _, taken := ids[h]; taken {
+				return nil, errCollision
+			}
+			if ids[h] = add(v); x.weight() > x.maxTexts {
+				return nil, errHeavy
+			}
 		}
 		return ids, rows.Err()
 	}
+	const pageCols, originCols, eventCols = "path, title, fields", "ref, source, campaign", "name, detail"
 	const profileCols = "country, lang, browser, os, device, region, browser_version, os_version"
-	pages, err := texts("path, title, fields", 3, func(v []string) int32 { return x.pageOf(v[0], v[1], v[2]) })
+	pages, err := texts(pageCols, 3, func(v []string) int32 { return x.pageOf(v[0], v[1], v[2]) })
 	if err != nil {
 		return err
 	}
-	origins, err := texts("ref, source, campaign", 3, func(v []string) int32 { return x.originOf(v[0], v[1], v[2]) })
+	origins, err := texts(originCols, 3, func(v []string) int32 { return x.originOf(v[0], v[1], v[2]) })
 	if err != nil {
 		return err
 	}
-	events, err := texts("name, detail", 2, func(v []string) int32 { return x.eventOf(v[0], v[1]) })
+	events, err := texts(eventCols, 2, func(v []string) int32 { return x.eventOf(v[0], v[1]) })
 	if err != nil {
 		return err
 	}
@@ -521,7 +663,7 @@ func (x *siteIndex) read(ctx context.Context, conn *sql.Conn, tx *sql.Tx, limit 
 		create temp table reading as
 		with e as (
 			select epoch_us(ts) as ts, rowid as seq, visitor, case when view_id = '' then 0 else md5_number_lower(view_id) end as view,
-				hash(path, title, fields) as page, hash(ref, source, campaign) as origin, hash(name, detail) as event, hash(`+profileCols+`) as profile
+				`+hash(pageCols)+` as page, `+hash(originCols)+` as origin, `+hash(eventCols)+` as event, `+hash(profileCols)+` as profile
 			from events where `+in+`
 		), g as (
 			select md5_number_lower(view_id) as view, max(seconds) as seconds, max(scroll) as scroll
@@ -577,7 +719,7 @@ func (x *siteIndex) readEarly(ctx context.Context, tx *sql.Tx) error {
 	for _, table := range measurements {
 		cols := map[string]string{"engagement": "seconds, scroll", "speed": "lcp, inp, cls, ttfb, load"}[table]
 		rows, err := tx.QueryContext(ctx, `select ts, site, view_id, `+cols+` from `+table+` where site = ? and ts >= ?
-			and view_id not in (select view_id from events where site = ? and ts >= ? and name = '')`, x.site, recent, x.site, recent.Add(-24*time.Hour))
+			and view_id not in (select view_id from events where site = ? and ts >= ? and name = '') limit `+strconv.Itoa(maxEarly), x.site, recent, x.site, recent.Add(-24*time.Hour))
 		if err != nil {
 			return err
 		}
@@ -699,7 +841,7 @@ func (x *siteIndex) catchUp() bool {
 	defer x.mu.Unlock()
 	x.queueMu.Lock()
 	queue := x.queue
-	x.queue = nil
+	x.queue, x.queued = nil, 0
 	stale := x.stale
 	x.queueMu.Unlock()
 	if stale {
@@ -750,16 +892,15 @@ func (x *siteIndex) catchUp() bool {
 		x.rows++
 	}
 	x.measureLate(late)
+	if len(queue) > 0 || x.liveSeg == nil { // Also if stale: another view may be about to count.
+		x.liveSeg = newSegment(x.live)
+	}
 	if stale {
 		x.queueMu.Lock()
 		x.stale = true
 		x.queueMu.Unlock()
-		return false
 	}
-	if len(queue) > 0 || x.liveSeg == nil {
-		x.liveSeg = newSegment(x.live)
-	}
-	return true
+	return !stale
 }
 
 func (x *siteIndex) hitOf(row []driver.Value) indexHit {
@@ -801,7 +942,7 @@ func (x *siteIndex) measureLate(late map[uint64]measurement) {
 		}
 	}
 	for k, m := range late {
-		if len(x.early) < 100_000 {
+		if len(x.early) < maxEarly {
 			keep(x.early, k, m)
 		}
 	}

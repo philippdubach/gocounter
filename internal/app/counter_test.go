@@ -3,6 +3,7 @@ package app
 import (
 	"database/sql/driver"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -18,7 +19,7 @@ func TestCounter(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := &App{store: s, auth: auth, sites: []string{"example.com", "open.org", "closed.org"}, public: []string{"open.org"},
-		guests: newGuestLimits(), counters: counters{sites: []string{"example.com"}}}
+		guests: newGuestLimits(), counters: newCounters([]string{"example.com"})}
 	srv := httptest.NewServer(app.routes(&Ingest{store: s}))
 	defer srv.Close()
 
@@ -88,6 +89,32 @@ func TestCounter(t *testing.T) {
 	app.counters.mu.Unlock()
 	if _, body := call(t, srv, "GET", "/counter.json?site=example.com", ""); !strings.Contains(body, "1201") {
 		t.Error("not counted again:", body)
+	}
+
+	// Only the pages with the most views are kept. Others are counted one by one,
+	// and not for one address as often as it likes.
+	defer func(n int) { countedPages = n }(countedPages)
+	countedPages = 1
+	app.counters.limit.max = 2
+	old.at = time.Time{}
+	for i, want := range []string{`{"visitors":1201,"views":1202}`, `{"visitors":1,"views":1}`, `{"visitors":0,"views":0}`} {
+		path := []string{"/", "%2F%C3%BCber%2F%3Fid%3D1%26b%3D2", "/none"}[i]
+		if code, body := call(t, srv, "GET", "/counter.json?site=example.com&path="+path, ""); code != 200 || strings.TrimSpace(body) != want {
+			t.Errorf("one page kept, %s: %d %s, want %s", path, code, body, want)
+		}
+	}
+	if kept := len(old.count.pages); kept != 1 {
+		t.Errorf("%d pages kept", kept)
+	}
+	for path, want := range map[string]int{"/other": 429, "/": 200} {
+		if code, _ := call(t, srv, "GET", "/counter.json?site=example.com&path="+path, ""); code != want {
+			t.Errorf("after the limit, %s: %d, want %d", path, code, want)
+		}
+	}
+	// A count that failed is not tried again with every request.
+	old.err, old.at = errors.New("too slow"), time.Now()
+	if code, _ := call(t, srv, "GET", "/counter.json?site=example.com", ""); code != 500 {
+		t.Errorf("after an error: %d", code)
 	}
 
 	for n, want := range map[int]string{0: "0 visitors", 1: "1 visitor", 999: "999 visitors", 1000: "1,000 visitors", 1234567: "1,234,567 visitors"} {

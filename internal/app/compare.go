@@ -77,7 +77,7 @@ func (s *Store) Compare(ctx context.Context, site string, pages []string, days i
 
 func (s *Store) follow(ctx context.Context, site string, r *Run, days int, now time.Time) error {
 	lived := int(now.Sub(r.First)/(24*time.Hour)) + 1
-	r.Days = make([]int, min(days, lived))
+	r.Days = make([]int, max(1, min(days, lived))) // A wrong clock can put the first view in the future.
 	rows, err := s.db.QueryContext(ctx, `
 		select day, count(*) from (
 			select visitor, min(epoch_us(ts) - epoch_us(?::timestamp)) // 86400000000 as day

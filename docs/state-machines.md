@@ -353,7 +353,7 @@ stateDiagram-v2
   stopped --> [*]
 ```
 
-`listening`, `stopping` and `stopped` are log lines. After `stopped`, every acknowledged hit is on disk. The background jobs (mail, deleting old hits) end before the database closes, so a mail that went out is always marked as sent.
+`listening`, `stopping` and `stopped` are log lines. After `stopped`, every acknowledged hit is on disk. The background jobs (mail, deleting old hits) end before the database closes, so a mail that went out is marked as sent, unless the database reports an error or the machine fails at that moment. Then it goes out once more.
 
 ### Store: `internal/app/store.go`
 
@@ -366,6 +366,19 @@ stateDiagram-v2
 
 `Save` returns `errClosed` once closing has begun, and the tracking endpoint answers 503.
 
+### Room: `space` in `internal/app/space.go`
+
+```mermaid
+stateDiagram-v2
+  [*] --> room
+  room --> full: less than 200 MB free, or the database reached -max-gb
+  full --> room: hits were deleted, or the disk has space again
+```
+
+GoCounter looks at most every ten seconds. While `full`, `Save` returns `errFull` and the tracking endpoint answers 503. The dashboard, settings and deleting go on. The log names each change.
+
+The file of the database never shrinks, so room inside it, where hits were deleted, counts as free. Of the disk itself, 50 MB must stay free all the same. DuckDB gives that room back only with a checkpoint; before `fullBecause` calls the database full, it makes one and looks again. An import runs without `-max-gb` and stops only for the disk.
+
 ### Index: `internal/app/index.go`
 
 One per site, in memory. The dashboard is counted from it; in any state but `ready`, SQL gives the same numbers, only slower.
@@ -375,14 +388,16 @@ stateDiagram-v2
   [*] --> none
   none --> building: the server started, or someone opens the dashboard
   building --> ready: all hits are read
+  building --> building: texts are too heavy (again with half the hits), or two have one hash (again with a slower one)
   building --> none: the database failed, or hits were changed
   ready --> ready: new hits are added
-  ready --> stale: a hit came too late, or too many wait to be added
+  ready --> stale: a hit came too late
   stale --> building: the next view
+  ready --> none: more waits to be added than memory allows
   ready --> none: hits were deleted, merged, imported or restored
 ```
 
-On a site with up to 200,000 hits, a view waits for `building` to end. Once a `ready` index has added many days, the next view builds a new one; the old one still answers until the new one is `ready`.
+On a site with up to 200,000 hits, a view waits for `building` to end. Once a `ready` index has added many days, or more hits or texts than it has room for, the next view builds a new one; the old one still answers until the new one is `ready`.
 
 ### Mail: `mailState` in `internal/app/mail.go`
 
@@ -438,7 +453,7 @@ stateDiagram-v2
   open --> [*]: five minutes passed (dropped with the next question)
 ```
 
-At most 1,000 questions are open at once; then the server answers 429.
+At most 1,000 questions are open at once; one more drops the oldest.
 
 ### Single steps
 

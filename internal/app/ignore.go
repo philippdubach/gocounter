@@ -19,6 +19,7 @@ import (
 
 const (
 	ignoreMeta = "ignore-ip"
+	skipMeta   = "skip_secret"
 	maxIgnored = 100
 )
 
@@ -73,14 +74,14 @@ func (in *Ingest) skipToken(site string) string {
 	in.skipMu.Lock()
 	defer in.skipMu.Unlock()
 	if in.skipSecret == "" {
-		saved, err := in.store.Meta("skip_secret")
+		saved, err := in.store.Meta(skipMeta)
 		if err != nil {
 			slog.Error("skip token", "err", err)
 			return ""
 		}
 		if saved == "" {
 			saved = rand.Text()
-			if err := in.store.SetMeta("skip_secret", saved); err != nil {
+			if err := in.store.SetMeta(skipMeta, saved); err != nil {
 				slog.Error("skip token", "err", err)
 				return ""
 			}

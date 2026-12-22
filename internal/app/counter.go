@@ -19,6 +19,11 @@ import (
 // so each site is counted as a whole, and no more often than this.
 const counterAge = time.Minute
 
+// How many pages of a site are counted ahead: those with the most views. Others
+// are counted when someone asks. Strangers choose the pages of the hits they
+// send, so there can be any number of them.
+var countedPages = 20_000
+
 type pageCount struct {
 	Visitors int `json:"visitors"` // Distinct people per day, as in the dashboard.
 	Views    int `json:"views"`
@@ -27,13 +32,27 @@ type pageCount struct {
 type siteCount struct {
 	all   pageCount
 	pages map[string]pageCount
+	more  bool // There are pages that are not in pages.
+}
+
+// siteCounter keeps the last count of a site, also when it failed, so that a
+// count that takes too long is not tried again with every request.
+type siteCounter struct {
+	mu    sync.Mutex // Held while counting, so that others wait for the same count.
+	count siteCount
+	err   error
 	at    time.Time
 }
 
 type counters struct {
 	sites []string
-	mu    sync.Mutex // Held while counting, so that others wait for the same count.
-	known map[string]siteCount
+	limit limiter // Per address, for pages that are counted one by one.
+	mu    sync.Mutex
+	known map[string]*siteCounter
+}
+
+func newCounters(sites []string) counters {
+	return counters{sites: sites, limit: limiter{max: 60, window: time.Minute}}
 }
 
 func (a *App) handleCounter(w http.ResponseWriter, r *http.Request) {
@@ -47,13 +66,26 @@ func (a *App) handleCounter(w http.ResponseWriter, r *http.Request) {
 	}
 	c, err := a.counters.of(a.store, site)
 	if err != nil {
-		slog.Error("counter", "site", site, "err", err)
 		http.Error(w, "could not count", http.StatusInternalServerError)
 		return
 	}
 	n := c.all
 	if path := q.Get("path"); path != "" {
-		n = c.pages[pagePath(path)]
+		path = pagePath(path)
+		var known bool
+		if n, known = c.pages[path]; !known && c.more {
+			if !a.counters.limit.Allow(limitKey(clientIP(r, a.auth.ipHeader))) {
+				http.Error(w, "too many requests", http.StatusTooManyRequests)
+				return
+			}
+			if n, err = a.store.countPage(r.Context(), site, path); err != nil {
+				if r.Context().Err() == nil {
+					slog.Error("counter", "site", site, "err", err)
+				}
+				http.Error(w, "could not count", http.StatusInternalServerError)
+				return
+			}
+		}
 	}
 	h.Set("Cache-Control", "public, max-age="+strconv.Itoa(int(counterAge.Seconds())))
 	if r.URL.Path == "/counter.json" {
@@ -66,29 +98,38 @@ func (a *App) handleCounter(w http.ResponseWriter, r *http.Request) {
 
 func (c *counters) of(s *Store, site string) (siteCount, error) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if n, ok := c.known[site]; ok && time.Since(n.at) < counterAge {
-		return n, nil
+	if c.known == nil {
+		c.known = map[string]*siteCounter{}
+	}
+	k := c.known[site]
+	if k == nil {
+		k = &siteCounter{}
+		c.known[site] = k
+	}
+	c.mu.Unlock()
+
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if !k.at.IsZero() && time.Since(k.at) < counterAge {
+		return k.count, k.err
 	}
 	// Not the request's context: others wait for this count too.
 	ctx, cancel := context.WithTimeout(s.ctx, 30*time.Second)
 	defer cancel()
-	n, err := s.countPages(ctx, site)
-	if err != nil {
-		return n, err
+	k.count, k.err = s.countPages(ctx, site)
+	k.at = time.Now()
+	if k.err != nil {
+		slog.Error("counter", "site", site, "err", k.err)
 	}
-	if c.known == nil {
-		c.known = map[string]siteCount{}
-	}
-	c.known[site] = n
-	return n, nil
+	return k.count, k.err
 }
 
 func (s *Store) countPages(ctx context.Context, site string) (siteCount, error) {
-	n := siteCount{pages: map[string]pageCount{}, at: time.Now()}
+	n := siteCount{pages: map[string]pageCount{}}
 	rows, err := s.db.QueryContext(ctx, `
-		select path, count(distinct visitor), count(*), grouping(path) = 1
-		from events where site = ? and name = '' group by grouping sets ((path), ())`, site)
+		select path, count(distinct visitor), count(*) as views, grouping(path) = 1 as whole
+		from events where site = ? and name = '' group by grouping sets ((path), ())
+		order by whole desc, views desc limit ?`, site, 1+countedPages+1)
 	if err != nil {
 		return n, err
 	}
@@ -100,13 +141,22 @@ func (s *Store) countPages(ctx context.Context, site string) (siteCount, error) 
 		if err := rows.Scan(&path, &c.Visitors, &c.Views, &all); err != nil {
 			return n, err
 		}
-		if all {
+		switch {
+		case all:
 			n.all = c
-		} else {
+		case len(n.pages) == countedPages:
+			n.more = true
+		default:
 			n.pages[*path] = c
 		}
 	}
 	return n, rows.Err()
+}
+
+func (s *Store) countPage(ctx context.Context, site, path string) (c pageCount, err error) {
+	err = s.db.QueryRowContext(ctx, `select count(distinct visitor), count(*) from events where site = ? and name = '' and path = ?`,
+		site, path).Scan(&c.Visitors, &c.Views)
+	return c, err
 }
 
 // counterSVG is plain text in the reader's light or dark colours.

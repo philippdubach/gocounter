@@ -127,6 +127,11 @@ func TestImportGoatTotals(t *testing.T) {
 		"broken lines":    {"hit_stats.jsonl": `{"hour":"DAYT08:00:00Z","path_id":1,`},
 		"not sorted":      {"hit_stats.jsonl": `{"hour":"DAYT08:00:00Z","path_id":1,"count":1}{"hour":"2001-01-01T08:00:00Z","path_id":1,"count":1}`},
 		"no visits":       {"hit_stats.jsonl": ""},
+		// A file of a few hundred bytes must not ask for all the memory there is.
+		"a huge count":  {"hit_stats.jsonl": `{"hour":"DAYT08:00:00Z","path_id":1,"count":100000000}`},
+		"a huge sum":    {"hit_stats.jsonl": strings.Repeat(`{"hour":"DAYT08:00:00Z","path_id":1,"count":900000}`, 200)},
+		"a huge text":   {"paths.jsonl": `{"id":1,"path":"/` + strings.Repeat("a", 2*maxRecord) + `"}`},
+		"a huge number": {"refs.jsonl": strings.Repeat("1", 2*maxRecord)},
 	} {
 		if _, err := importFile(in, "example.com", bytes.NewReader(goatZip(t, day, change)), importOptions{}); err == nil {
 			t.Errorf("accepted %s", name)

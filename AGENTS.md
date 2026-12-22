@@ -10,6 +10,7 @@ Web analytics in one Go program with a DuckDB file. `docs/guide.md` says how to 
 |---|---|
 | `main.go` | Commands, server start and stop, routes |
 | `store.go` | Database, batched writes |
+| `space.go`, `space_unix.go`, `space_other.go` | When to stop counting because the disk or the database is full; who may read the database file |
 | `ingest.go` | Turns hits into rows; takes those of the script |
 | `api.go` | Tracking pixel, and the API for servers |
 | `logs.go` | Log file import |
@@ -121,8 +122,11 @@ The dashboard speaks seven languages, English in two forms: English (US and UK),
 - The dashboard is counted twice: in `scan.go`, which is fast, and in `statsSQL`, which answers when the index cannot. A new number goes into both, and into `TestIndexAgrees`, which asks both at random.
 - Whatever writes to `goals`, `notes`, `regions` or `meta` calls `kept.forget` afterwards.
 - New hits are saved with `Append`. Whatever changes or deletes hits goes through `change`, which drops the index.
+- Hits come from strangers. Whatever keeps their texts or counts by them needs a limit in bytes or rows, in Go and in SQL, because DuckDB's memory limit does not cover the rows it answers with. `limits_test.go` tests the limits.
+- A text that outlives its request is copied (`strings.Clone`, or `Event.row`), or it keeps the whole request in memory.
+- `Dockerfile` names its base images by digest. Look up new digests before each release; the file says how.
 - Every connection to DuckDB runs in UTC. Open the database only with `OpenStore`.
-- `script.js` runs on other people's pages: no dependencies, no errors thrown, and small. It stores nothing, except `gocounter-skip` when someone opens the page with `#gocounter-skip`. Do not format it with Prettier.
+- `script.js` runs on other people's pages: no dependencies, no errors thrown, and small. It stores nothing, except `gocounter-skip` when someone opens the page with `#gocounter-skip=` and a token that the server knows. Any element with a `name` or an `id` can hide a property of `document` or `window`, so check the type of what you read from them. Do not format it with Prettier.
 - The server answers a hit only after it is on disk. Keep it that way, and never add a wait to collect a batch: hits that arrive during one commit share the next.
 - The demo answers only what `demoCrawl.all` in `demo.go` asked for. A new request of the dashboard goes there too, or the demo shows its message instead.
 - The program is called GoCounter in text and `gocounter` in commands and code.

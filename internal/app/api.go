@@ -27,7 +27,7 @@ func (in *Ingest) Pixel(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case !in.limit.Allow(limitKey(ip)):
 		code = http.StatusTooManyRequests
-	case isBot(r) || in.ignored(ip):
+	case in.isBot(r, ip) || in.ignored(ip):
 	default:
 		fields := map[string]string{}
 		for name := range q {
@@ -37,9 +37,9 @@ func (in *Ingest) Pixel(w http.ResponseWriter, r *http.Request) {
 		}
 		h := hit{Kind: kindView, Site: q.Get("site"), ViewID: newViewID(), Path: q.Get("path"), Title: q.Get("title"),
 			Ref: q.Get("ref"), Source: q.Get("source"), Campaign: q.Get("campaign"), Fields: fields}
-		// Browsers send no Origin with pictures, but most say which site shows it.
+		// Browsers send no Origin with pictures, but say which site shows it.
 		var err error
-		if code, err = in.save(h, r.Referer(), requestSender(r, ip)); err != nil {
+		if code, err = in.save(h, pageOf(r, r.Referer()), requestSender(r, ip)); err != nil {
 			w.Header().Set("X-Error", err.Error())
 		} else {
 			code = http.StatusOK
@@ -128,6 +128,7 @@ func (in *Ingest) API(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, fmt.Sprintf("hit %d: %v; nothing was counted", i, err), http.StatusBadRequest)
 			return
 		}
+		// The owner's server knows what it sends, so an address in a cloud is fine.
 		if in.ignored(a.IP) || h.spam() || a.UserAgent != "" && botAgent(a.UserAgent) {
 			continue
 		}
@@ -143,6 +144,10 @@ func (in *Ingest) API(w http.ResponseWriter, r *http.Request) {
 		rows = append(rows, e.row())
 	}
 	if len(rows) > 0 {
+		if err := in.store.room(); err != nil {
+			http.Error(w, "the server has "+err.Error()+"; nothing was counted", http.StatusServiceUnavailable)
+			return
+		}
 		if err := in.store.Append("events", rows); err != nil {
 			slog.Error("api", "err", err)
 			http.Error(w, "could not save", http.StatusInternalServerError)

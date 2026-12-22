@@ -34,6 +34,7 @@ type Auth struct {
 	limit     *limiter // Per address, for everything that checks a password or passkey.
 	passwords *limiter // For all addresses together; see checkPassword.
 	ways      *limiter // For /api/signin.
+	answers   *limiter // Per address, for the answers of passkeys.
 	codes     *limiter // For all addresses together; see checkCode.
 	waiting   ceremonies
 
@@ -41,7 +42,11 @@ type Auth struct {
 	key     []byte // Signs session cookies.
 	gen     uint64 // Changes whenever key rotates.
 	factors factors
+	friends []string // Addresses that signed in since the start, newest last.
 }
+
+// How many addresses that signed in are kept, in memory only.
+const maxFriends = 20
 
 const passwordMeta = "password_tag"
 
@@ -57,8 +62,14 @@ type factors struct {
 
 // NewAuth derives the signing key from a stored random secret and the password,
 // so that changing the password ends all sessions and removes the ways to sign
-// in that the old password could reach.
+// in that the old password could reach. An empty password makes one for this run
+// only, in given. It does not count as a change, or a start that forgot the
+// variable would drop the codes, and the old password alone would do again.
 func NewAuth(store *Store, password, ipHeader string) (*Auth, error) {
+	oneRun := password == ""
+	if oneRun {
+		password = rand.Text()
+	}
 	secret, err := store.Meta("session_secret")
 	if err != nil {
 		return nil, err
@@ -71,7 +82,8 @@ func NewAuth(store *Store, password, ipHeader string) (*Auth, error) {
 	}
 	a := &Auth{store: store, given: password, password: sha256.Sum256([]byte(password)), ipHeader: ipHeader,
 		limit: &limiter{max: 10, window: time.Minute}, passwords: &limiter{max: 60, window: time.Minute},
-		ways: &limiter{max: 60, window: time.Minute}, codes: &limiter{max: 10, window: time.Hour}}
+		ways: &limiter{max: 60, window: time.Minute}, answers: &limiter{max: 20, window: time.Minute},
+		codes: &limiter{max: 10, window: time.Hour}}
 	a.key = a.keyFrom(secret)
 	tag, err := store.Meta(passwordMeta)
 	if err != nil {
@@ -81,16 +93,21 @@ func NewAuth(store *Store, password, ipHeader string) (*Auth, error) {
 	if err != nil {
 		return nil, err
 	}
-	if known && !same {
-		// Whoever knew the old password may have added a passkey or codes.
+	if known && !same && !oneRun {
+		// Whoever knew the old password may have added a passkey, codes or a key
+		// of their own for Search Console, and may still have a cookie or a skip
+		// link. A new secret ends the cookies for good, also when an earlier
+		// password is set again.
+		secret := rand.Text()
 		next, err := newPasswordTag(password)
 		if err == nil {
-			err = store.SetMeta("sign_in", "", passwordMeta, next)
+			err = store.SetMeta("sign_in", "", passwordMeta, next, "session_secret", secret, skipMeta, "", searchKeyMeta, "")
 		}
 		if err != nil {
 			return nil, err
 		}
-		slog.Warn("the password changed, so authenticator codes and passkeys were removed")
+		a.key = a.keyFrom(secret)
+		slog.Warn("the password changed, so authenticator codes, passkeys, links that leave a browser out and any Search Console key from Settings were removed")
 		return a, nil
 	}
 	saved, err := store.Meta("sign_in")
@@ -103,7 +120,11 @@ func NewAuth(store *Store, password, ipHeader string) (*Auth, error) {
 			return nil, fmt.Errorf("the saved sign-in settings cannot be read (%w); run \"gocounter reset-signin\" to remove them", err)
 		}
 	}
-	if !known {
+	if !known && !oneRun {
+		if a.factors.Secret != nil || len(a.factors.Passkeys) > 0 {
+			slog.Warn("this database does not say yet which password it had, so authenticator codes and passkeys were kept; if you just changed the password, stop the server and run \"gocounter reset-signin\"",
+				"codes", a.factors.Secret != nil, "passkeys", len(a.factors.Passkeys))
+		}
 		next, err := newPasswordTag(password)
 		if err == nil {
 			err = store.SetMeta(passwordMeta, next)
@@ -146,9 +167,11 @@ func samePassword(tag, password string) (same, known bool, err error) {
 	return hmac.Equal([]byte(parts[3]), []byte(key)), true, err
 }
 
-// ResetSignIn turns codes off, removes all passkeys and ends all sessions.
+// ResetSignIn turns codes off, removes all passkeys and ends all sessions. It
+// also removes what a stranger who was signed in may have left or taken: the
+// Search Console key, and the links that leave a browser out of the counts.
 func ResetSignIn(store *Store) error {
-	return store.SetMeta("sign_in", "", "session_secret", "")
+	return store.SetMeta("sign_in", "", "session_secret", "", skipMeta, "", searchKeyMeta, "")
 }
 
 func (a *Auth) keyFrom(secret string) []byte {
@@ -228,18 +251,18 @@ func sessionGenFrom(r *http.Request) (uint64, bool) {
 	return g, ok
 }
 
+// hasSession tells whether a request has a cookie that key signed. Another host
+// of the same domain can set a cookie of this name for all of them, and the
+// browser may send that one first, so a wrong one does not hide the right one.
+func hasSession(r *http.Request, key []byte) bool {
+	return slices.ContainsFunc(r.CookiesNamed("gocounter"), func(c *http.Cookie) bool { return validCookieValue(c.Value, key) })
+}
+
 // sessionGen checks the cookie and returns the key generation that signed it.
 func (a *Auth) sessionGen(r *http.Request) (uint64, bool) {
-	c, err := r.Cookie("gocounter")
-	if err != nil {
-		return 0, false
-	}
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	if !validCookieValue(c.Value, a.key) {
-		return 0, false
-	}
-	return a.gen, true
+	return a.gen, hasSession(r, a.key)
 }
 
 func (a *Auth) valid(r *http.Request) bool {
@@ -324,8 +347,17 @@ func (a *Auth) readSmall(w http.ResponseWriter, r *http.Request, into any) error
 	return nil
 }
 
-func (a *Auth) checkPassword(password string) error {
-	if !a.passwords.Allow("") {
+// checkPassword allows few tries a minute for all addresses together, because
+// someone who guesses may have many. The owner's tries are counted apart, or a
+// stranger could use all of them up and lock the owner out. That is known only
+// since the start: storing the address would be against what GoCounter promises.
+// After a restart, a browser that is signed in and a passkey still get in.
+func (a *Auth) checkPassword(r *http.Request, password string) error {
+	who := "strangers"
+	if a.friend(r) {
+		who = "owner"
+	}
+	if !a.passwords.Allow(who) {
 		return refusal{http.StatusTooManyRequests, "Too many attempts. Wait a minute and try again."}
 	}
 	got := sha256.Sum256([]byte(password))
@@ -335,6 +367,25 @@ func (a *Auth) checkPassword(password string) error {
 	return nil
 }
 
+// friend tells whether a request comes from a browser that is signed in, or from
+// an address that signed in before.
+func (a *Auth) friend(r *http.Request) bool {
+	if a.valid(r) {
+		return true
+	}
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return slices.Contains(a.friends, limitKey(clientIP(r, a.ipHeader)))
+}
+
+func (a *Auth) befriend(r *http.Request) {
+	ip := limitKey(clientIP(r, a.ipHeader))
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.friends = append(slices.DeleteFunc(a.friends, func(f string) bool { return f == ip }), ip)
+	a.friends = a.friends[max(0, len(a.friends)-maxFriends):]
+}
+
 // Login takes the password, and a code if codes are on. Without the code it says
 // that one is needed, but only to someone who knows the password.
 func (a *Auth) Login(w http.ResponseWriter, r *http.Request) {
@@ -342,7 +393,7 @@ func (a *Auth) Login(w http.ResponseWriter, r *http.Request) {
 	var req struct{ Password, Code string }
 	err := a.readSmall(w, r, &req)
 	if err == nil {
-		err = a.checkPassword(req.Password)
+		err = a.checkPassword(r, req.Password)
 	}
 	var key []byte
 	needsCode := false
@@ -406,6 +457,7 @@ func (a *Auth) passwordSession(code string) (key []byte, needsCode bool, err err
 
 // startWith begins a session signed with the key that authorized it.
 func (a *Auth) startWith(w http.ResponseWriter, r *http.Request, key []byte) {
+	a.befriend(r)
 	expires := strconv.FormatInt(time.Now().Add(sessionLength).Unix(), 10)
 	a.setCookie(w, r, expires+"."+signKey(key, expires), int(sessionLength.Seconds()))
 }
@@ -414,9 +466,7 @@ func (a *Auth) startWith(w http.ResponseWriter, r *http.Request, key []byte) {
 // without a valid cookie does not get to delete one.
 func (a *Auth) Logout(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
-	c, err := r.Cookie("gocounter")
-	ok := err == nil && validCookieValue(c.Value, a.key)
-	if !ok {
+	if !hasSession(r, a.key) {
 		a.mu.Unlock()
 		http.Error(w, signInFirst, http.StatusUnauthorized)
 		return
@@ -437,7 +487,14 @@ func (a *Auth) Logout(w http.ResponseWriter, r *http.Request) {
 func (a *Auth) setCookie(w http.ResponseWriter, r *http.Request, value string, maxAge int) {
 	http.SetCookie(w, &http.Cookie{Name: "gocounter", Value: value, Path: "/", MaxAge: maxAge,
 		HttpOnly: true, SameSite: http.SameSiteStrictMode,
-		Secure: r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"})
+		Secure: overHTTPS(r) || strings.HasPrefix(r.Header.Get("Origin"), "https://")})
+}
+
+// overHTTPS tells whether the browser came by HTTPS, as far as the connection
+// or the proxy in front says. Not every proxy does; then the Origin that
+// browsers send with a POST still names the scheme.
+func overHTTPS(r *http.Request) bool {
+	return r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"
 }
 
 // Security tells the owner which ways to sign in there are.

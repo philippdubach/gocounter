@@ -372,6 +372,33 @@ func (m *Mailer) message(l letter) ([]byte, error) {
 	return b.Bytes(), err
 }
 
+// isLocal tells whether what goes to a host stays on this machine.
+func isLocal(host string) bool {
+	ip := net.ParseIP(host)
+	return host == "localhost" || ip != nil && ip.IsLoopback()
+}
+
+var isLocalHost = isLocal // Tests have only servers on this machine.
+
+// Mail servers answer in a few lines. net/smtp would keep an answer without an
+// end in memory.
+const maxMailAnswer = 1 << 20
+
+// boundedConn reads only so many bytes from a connection.
+type boundedConn struct {
+	net.Conn
+	left int
+}
+
+func (c *boundedConn) Read(b []byte) (int, error) {
+	if c.left <= 0 {
+		return 0, errors.New("the mail server's answers are too long")
+	}
+	n, err := c.Conn.Read(b[:min(len(b), c.left)])
+	c.left -= n
+	return n, err
+}
+
 func (m *Mailer) send(ctx context.Context, l letter) (err error) {
 	msg, err := m.message(l)
 	if err != nil {
@@ -389,6 +416,7 @@ func (m *Mailer) send(ctx context.Context, l letter) (err error) {
 		return err
 	}
 	defer conn.Close()
+	conn = &boundedConn{conn, maxMailAnswer}
 	deadline, _ := ctx.Deadline()
 	conn.SetDeadline(deadline)
 	defer context.AfterFunc(ctx, func() { conn.SetDeadline(time.Now()) })() // Stop waiting when the program stops.
@@ -400,8 +428,14 @@ func (m *Mailer) send(ctx context.Context, l letter) (err error) {
 		return err
 	}
 	defer c.Close()
-	if ok, _ := c.Extension("STARTTLS"); ok && m.server.Scheme == "smtp" {
-		if err := c.StartTLS(secure); err != nil {
+	if m.server.Scheme == "smtp" {
+		// Someone between here and the server could hide that it knows STARTTLS.
+		if ok, _ := c.Extension("STARTTLS"); ok {
+			err = c.StartTLS(secure)
+		} else if !isLocalHost(host) {
+			err = fmt.Errorf("%s offers no encryption (STARTTLS), so the mail was not sent; use smtps:// or a server on this machine", host)
+		}
+		if err != nil {
 			return err
 		}
 	}

@@ -413,7 +413,7 @@ func awkwardHits(t *testing.T, s *Store) time.Time {
 			ViewID: fmt.Sprintf("view%d", i), Path: fmt.Sprintf("/p,%d?q=\"x\"", i%5), Title: "Zoë, \"quoted\"\nand 日本", Ref: "a.com/b",
 			Source: "", Campaign: " c ", Browser: "Firefox", OS: "Linux", Device: "Phone", Country: "CH", Lang: "de", Imported: i%9 == 0}
 		if i%6 == 5 {
-			e.Name, e.ViewID = "sign up", fmt.Sprintf("view%d", i-1)
+			e.Name, e.ViewID = "sign up", fmt.Sprintf("event%d", i)
 		} else if i%4 != 0 {
 			reading = append(reading, Engagement{e.TS, e.Site, e.ViewID, 5, 10}.row(), Engagement{e.TS, e.Site, e.ViewID, int32(i), 95}.row())
 		}

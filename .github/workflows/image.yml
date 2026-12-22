@@ -1,5 +1,6 @@
 # Publishes ghcr.io/philippdubach/gocounter: "latest" follows main, and a tag
-# such as v1.2.3 also gives 1.2.3 and 1.2.
+# such as v1.2.3 also gives 1.2.3 and 1.2. It uses no cache: other workflows,
+# which run npm packages, could write to it.
 name: image
 on:
   push:
@@ -25,6 +26,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          cache: false
       - run: go vet -tags demo ./... && go test -tags demo ./...
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -50,5 +52,3 @@ jobs:
             COMMIT=${{ github.sha }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -27,6 +28,7 @@ type person struct {
 	srv    *httptest.Server
 	origin string
 	host   string
+	from   string // Sec-Fetch-Site; same-origin if empty.
 	cookie *http.Cookie
 }
 
@@ -35,6 +37,9 @@ func (p *person) do(method, path string, body any) (int, string) {
 	b, _ := json.Marshal(body)
 	req, _ := http.NewRequest(method, p.srv.URL+path, strings.NewReader(string(b)))
 	req.Header.Set("Origin", p.origin)
+	if p.origin != "" {
+		req.Header.Set("Sec-Fetch-Site", cmp.Or(p.from, "same-origin"))
+	}
 	if p.host != "" {
 		req.Host = p.host
 	} else if p.origin != "" {

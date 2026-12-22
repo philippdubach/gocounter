@@ -89,7 +89,7 @@ func (a *Auth) CodesOn(w http.ResponseWriter, r *http.Request) {
 	var req struct{ Password, Secret, Code string }
 	err := a.readSmall(w, r, &req)
 	if err == nil {
-		err = a.checkPassword(req.Password)
+		err = a.checkPassword(r, req.Password)
 	}
 	secret, bad := base32Text.DecodeString(req.Secret)
 	if err == nil && (bad != nil || len(secret) != 20) {
@@ -110,10 +110,11 @@ func (a *Auth) CodesOn(w http.ResponseWriter, r *http.Request) {
 	a.giveRecovery(w, r, codes, key, err)
 }
 
-// NewRecovery replaces the recovery codes.
+// NewRecovery replaces the recovery codes. It ends the other sessions, because
+// someone may have signed in with one of the old codes.
 func (a *Auth) NewRecovery(w http.ResponseWriter, r *http.Request) {
 	codes, hashes := newRecovery()
-	key, err := a.confirmed(w, r, false, func(f *factors) error {
+	key, err := a.confirmed(w, r, true, func(f *factors) error {
 		if f.Secret == nil {
 			return refusal{http.StatusConflict, "Codes are off, so there is nothing to recover."}
 		}
@@ -129,7 +130,7 @@ func (a *Auth) giveRecovery(w http.ResponseWriter, r *http.Request, codes []stri
 		refuse(w, err)
 		return
 	}
-	a.startWith(w, r, key) // Turning codes on ended this session too.
+	a.startWith(w, r, key) // The change ended this session too.
 	writeJSON(w, map[string][]string{"recovery": codes})
 }
 
@@ -152,7 +153,7 @@ func (a *Auth) confirmed(w http.ResponseWriter, r *http.Request, endSessions boo
 	if err := a.readSmall(w, r, &req); err != nil {
 		return nil, err
 	}
-	if err := a.checkPassword(req.Password); err != nil {
+	if err := a.checkPassword(r, req.Password); err != nil {
 		return nil, err
 	}
 	key, _, err := a.changeReq(r, endSessions, edit)

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -98,10 +99,18 @@ type Event struct {
 	Detail, Fields                     string
 }
 
+// row copies the texts. Most are parts of a request or of a line of a log file,
+// and would keep all of it in memory for as long as the row is there.
 func (e Event) row() []driver.Value {
-	return []driver.Value{e.TS, e.Site, e.Name, e.Visitor, e.ViewID, e.Path, e.Title,
+	row := []driver.Value{e.TS, e.Site, e.Name, e.Visitor, e.ViewID, e.Path, e.Title,
 		e.Ref, e.Source, e.Campaign, e.Browser, e.OS, e.Device, e.Country, e.Lang, e.Imported,
 		e.Region, e.BrowserVersion, e.OSVersion, e.Detail, e.Fields}
+	for i, v := range row {
+		if s, ok := v.(string); ok {
+			row[i] = strings.Clone(s)
+		}
+	}
+	return row
 }
 
 type Engagement struct {
@@ -163,6 +172,7 @@ type Store struct {
 
 	index indexes
 	kept  kept
+	space space
 	ctx   context.Context // Ends when Close begins; for building indexes.
 	stop  context.CancelFunc
 }
@@ -187,10 +197,55 @@ func OpenStore(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
-	s := &Store{db: db, writes: make(chan write, 4096), drained: make(chan struct{}), state: storeOpen, index: indexes{sites: map[string]*siteSlot{}}}
+	s := &Store{db: db, writes: make(chan write, 4096), drained: make(chan struct{}), state: storeOpen, index: newIndexes(),
+		space: space{path: path, free: freeSpace}}
+	if err := s.tidy(); err != nil {
+		slog.Warn("tidying old hits failed; the next start tries again", "err", err)
+	}
 	s.ctx, s.stop = context.WithCancel(context.Background())
 	go s.writer()
 	return s, nil
+}
+
+// tidied is the setting that says that tidy is done.
+const tidied = "tidied"
+
+// tidy runs once for each database, to repair hits that older versions stored.
+func (s *Store) tidy() error {
+	if done, err := s.readMeta(tidied); err != nil || done != "" {
+		return err
+	}
+	return s.commit(context.Background(), func(tx *sql.Tx, _ *sql.Conn) error {
+		if err := tidyEvents(tx, "true"); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`insert or replace into meta values (?, '1')`, tidied)
+		return err
+	})
+}
+
+// tidyEvents repairs what versions up to 0.4.1 stored and what could tell
+// visitors apart. An event had the id of its view, which joined the visitor ids
+// of two days if the page stayed open past midnight. And of a browser without a
+// known name, something else was stored, such as the model of the phone or all it
+// says about itself. Names from GoatCounter stay. where picks the hits.
+func tidyEvents(tx *sql.Tx, where string, args ...any) error {
+	_, err := tx.Exec(`update events set view_id = replace(uuid()::varchar, '-', '')
+		where `+where+` and name <> '' and view_id in (
+			select view_id from events where `+where+` and view_id <> '' group by view_id having count(*) > 1)`,
+		slices.Concat(args, args)...)
+	if err != nil {
+		return err
+	}
+	args = slices.Clone(args)
+	for _, name := range knownBrowsers {
+		args = append(args, name)
+	}
+	_, err = tx.Exec(`update events set browser = '', browser_version = ''
+		where `+where+` and browser <> '' and (contains(browser, '/') or contains(browser, '(') or browser like '% Build'
+			or not imported and browser not in (?`+strings.Repeat(", ?", len(knownBrowsers)-1)+`)
+				and (browser_version = '' or not regexp_full_match(browser, '[A-Za-z][A-Za-z ._-]{1,30}')))`, args...)
+	return err
 }
 
 // Close writes what is queued and closes the database. Later calls do nothing.
@@ -221,6 +276,9 @@ func (s *Store) Close() error {
 // Save returns once the row is committed to disk. Concurrent calls share one
 // commit, so a crash never loses a hit that was acknowledged.
 func (s *Store) Save(table string, row []driver.Value) error {
+	if err := s.room(); err != nil {
+		return err
+	}
 	w := write{table, row, make(chan error, 1)}
 	if err := s.enqueue(w); err != nil {
 		return err

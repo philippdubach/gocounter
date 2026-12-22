@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -123,7 +122,11 @@ func (s *Store) ImportGoatCounter(site string, x *goatExport, overlap bool) (goa
 				if res.hits == 0 || e.TS.After(res.last) {
 					res.last = e.TS
 				}
-				res.hits++
+				if res.hits++; res.hits%checkRoom == 0 {
+					if err := s.room(); err != nil {
+						return err
+					}
+				}
 				return to[0].AppendRow(e.row()...)
 			})
 		})
@@ -280,13 +283,17 @@ type goatStat struct {
 	Width     int
 }
 
-// More hits than this for one page and hour mean that the file is broken.
-const maxGoatCount = 100_000_000
+// More than this means that the file is broken. All of it is in memory at once.
+const (
+	maxGoatVisits = 1_000_000 // Of one page on one day.
+	maxGoatLines  = 2_000_000 // Of one day in a file.
+	maxGoatNames  = 5_000_000 // In a file that says what the ids mean.
+)
 
 // goatTotals reads a file of totals day by day. They are sorted by time.
 type goatTotals struct {
 	name  string
-	lines *json.Decoder
+	lines jsonFile
 	next  *goatStat // Read, but not taken yet.
 	day   string
 }
@@ -296,13 +303,13 @@ func openTotals(fsys fs.FS, name string) (*goatTotals, io.Closer, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	t := &goatTotals{name: name, lines: json.NewDecoder(f)}
+	t := &goatTotals{name: name, lines: openJSON(f)}
 	return t, f, t.advance()
 }
 
 func (t *goatTotals) advance() error {
 	s := &goatStat{}
-	if err := t.lines.Decode(s); err == io.EOF {
+	if err := t.lines.read(s); err == io.EOF {
 		t.next = nil
 		return nil
 	} else if err != nil {
@@ -314,7 +321,7 @@ func (t *goatTotals) advance() error {
 	if s.Day == "" || s.Day < t.day {
 		return fmt.Errorf("%s: the lines are not sorted by time", t.name)
 	}
-	if s.Count < 0 || s.Count > maxGoatCount {
+	if s.Count < 0 || s.Count > maxGoatVisits {
 		return fmt.Errorf("%s: invalid count %d", t.name, s.Count)
 	}
 	t.next, t.day = s, s.Day
@@ -323,9 +330,12 @@ func (t *goatTotals) advance() error {
 
 // take returns the lines of a day by page, and passes over those before it.
 func (t *goatTotals) take(day string) (map[int][]*goatStat, error) {
-	byPath := map[int][]*goatStat{}
+	byPath, n := map[int][]*goatStat{}, 0
 	for t.next != nil && t.next.Day <= day {
 		if t.next.Day == day {
+			if n++; n > maxGoatLines {
+				return nil, fmt.Errorf("%s: more than %d lines for %s", t.name, maxGoatLines, day)
+			}
 			byPath[t.next.PathID] = append(byPath[t.next.PathID], t.next)
 		}
 		if err := t.advance(); err != nil {
@@ -369,15 +379,17 @@ func eachLine[T any](fsys fs.FS, name string, fn func(T)) error {
 		return err
 	}
 	defer f.Close()
-	for lines := json.NewDecoder(f); ; {
+	lines := openJSON(f)
+	for range maxGoatNames {
 		var v T
-		if err := lines.Decode(&v); err == io.EOF {
+		if err := lines.read(&v); err == io.EOF {
 			return nil
 		} else if err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}
 		fn(v)
 	}
+	return fmt.Errorf("%s: more than %d lines", name, maxGoatNames)
 }
 
 // goatJSON makes one hit of every visit that the totals count. What belongs
@@ -524,7 +536,13 @@ func readGoatJSON(site string, dir fs.FS, regions map[string]string, fn func(Eve
 
 // goatVisits returns the hits of one page on one day.
 func goatVisits(site string, page goatPage, stats []*goatStat, refs map[int]goatRef) ([]Event, error) {
-	var events []Event
+	all := 0
+	for _, s := range stats { // Before making any of them.
+		if all += s.Count; all > maxGoatVisits {
+			return nil, fmt.Errorf("more than %d hits of %q on %s", maxGoatVisits, page.Path, s.Day)
+		}
+	}
+	events := make([]Event, 0, all)
 	for _, s := range stats {
 		hour, err := goatTime(s.Hour)
 		if err != nil {
@@ -547,7 +565,7 @@ func goatVisits(site string, page goatPage, stats []*goatStat, refs map[int]goat
 func shuffled(stats []*goatStat, n int, chance *rand.Rand) []*goatStat {
 	all := make([]*goatStat, 0, n)
 	for _, s := range stats {
-		for range s.Count {
+		for range min(s.Count, n-len(all)) {
 			all = append(all, s)
 		}
 	}
@@ -555,7 +573,7 @@ func shuffled(stats []*goatStat, n int, chance *rand.Rand) []*goatStat {
 		all = append(all, nil)
 	}
 	chance.Shuffle(len(all), func(i, j int) { all[i], all[j] = all[j], all[i] })
-	return all[:n]
+	return all
 }
 
 // shortLanguage turns the three letters GoatCounter has (deu) into the code

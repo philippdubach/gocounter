@@ -101,6 +101,7 @@ type Ingest struct {
 	omit       map[string]bool
 	salt       salt
 	regions    sync.Map // Codes whose names are stored.
+	cloudTold  sync.Once
 }
 
 // omittable is what -omit can leave out.
@@ -112,7 +113,7 @@ func (in *Ingest) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "too many requests", http.StatusTooManyRequests)
 		return
 	}
-	if isBot(r) || in.ignored(ip) {
+	if in.isBot(r, ip) || in.ignored(ip) {
 		w.WriteHeader(http.StatusAccepted) // Not counted, and not told.
 		return
 	}
@@ -126,7 +127,7 @@ func (in *Ingest) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid view id", http.StatusBadRequest)
 		return
 	}
-	if code, err := in.save(h, r.Header.Get("Origin"), requestSender(r, ip)); err != nil {
+	if code, err := in.save(h, pageOf(r, r.Header.Get("Origin")), requestSender(r, ip)); err != nil {
 		http.Error(w, err.Error(), code)
 		return
 	}
@@ -137,19 +138,52 @@ func requestSender(r *http.Request, ip string) sender {
 	return sender{ip: ip, ua: clip(r.UserAgent(), maxHeaderText), lang: clip(r.Header.Get("Accept-Language"), maxHeaderText)}
 }
 
-// isBot is isbot.Bot with the User-Agent bounded before the check parses it.
-func isBot(r *http.Request) bool {
-	if isbot.Prefetch(r.Header) {
+// isBot is isbot.Bot with the User-Agent bounded before the check parses it,
+// and with the visitor's address, which RemoteAddr is not.
+func (in *Ingest) isBot(r *http.Request, ip string) bool {
+	if isbot.Prefetch(r.Header) || botAgent(r.UserAgent()) {
 		return true
 	}
-	if isbot.Is(isbot.UserAgent(clip(r.UserAgent(), maxHeaderText))) {
-		return true
+	if !inCloud(ip) {
+		return false
 	}
-	return isbot.Is(isbot.IPRange(r.RemoteAddr))
+	// If that is the proxy's address, every hit is lost, and nobody is told.
+	in.cloudTold.Do(func() {
+		const what = "a visit from the address of a cloud provider was not counted, as programs run there; if visits are missing, -ip-header has to name the header in which your proxy puts the visitor's address"
+		if in.ipHeader == "" {
+			slog.Warn(what)
+		} else {
+			slog.Info(what, "ip-header", in.ipHeader)
+		}
+	})
+	return true
+}
+
+// inCloud tells whether an address belongs to a cloud provider. People do not
+// browse from there.
+func inCloud(ip string) bool {
+	if addr, err := netip.ParseAddr(ip); err == nil {
+		ip = addr.Unmap().WithZone("").String()
+	}
+	return isbot.Is(isbot.IPRange(ip))
 }
 
 func botAgent(ua string) bool {
 	return isbot.Is(isbot.UserAgent(clip(ua, maxHeaderText)))
+}
+
+// hiddenPage stands for the page of a hit whose browser says that it is on
+// another site, but not on which.
+const hiddenPage = "hidden"
+
+// pageOf returns where a request comes from: named, what the browser said, or
+// hiddenPage. Any page can keep browsers from naming it. Then they still tell
+// that the request goes to another site, unless GoCounter is on plain http.
+func pageOf(r *http.Request, named string) string {
+	if named == "" && r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+		return hiddenPage
+	}
+	return named
 }
 
 // save stores a hit that a browser sent from a page of origin. The code is for
@@ -190,7 +224,7 @@ func (in *Ingest) save(h hit, origin string, from sender) (code int, err error) 
 		}
 	}
 	switch {
-	case errors.Is(err, errBusy) || errors.Is(err, errClosed):
+	case errors.Is(err, errBusy) || errors.Is(err, errClosed) || errors.Is(err, errFull):
 		return http.StatusServiceUnavailable, errors.New("busy")
 	case err != nil:
 		slog.Error("save hit", "err", err)
@@ -256,6 +290,11 @@ func (in *Ingest) event(ts time.Time, h hit, from sender) (Event, error) {
 	if h.Name != "" {
 		e.Detail = clip(h.Detail, 500)
 	}
+	if h.Name != "" && h.ViewID != "" {
+		// The view may be from yesterday, with another visitor id. Its own id must
+		// not join the two.
+		e.ViewID = newViewID()
+	}
 
 	if !in.omit["referrer"] {
 		ref, source := parseRef(h.Ref, h.Site)
@@ -266,7 +305,7 @@ func (in *Ingest) event(ts time.Time, h hit, from sender) (Event, error) {
 	}
 	ua := useragent.Parse(from.ua)
 	if !in.omit["browser"] {
-		e.Browser, e.BrowserVersion = ua.Name, version(ua.Version, 1)
+		e.Browser, e.BrowserVersion = browserName(ua)
 	}
 	if !in.omit["system"] {
 		e.OS, e.OSVersion = ua.OS, version(ua.OSVersion, 2)
@@ -317,6 +356,34 @@ func pagePath(p string) string {
 		path += "?" + query
 	}
 	return path
+}
+
+// Names that the parser gives browsers itself.
+var knownBrowsers = []string{useragent.Opera, useragent.OperaMini, useragent.OperaTouch, useragent.Chrome, useragent.HeadlessChrome,
+	useragent.Firefox, useragent.InternetExplorer, useragent.Safari, useragent.Edge, useragent.Vivaldi, useragent.NetFront,
+	useragent.SamsungBrowser, useragent.FacebookApp, useragent.InstagramApp, useragent.TiktokApp, useragent.BlackBerry,
+	"Huawei Browser", "Miui Browser", "Android browser"}
+
+var (
+	nameAndVersion = regexp.MustCompile(`^[A-Za-z][A-Za-z ._-]{1,30}/[0-9]`)
+	chromeVersion  = regexp.MustCompile(` Chrome/([0-9.]+)`)
+)
+
+// browserName returns a browser's name and version. For one the parser does not
+// know it takes other parts of what the browser says, such as the model of the
+// phone, or all of it. That could tell visitors apart, so only what looks like
+// a name and a version counts as one.
+func browserName(ua useragent.UserAgent) (name, v string) {
+	if slices.Contains(knownBrowsers, ua.Name) {
+		return ua.Name, version(ua.Version, 1)
+	}
+	if i := strings.Index(ua.String, ua.Name+"/"); i >= 0 && nameAndVersion.MatchString(ua.String[i:]) && !strings.HasSuffix(ua.Name, " Build") {
+		return ua.Name, version(ua.Version, 1)
+	}
+	if m := chromeVersion.FindStringSubmatch(ua.String); m != nil {
+		return useragent.Chrome, version(m[1], 1) // In an app on Android.
+	}
+	return "", ""
 }
 
 // version keeps the first parts of a version number: full ones would tell
@@ -436,7 +503,8 @@ func limitKey(ip string) string {
 }
 
 func normalizeHost(h string) string {
-	return strings.TrimPrefix(strings.ToLower(strings.TrimSpace(h)), "www.")
+	// example.com. with a dot at the end is the same host.
+	return strings.TrimPrefix(strings.TrimSuffix(strings.ToLower(strings.TrimSpace(h)), "."), "www.")
 }
 
 func originAllowed(origin, site string) bool {

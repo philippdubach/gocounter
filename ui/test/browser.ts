@@ -25,12 +25,21 @@ class FakeElement {
   get id() {
     return this.attributes.id ?? ""
   }
-  getAttribute = (name: string) => this.attributes[name] ?? null
+  getAttribute(name: string) {
+    const event = {
+      "data-gocounter-event": "gocounterEvent",
+      "data-gocounter-detail": "gocounterDetail",
+    }[name]
+    return (event ? this.dataset[event] : this.attributes[name]) ?? null
+  }
   closest(selector: string) {
     if (selector === "a[href]") return this.attributes.href ? this : null
     return this.dataset.gocounterEvent ? this : null
   }
 }
+class FakeScript extends FakeElement {}
+class FakeCollection {}
+
 type Sent = {
   k: "view" | "event" | "engage" | "speed"
   v: string
@@ -51,10 +60,10 @@ type Sent = {
 
 class Target {
   listeners = new Map<string, Listener[]>()
-  addEventListener = (type: string, fn: Listener) => {
+  addEventListener(type: string, fn: Listener) {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn])
   }
-  removeEventListener = (type: string, fn: Listener) => {
+  removeEventListener(type: string, fn: Listener) {
     const rest = (this.listeners.get(type) ?? []).filter((f) => f !== fn)
     this.listeners.set(type, rest)
   }
@@ -101,6 +110,7 @@ export class Browser {
     omit = "",
     wait = "",
     skipToken = "a".repeat(64),
+    answer = 403, // To a token that is wrong.
     fields = {} as Record<string, string>,
     hidden = false,
     canMeasure = [] as string[],
@@ -121,31 +131,54 @@ export class Browser {
         return { height: browser.articleHeight, top: browser.articleTop }
       },
     }
-    this.document = Object.assign(new Target(), {
-      currentScript: {
-        src: "https://stats.example.com/script.js",
-        attributes: Object.entries(fields).map(([name, value]) => ({
-          name: `data-field-${name}`,
-          value,
-        })),
-        dataset: {
-          site: "example.com",
-          ...(params && { params }),
-          ...(track && { track }),
-          ...(endpoint && { endpoint }),
-          ...(omit && { omit }),
-          ...(wait && { wait }),
-        },
+    const script = Object.assign(new FakeScript(), {
+      src: "https://stats.example.com/script.js",
+      attributes: Object.entries(fields).map(([name, value]) => ({
+        name: `data-field-${name}`,
+        value,
+      })),
+      dataset: {
+        site: "example.com",
+        ...(params && { params }),
+        ...(track && { track }),
+        ...(endpoint && { endpoint }),
+        ...(omit && { omit }),
+        ...(wait && { wait }),
       },
-      documentElement: article,
-      querySelectorAll: () => [article],
-      querySelector: () =>
-        this.canonical ? { getAttribute: () => this.canonical } : null,
-      title: "A",
-      referrer: "https://news.ycombinator.com/",
-      hidden,
-      prerendering,
     })
+    // As in a browser, the values belong to the prototype, where an element
+    // that hides them on document does not reach.
+    class FakeDocument extends Target {
+      #title = "A"
+      #hidden = hidden
+      get currentScript() {
+        return script
+      }
+      get referrer() {
+        return "https://news.ycombinator.com/"
+      }
+      get prerendering() {
+        return prerendering
+      }
+      get title() {
+        return this.#title
+      }
+      set title(title) {
+        this.#title = title
+      }
+      get hidden() {
+        return this.#hidden
+      }
+      set hidden(hidden) {
+        this.#hidden = hidden
+      }
+      querySelectorAll(selector: string) {
+        if (!selector.startsWith("link")) return [article]
+        const link = { getAttribute: () => browser.canonical }
+        return browser.canonical ? [link] : []
+      }
+    }
+    const document = (this.document = new FakeDocument())
     let id = 0
     const add = (fn: () => void, ms: number, every?: number) => {
       this.timers.set(++id, { at: this.now + ms, every, fn })
@@ -176,17 +209,23 @@ export class Browser {
           u.pathname.endsWith("/api/skip") &&
           u.searchParams.get("site") === "example.com" &&
           u.searchParams.get("token") === this.skipToken
-        return Promise.resolve({ ok } as Response)
+        const status = ok ? 204 : answer
+        return Promise.resolve({ ok: status < 300, status } as Response)
       },
       innerHeight: 1000,
       innerWidth: 1200,
-      addEventListener: this.window.addEventListener,
-      removeEventListener: this.window.removeEventListener,
+      addEventListener: this.window.addEventListener.bind(this.window),
+      removeEventListener: this.window.removeEventListener.bind(this.window),
+      EventTarget: Target,
+      Document: FakeDocument,
       setTimeout: (fn: () => void, ms: number) => add(fn, ms),
       setInterval: (fn: () => void, ms: number) => add(fn, ms, ms),
       clearTimeout: (n: number) => this.timers.delete(n),
       Date: { now: () => this.now },
       Element: FakeElement,
+      Node: FakeElement,
+      HTMLScriptElement: FakeScript,
+      HTMLCollection: FakeCollection,
       performance: {
         getEntriesByType: (type: string) =>
           type === "navigation"
@@ -212,6 +251,17 @@ export class Browser {
       crypto,
     }
     sandbox.window = sandbox
+    // An element with this name, which a reader posted.
+    sandbox.hide = (name: string, element: object) =>
+      Object.defineProperty(document, name, {
+        get: () => element,
+        set: (v) =>
+          Object.getOwnPropertyDescriptor(
+            FakeDocument.prototype,
+            name
+          )?.set?.call(document, v),
+      })
+    sandbox.submit = (form: object) => document.fire("submit", { target: form })
     this.context = vm.createContext(sandbox)
     vm.runInContext(before, this.context)
     vm.runInContext(source, this.context)

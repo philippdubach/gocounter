@@ -4,7 +4,6 @@ package app
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
 	"embed"
 	"errors"
 	"flag"
@@ -105,7 +104,7 @@ func importCmd(args []string) error {
 	if _, err := os.Stat(fl.Arg(0)); err != nil {
 		return err // Before a new database is made.
 	}
-	store, err := OpenStore(*dbPath)
+	store, err := openPrivate(*dbPath)
 	if err != nil {
 		return err
 	}
@@ -131,7 +130,7 @@ func resetSignInCmd(args []string) error {
 	if _, err := os.Stat(*dbPath); err != nil {
 		return err // Before a new database is made.
 	}
-	store, err := OpenStore(*dbPath)
+	store, err := openPrivate(*dbPath)
 	if err != nil {
 		return err
 	}
@@ -177,6 +176,10 @@ func ingestFlags(fl *flag.FlagSet) func(*Store) (*Ingest, error) {
 // Docker kills a program 10 seconds after asking it to stop.
 const drainTime = 8 * time.Second
 
+// How long an answer may take, with the time to count. It ends connections of
+// those who ask and never read. An export may take longer; see patientWriter.
+const answerTime = 5 * time.Minute
+
 // serve goes through these phases in order and logs each one:
 //
 //	starting   flags, database and address; any error ends the program here
@@ -194,12 +197,17 @@ func serve(args []string) error {
 	publicList := fl.String("public", "", "comma-separated domains, also listed in -sites, whose statistics anyone may read")
 	counterList := fl.String("counter", "", "comma-separated domains, also listed in -sites, that may show how many visitors a page had")
 	keepDays := fl.Int("keep-days", 0, "delete hits older than this many days, for good; 0 keeps everything")
+	maxGB := fl.Float64("max-gb", 0, "stop counting once the database holds this many gigabytes; 0 sets no limit")
 	searchKey := fl.String("search-console", "", "key file (.json) of a Google service account that may read your sites in Search Console")
 	mailFrom := mailFlags(fl)
 	ingestFrom := ingestFlags(fl)
 	ipHeader := fl.String("ip-header", "", "header in which your proxy puts the visitor's address, such as X-Forwarded-For; leave empty without a proxy")
 	fl.Parse(args)
 
+	if fl.NArg() != 0 {
+		// Flags after it would be lost without a word.
+		return fmt.Errorf("serve does not know what to do with %q; lists have commas but no spaces", fl.Arg(0))
+	}
 	sites, public, counted := splitHosts(*siteList), splitHosts(*publicList), splitHosts(*counterList)
 	if len(sites) == 0 {
 		return errors.New("serve needs -sites, for example -sites example.com")
@@ -218,6 +226,10 @@ func serve(args []string) error {
 	if *keepDays < 0 {
 		return errors.New("-keep-days must not be negative")
 	}
+	most, err := bytesOf(*maxGB)
+	if err != nil {
+		return err
+	}
 	apiKey := os.Getenv("GOCOUNTER_API_KEY")
 	if apiKey != "" && len(apiKey) < 16 {
 		return errors.New("GOCOUNTER_API_KEY needs at least 16 characters")
@@ -232,19 +244,19 @@ func serve(args []string) error {
 			return fmt.Errorf("-search-console: %w", err)
 		}
 	}
-	password := os.Getenv("GOCOUNTER_PASSWORD")
-	if password == "" {
-		password = rand.Text()
-		fmt.Printf("GOCOUNTER_PASSWORD is not set. Password for this run: %s\n", password)
-	}
 
-	store, err := OpenStore(*dbPath)
+	store, err := openPrivate(*dbPath)
 	if err != nil {
 		return err
 	}
+	store.space.most = most
+	password := os.Getenv("GOCOUNTER_PASSWORD")
 	auth, err := NewAuth(store, password, *ipHeader)
 	if err != nil {
 		return errors.Join(err, store.Close())
+	}
+	if password == "" {
+		fmt.Printf("GOCOUNTER_PASSWORD is not set. Password for this run: %s\n", auth.given)
 	}
 	ingest, err := ingestFrom(store)
 	if err != nil {
@@ -259,10 +271,10 @@ func serve(args []string) error {
 	if err != nil {
 		return errors.Join(err, store.Close())
 	}
-	app := &App{store: store, auth: auth, sites: sites, public: public, guests: newGuestLimits(), counters: counters{sites: counted}}
+	app := &App{store: store, auth: auth, sites: sites, public: public, guests: newGuestLimits(), counters: newCounters(counted)}
 	app.loadSearchKey(search)
 	srv := &http.Server{Handler: app.routes(ingest),
-		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute,
+		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: answerTime, IdleTimeout: 2 * time.Minute,
 		MaxHeaderBytes: 64 << 10}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -365,12 +377,23 @@ func (a *App) routes(ingest *Ingest) http.Handler {
 	mux.HandleFunc("POST /api/page/merge", a.auth.Require(a.handleMergePage))
 	mux.Handle("GET /", staticHandler(web))
 
+	// The cookie is not sent from other sites, but browsers count all hosts of a
+	// domain as one site: blog.example.com could write to stats.example.com.
+	// Hits do come from elsewhere, and need no cookie.
+	sameOrigin := http.NewCrossOriginProtection()
+	sameOrigin.AddInsecureBypassPattern("POST /api/event")
+	sameOrigin.AddInsecureBypassPattern("POST /api/hits")
+	sameOrigin.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "This request came from another address than the dashboard's, so nothing changed. If you sent it from the dashboard, let your proxy pass on the Host header.", http.StatusForbidden)
+	}))
+	safe := sameOrigin.Handler(mux)
+
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("X-Robots-Tag", "noindex")
-		mux.ServeHTTP(w, r)
+		safe.ServeHTTP(w, r)
 	})
 }

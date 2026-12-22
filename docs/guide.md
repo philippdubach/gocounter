@@ -12,7 +12,13 @@ go build ./cmd/gocounter
 GOCOUNTER_PASSWORD='choose one' ./gocounter serve -sites example.com,blog.example.org
 ```
 
-The dashboard is at http://127.0.0.1:8080. Put a proxy with HTTPS in front, and tell GoCounter which header carries the visitor's address: `-ip-header X-Forwarded-For` for Caddy or nginx, `-ip-header CF-Connecting-IP` behind Cloudflare. Without the right header, all visitors look like one.
+The dashboard is at http://127.0.0.1:8080. Put a proxy with HTTPS in front, and tell GoCounter which header carries the visitor's address: `-ip-header X-Forwarded-For` for Caddy or nginx, `-ip-header CF-Connecting-IP` behind Cloudflare. Without the right header, all visitors look like one. If the proxy runs at a cloud provider such as AWS or Hetzner, none of them is counted at all, and the log says so.
+
+The proxy must also pass on the `Host` header and say with `X-Forwarded-Proto` that the visitor came by HTTPS. Caddy does both; nginx needs `proxy_set_header Host $host;` and `proxy_set_header X-Forwarded-Proto $scheme;`. GoCounter needs them to tell the dashboard's own requests from those of other sites, for passkeys, and to keep the sign-in cookie to HTTPS.
+
+Without `GOCOUNTER_PASSWORD`, GoCounter makes up a password for this run and prints it. Codes and passkeys stay as they are.
+
+Only the user who runs GoCounter can read a database it makes. Version 0.4.1 and older left that to the system, so if other people have an account on the machine, run `chmod 600 gocounter.duckdb` once.
 
 For countries, pass a location database in MaxMind's format: `-geoip country.mmdb`. A city database also gives regions, which the dashboard lists once you filter by a country.
 
@@ -67,7 +73,7 @@ If your volume has another name, `docker volume ls` shows it.
 - The script ignores local addresses unless its tag has `data-allow-local`.
 - `data-wait="person"` counts a view only when the reader first moves the pointer, touches the screen, presses a key or scrolls. Bots that load pages without input are left out, and readers who leave without doing anything too. Until then the script sends nothing. Load the script with the page as usual: a site that adds the script only after the first input loses the readers who leave while it loads.
 
-GoCounter does not count bots, browsers that a program drives (the script sends nothing from them), or visits sent by the sites in `internal/app/spammers.txt`, a [public list](https://github.com/matomo-org/referrer-spam-list) of sites that send fake visits. To update the list, replace the file and build again.
+GoCounter does not count bots, browsers that a program drives (the script sends nothing from them), visits from the addresses of cloud providers such as AWS, Azure or Hetzner, or visits sent by the sites in `internal/app/spammers.txt`, a [public list](https://github.com/matomo-org/referrer-spam-list) of sites that send fake visits. To update the list, replace the file and build again. Programs run at cloud providers, but some VPNs do too, and their users are not counted either. Safari's iCloud Private Relay is not among them. The same holds for log files, but not for what your own server sends to `/api/hits`: that counts whatever the address.
 
 ### Custom fields
 
@@ -96,8 +102,10 @@ Say what you like about a page or its reader, and the dashboard shows visitors, 
 **A picture**, for readers without JavaScript. It cannot measure reading time. `path` is required; `title`, `ref`, `source`, `campaign` and fields, such as `field.author=Ann`, are optional. Inside `noscript`, nobody counts twice:
 
 ```html
-<noscript><img src="https://stats.example.com/pixel.gif?site=example.com&path=/about" alt=""></noscript>
+<noscript><img src="https://stats.example.com/pixel.gif?site=example.com&path=/about" referrerpolicy="origin" alt=""></noscript>
 ```
+
+GoCounter counts the picture only if the browser says that your site shows it. Browsers do, unless the site has a `Referrer-Policy` that forbids it; `referrerpolicy="origin"` makes an exception for this picture.
 
 **From your server**, with a key of at least 16 characters in `GOCOUNTER_API_KEY`:
 
@@ -115,13 +123,14 @@ Send up to 1000 hits per request; if one is wrong, GoCounter counts none. Each n
 ./gocounter import -site example.com access.log
 ```
 
-This counts pages that were delivered, not files, errors or bots. You can import overlapping files or the same one again: GoCounter skips lines it added before. Add `-params id` if a query parameter makes a different page, and the same `-geoip`, `-omit` and `-ignore-ip` as for `serve`. Visits that the script also counted count twice.
+This counts pages that were delivered, not files, errors or bots. Lines longer than 1 MB are left out and named in the result. GoCounter saves 100,000 views at a time, so if an import stops early, run it again. You can import overlapping files or the same one again: GoCounter skips lines it added before. Add `-params id` if a query parameter makes a different page, and the same `-geoip`, `-omit` and `-ignore-ip` as for `serve`. Visits that the script also counted count twice.
 
 ## Choose what to collect
 
 - `-omit country,language` leaves things out for good. It knows `visitor`, `referrer`, `country`, `region`, `language`, `browser`, `system`, `device`, `reading` and `speed`. Without `visitor`, every view counts as a visitor of its own.
 - `-ignore-ip 192.0.2.7,2001:db8:1:2::/64` does not count these addresses and networks. For IPv6, use the network (`/64`), because the rest of the address changes. The addresses saved in Settings are left out too.
 - `-keep-days 400` deletes older hits of all sites, imported ones too, when the server starts and every hour. Only an export brings them back. To compare with the year before, keep at least 730 days.
+- `-max-gb 5` stops counting once the database holds 5 GB. Anyone can send hits, so without a limit a stranger could fill the disk. GoCounter also stops when the disk has less than 200 MB left. The log says when it stops and when it goes on. Deleting hits makes room again. `-max-gb` holds only for the server: an import can go past it, and the server then counts nothing until you delete hits or raise the limit.
 
 ## Choose how the dashboard looks
 
@@ -146,9 +155,11 @@ A password alone can leak. Under "Sign-in" on the Settings page, add one or both
 
 A passkey does not switch the password off. Turn on codes too, so that a leaked password is not enough.
 
-Turning on codes and removing a passkey sign out your other devices. Signing out ends all your sessions, so a copied sign-in cookie stops working. None of these change the key in `GOCOUNTER_API_KEY`. Changing `GOCOUNTER_PASSWORD` signs out every device and clears codes and passkeys, so add them again for the new password; `reset-signin` also clears them while keeping the password.
+Turning on codes, making new recovery codes and removing a passkey sign out your other devices. Turning on codes keeps the passkeys you have, so look through the list and remove any you don't know. Signing out ends all your sessions, so a copied sign-in cookie stops working. None of these change the key in `GOCOUNTER_API_KEY`.
 
-If you cannot sign in any more, stop the server and run this. It turns codes off, removes all passkeys and ends all sessions; the password stays:
+Changing `GOCOUNTER_PASSWORD` signs out every device and clears whatever someone with the old password could have added or copied: codes, passkeys, the links under "Leave yourself out" and a Search Console key from Settings. Add them again afterwards. Browsers that are left out already stay so. GoCounter notices the change because the database keeps a slow hash of the password. A database from version 0.1 has none yet: start the new version with the old password first, or run `reset-signin` too.
+
+If you cannot sign in any more, stop the server and run this. It clears the same things and ends all sessions; the password stays:
 
 ```bash
 ./gocounter reset-signin -db gocounter.duckdb
@@ -181,7 +192,7 @@ Search Console's own way, Settings, then Users and permissions, then Add user wi
 
 The DNS record makes the account a verified owner of the domain. That is more than reading: whoever has the key could also manage users of the site in Search Console. GoCounter only reads. Keep the record, because Google checks it again now and then; to take the ownership back, delete the record or remove the account under Settings, then Ownership verification, in Search Console.
 
-The key stays in the database, so keep backups of it as safe as a password. Instead of Settings, you can start the server with `-search-console key.json`; the key then comes from that file, and Settings shows it without a way to change it.
+The key stays in the database until you remove it or change the password, so keep backups as safe as a password. Instead of Settings, you can start the server with `-search-console key.json`; the key then comes from that file, and Settings shows it without a way to change it.
 
 GoCounter asks Google when you look, and stores no answers. Google learns which days, page and country you looked at, and nothing about your visitors. Its numbers are two to three days behind, so a period shorter than a week that ends now, such as today, shows Google's latest seven days instead. The panel says which. Click a term to see which of your pages Google listed for it, and one of those pages to see its dashboard. The numbers leave out rare searches, and follow only the filters for page and country. Guests don't see them.
 
@@ -195,7 +206,7 @@ GOCOUNTER_SMTP='smtp://user:password@mail.example.com:587' ./gocounter serve -si
 - Each site gets a weekly report on Monday after 8:00, or later if the server was off. The first one arrives as soon as you turn mail on.
 - An alert comes when a site had at least 20 visitors within an hour and five times as many as usual at that time of day, at most every twelve hours.
 
-`-mail weekly` or `-mail alerts` sends only one of them. `-mail-from` sets the sender. For port 465, write `smtps://`. If the password has characters such as `@` or `/`, write them percent-encoded.
+`-mail weekly` or `-mail alerts` sends only one of them. `-mail-from` sets the sender. For port 465, write `smtps://`. The mail server must offer encryption, or GoCounter sends nothing and the log says so; only a server on the same machine may do without. If the password has characters such as `@` or `/`, write them percent-encoded.
 
 ## Show statistics to everyone
 
@@ -245,6 +256,8 @@ If you also have a CSV, import it afterwards. It takes the place of the totals f
 ./gocounter import -site example.com goatcounter-export.csv.gz
 ```
 
+GoCounter refuses a file with more than a million visits of one page on one day, because each becomes a row of its own.
+
 You can import a file again, or a history in several parts: each file replaces only what an earlier import added for the same time. The import leaves out hits from after GoCounter itself began to count, so you can run both for a while; `-overlap` imports them too. If your browser unpacked the zip file, give the folder. If you use `-keep-days`, the server deletes older hits again when it starts.
 
 What is different about imported hits:
@@ -272,6 +285,8 @@ GoCounter uses IP addresses and full user agents to make the visitor id, and doe
 
 GoCounter keeps each site's newest hits in memory too, five million across all sites. A view of 30 days takes about 18 ms on a laptop if the site has four million hits, and 2 ms if it has 60,000. With five million hits the program uses about 1.8 GB; with 60,000, about 50 MB.
 
+Anyone can send hits with new addresses, titles and fields, so their texts have a limit too: 128 MB in memory, where a blog with five million hits has less than 1 MB. Beyond that, GoCounter keeps fewer hits of the site in memory, and the log says so. For a site with many different texts, the dashboard answers one view after another, and with fewer processors at once.
+
 After a start, GoCounter needs a moment to read a large site into memory (four million hits: about 2 seconds on a laptop). Until then, and for hits older than the newest five million, the database answers, which takes up to a second.
 
 ## Back up
@@ -283,6 +298,8 @@ Stop the server, copy `gocounter.duckdb`, and start it again. Don't copy it whil
 ```
 
 Hits from before or after the time in the file stay. If the database already has hits from that time, nothing changes unless you add `-replace`.
+
+In the file, an event does not say which view it belongs to. On a page left open past midnight, that would join the visitor's two days.
 
 ## Change the dashboard
 
@@ -312,7 +329,7 @@ npm --prefix ui run build:demo && go run -tags demo ./cmd/gocounter-demo demo/di
 python3 -m http.server -d demo/dist 8101
 ```
 
-`.github/workflows/demo.yml` builds and deploys it each hour, so the visits reach the current hour, and for each new tag.
+`.github/workflows/demo.yml` builds and deploys it each hour, so the visits reach the current hour, and for each new tag. One job builds it without any secret, and a second one, which installs only the deploy tool, has the Cloudflare token.
 
 ## Translate the dashboard
 

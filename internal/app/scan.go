@@ -191,6 +191,29 @@ func (c *scan) newTally() *tally {
 	return t
 }
 
+// What the workers of one view may use together, in bytes.
+const maxTallies = 256 << 20
+
+// Views that need more than this for one tally are counted one after another.
+const largeTally = 32 << 20
+
+var countLarge = make(chan struct{}, 1)
+
+// tallySize is about how many bytes a tally takes. It has a place for every
+// text of the site, which strangers can make many.
+func (x *siteIndex) tallySize() int {
+	const value, read = 16, 104 // Bytes of groupValue and groupRead.
+	n := (3*value + read + 48) * len(x.paths.text)
+	for _, w := range []*words{x.sources, x.campaigns, x.channels, x.pairs} {
+		n += (value + read) * len(w.text)
+	}
+	n += value * (len(x.refs.text) + len(x.names.text) + len(x.details.text) + len(x.profiles.list))
+	for _, w := range x.facets {
+		n += value * len(w.text)
+	}
+	return n
+}
+
 func (t *tally) groups() []*group {
 	list := append([]*group{t.page, t.ref, t.event, t.entry, t.channel, t.source, t.campaign, t.pair, t.profile}, t.facets...)
 	if t.detail != nil {
@@ -676,7 +699,7 @@ func (c *scan) run(ctx context.Context) (*tally, error) {
 			}
 		}
 	}
-	tallies := make([]*tally, max(1, min(runtime.GOMAXPROCS(0), len(jobs)/4)))
+	tallies := make([]*tally, max(1, min(runtime.GOMAXPROCS(0), len(jobs)/4, maxTallies/c.x.tallySize())))
 	var next atomic.Int64
 	var wg sync.WaitGroup
 	for w := range tallies {
@@ -751,6 +774,17 @@ func (c *scan) visitor(t *tally, g *segment, i, end int32) {
 // stats answers a query. Goals and notes are filled in already.
 func (x *siteIndex) stats(ctx context.Context, q Query, st *Stats) error {
 	x.mu.RLock()
+	size := x.tallySize()
+	x.mu.RUnlock()
+	if size > largeTally { // Not while holding x.mu, which new hits wait for.
+		select {
+		case countLarge <- struct{}{}:
+			defer func() { <-countLarge }()
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	x.mu.RLock()
 	defer x.mu.RUnlock()
 	c := x.prepare(q, st.Goals, st.Goal)
 	t, err := c.run(ctx)
@@ -820,8 +854,70 @@ func (x *siteIndex) stats(ctx context.Context, q Query, st *Stats) error {
 	for i, f := range c.facets {
 		put(profileNames[f], t.facets[i], x.facets[f], true)
 	}
-	st.putFields(t.pair.rows(x.pairs, false, math.MaxInt, nil))
+	st.putFields(x.fieldRows(t.pair))
 	return nil
+}
+
+// fieldRows returns the pairs of the fields with the most visitors, and of each
+// those with the most: all that putFields keeps. A site can have millions.
+func (x *siteIndex) fieldRows(g *group) []Row {
+	visitors := make([]int, len(x.pairNames.text))
+	for pair, v := range g.values {
+		visitors[x.nameOf[pair]] += int(v.visitors[cur])
+	}
+	names := most{limit: maxNames, words: x.pairNames}
+	for name, n := range visitors {
+		if name > 0 && n > 0 {
+			names.add(int32(name), n)
+		}
+	}
+	pairs := make([]*most, len(x.pairNames.text))
+	for _, name := range names.list {
+		pairs[name.id] = &most{limit: rowLimit(x.pairNames.text[name.id]), words: x.pairs}
+	}
+	for pair, v := range g.values {
+		if of := pairs[x.nameOf[pair]]; of != nil && v.visitors[cur] > 0 {
+			of.add(int32(pair), int(v.visitors[cur]))
+		}
+	}
+	var out []Row
+	for _, name := range names.list {
+		for _, pair := range pairs[name.id].list {
+			out = append(out, g.row(x.pairs, pair.id))
+		}
+	}
+	return out
+}
+
+// most keeps the words with the most visitors; of equally many, those that
+// come first when decoded.
+type most struct {
+	limit int
+	words *words
+	list  []ranked // Sorted.
+}
+
+type ranked struct {
+	id int32
+	n  int
+}
+
+func (m *most) add(id int32, n int) {
+	r := ranked{id, n}
+	if len(m.list) == m.limit && m.compare(r, m.list[m.limit-1]) > 0 {
+		return
+	}
+	at, _ := slices.BinarySearchFunc(m.list, r, m.compare)
+	m.list = slices.Insert(m.list, at, r)
+	m.list = m.list[:min(len(m.list), m.limit)]
+}
+
+func (m *most) compare(a, b ranked) int {
+	if a.n != b.n {
+		return cmp.Compare(b.n, a.n)
+	}
+	x, y := parsePair(m.words.text[a.id]), parsePair(m.words.text[b.id])
+	return cmp.Or(strings.Compare(x.name, y.name), strings.Compare(x.value, y.value))
 }
 
 // rows returns the values with the most visitors, sorted by visitors. With
@@ -857,14 +953,18 @@ func (g *group) rows(w *words, withEmpty bool, limit int, views []int32) []Row {
 	}
 	out := []Row{}
 	for _, id := range kept {
-		v := &g.values[id]
-		r := Row{Value: w.text[id], Visitors: int(v.visitors[cur]), Previous: int(v.visitors[prev]), Converted: int(v.visitors[won])}
-		if g.reads != nil {
-			read := &g.reads[id]
-			r.Finished = ratio(int(read.finished), read.seconds.n)
-			r.Seconds = read.seconds.quantile(0.5)
-		}
-		out = append(out, r)
+		out = append(out, g.row(w, id))
 	}
 	return out
+}
+
+func (g *group) row(w *words, id int32) Row {
+	v := &g.values[id]
+	r := Row{Value: w.text[id], Visitors: int(v.visitors[cur]), Previous: int(v.visitors[prev]), Converted: int(v.visitors[won])}
+	if g.reads != nil {
+		read := &g.reads[id]
+		r.Finished = ratio(int(read.finished), read.seconds.n)
+		r.Seconds = read.seconds.quantile(0.5)
+	}
+	return r
 }

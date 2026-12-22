@@ -279,6 +279,7 @@ func TestImportLog(t *testing.T) {
 		line("", "1.2.3.4", "GET /a HTTP/1.1", "200", "-", "Googlebot/2.1"),
 		line("", "1.2.3.4", "GET /a HTTP/1.1", "200", "https://semalt.com/", firefox),
 		line("other.org ", "1.2.3.4", "GET /a HTTP/1.1", "200", "-", firefox),
+		line("", "3.5.140.2", "GET /a HTTP/1.1", "200", "-", firefox), // From a server at AWS.
 	}
 	file := strings.Join(append(good, bad...), "\n") + "\nnot a log line\n"
 	run := func(file string) logResult {
@@ -289,13 +290,18 @@ func TestImportLog(t *testing.T) {
 		}
 		return r.(logResult)
 	}
-	if r := run(file); r != (logResult{Added: 6, Ignored: 8, Unreadable: 1}) {
+	if r := run(file); r != (logResult{Added: 6, Ignored: 9, Unreadable: 1}) {
 		t.Fatalf("%+v", r)
 	}
 	e := events(t, s)
 	if e[0].Path != "/a?id=7" || e[0].Source != "Hacker News" || e[0].Region != "GB-ENG" || e[0].Device != "Phone" || e[0].TS != at ||
 		e[1].Path != "/release-1.2" || e[1].Source != "" || e[1].Visitor != e[0].Visitor {
 		t.Errorf("%+v\n%+v", e[0], e[1])
+	}
+	// A stranger's request with a very long address does not stop the import.
+	long := line("", "1.2.3.4", "GET /"+strings.Repeat("a", maxLogLine)+" HTTP/1.1", "200", "-", firefox)
+	if r := run(good[3] + "\n" + long + "\n" + good[4] + "\n" + long); r.Added != 0 || r.Known != 2 || r.Unreadable != 2 {
+		t.Errorf("with long lines: %+v", r)
 	}
 	// Again, gzipped, with one line more: only that one is new.
 	var z bytes.Buffer

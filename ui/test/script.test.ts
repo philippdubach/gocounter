@@ -159,6 +159,15 @@ test("a bare or wrong skip link does not change what is stored", async () => {
   assert.deepEqual(wrong.log(), ["view /a"])
   assert.equal(wrong.storage.size, 0)
   assert.equal(wrong.location.hash, `#gocounter-skip=${"b".repeat(64)}`)
+
+  // A site that serves a copy of the script may answer 200 to any address.
+  const page = new Browser({
+    address: `/a#gocounter-skip=${"b".repeat(64)}`,
+    answer: 200,
+  })
+  await flush()
+  assert.deepEqual(page.log(), ["view /a"])
+  assert.equal(page.storage.size, 0)
 })
 
 // These two failed before the script had explicit states.
@@ -544,6 +553,24 @@ test("counts links, downloads and forms only when asked", () => {
     "Download: cdn.org/a.zip",
     "buy: top",
   ])
+
+  // Fields of a form hide its own properties: <input name="id">.
+  const field = "new Element({ name: 'x' })"
+  const submit = (form: string) =>
+    b.run(`{
+      const form = new Element(${form})
+      for (const name of ["closest", "getAttribute", "id", "dataset"])
+        Object.defineProperty(form, name, { value: ${field} })
+      submit(form)
+    }`)
+  submit(`{ name: "newsletter" }`)
+  submit(`{ id: "search" }`)
+  submit(`{}`)
+  assert.deepEqual(events().slice(4), [
+    "Form: newsletter",
+    "Form: search",
+    "Form: /a",
+  ])
 })
 
 test("sends to another address if the site serves the script itself", () => {
@@ -582,7 +609,6 @@ test("a browser that a program drives sends nothing", () => {
     "navigator.webdriver = true",
     "window.callPhantom = () => {}",
     "window._phantom = {}",
-    "window.phantom = {}",
     "window.__nightmare = {}",
     "document.__selenium_unwrapped = true",
     "document.__webdriver_evaluate = () => {}",
@@ -593,4 +619,40 @@ test("a browser that a program drives sends nothing", () => {
     b.hide()
     assert.deepEqual(b.sent, [], mark)
   }
+})
+
+// Readers may post HTML without scripts. An element with a name or an id becomes
+// a property of document and window, in place of what the browser has there.
+test("elements that readers post change nothing", () => {
+  const img = "new Element({ name: 'x' })"
+  const stranger = `Object.assign(${img}, { src: "https://attacker.example/x", dataset: { site: "evil.example" } })`
+  for (const before of [
+    `hide("currentScript", ${stranger})`,
+    `hide("title", ${img}); hide("referrer", ${img})`,
+    `hide("hidden", ${img}); hide("prerendering", new HTMLCollection())`,
+    `for (const name of ["addEventListener", "querySelectorAll", "querySelector", "documentElement"]) hide(name, ${img})`,
+    `window.callPhantom = window._phantom = window.__nightmare = ${img}`,
+    `document.__webdriver_evaluate = new HTMLCollection()`,
+    `const frame = {}; window._phantom = frame.window = frame`,
+    `window.phantom = { solana: {} }`, // A wallet that many people have.
+  ]) {
+    const b = new Browser({ before })
+    b.wait(5000)
+    b.hide()
+    assert.deepEqual(b.log(), ["view /a", "engage 5s 50%"], before)
+    assert.equal(b.sent[0].t, "A", before)
+    assert.equal(b.sent[0].r, "https://news.ycombinator.com/", before)
+    assert.deepEqual(
+      [...b.sentTo],
+      ["https://stats.example.com/api/event"],
+      before
+    )
+  }
+  // Prerendered, whatever an element says.
+  const b = new Browser({
+    prerendering: true,
+    before: `hide("prerendering", ${img})`,
+  })
+  b.wait(5000)
+  assert.deepEqual(b.sent, [])
 })

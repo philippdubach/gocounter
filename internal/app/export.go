@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -41,14 +42,29 @@ func exportWidth(header []string) int {
 // escapes a leading quote, so restore can undo the change without loss.
 func csvCell(s string) string {
 	if s != "" && strings.IndexByte("=+-@\t\r'", s[0]) >= 0 {
-		return "'" + s
+		s = "'" + s
 	}
-	return s
+	if !strings.ContainsAny(s, ";\r\n") { // Nearly all, and much quicker.
+		return s
+	}
+	return splitFormula.ReplaceAllString(s, "$1'$2")
 }
 
 func csvValue(s string) string {
-	return strings.TrimPrefix(s, "'")
+	s = strings.TrimPrefix(s, "'")
+	if !strings.ContainsAny(s, ";\r\n") {
+		return s
+	}
+	return escapedFormula.ReplaceAllString(s, "$1$2")
 }
+
+// In many countries spreadsheets split lines at semicolons, whatever is inside,
+// so a formula can begin after one too. An added quote is told from one that
+// was there by adding one there as well.
+var (
+	splitFormula   = regexp.MustCompile(`([;\r\n]'*)([=+\-@\t])`)
+	escapedFormula = regexp.MustCompile(`([;\r\n]'*)'([=+\-@\t])`)
+)
 
 func (s *Store) Export(ctx context.Context, site string, w io.Writer) error {
 	rows, err := s.db.QueryContext(ctx, `
@@ -103,7 +119,7 @@ func (a *App) handleExport(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", site+".csv"))
-	if err := a.store.Export(r.Context(), site, w); err != nil {
+	if err := a.store.Export(r.Context(), site, &patientWriter{ResponseWriter: w}); err != nil {
 		slog.Error("export", "err", err)
 		panic(http.ErrAbortHandler) // Show the download as failed, not as complete.
 	}
@@ -152,6 +168,9 @@ func exportedHit(site string, f []string) (e Event, g *Engagement, p *Speed, err
 	err = errors.Join(err1, err2, err3)
 	e = Event{TS: ts.UTC(), Site: site, Name: f[2], Visitor: visitor, ViewID: f[4], Path: f[5], Title: f[6], Ref: f[7], Source: f[8],
 		Campaign: f[9], Browser: f[10], OS: f[11], Device: f[12], Country: f[13], Lang: f[14], Imported: imported}
+	if e.Name == "" && !strings.HasPrefix(e.Path, "/") {
+		e.Path = "/" + e.Path // The dashboard puts the site in front of it, for links.
+	}
 	num := func(s string) int32 {
 		if s == "" {
 			return -1
@@ -240,8 +259,14 @@ func (s *Store) Restore(site string, r io.ReadSeeker, force bool) (n int, err er
 		if _, err := tx.Exec(`delete `+covered, site, first, last); err != nil {
 			return err
 		}
-		return appendTo(conn, []string{"events", "engagement", "speed"}, func(to ...*duckdb.Appender) error {
+		err := appendTo(conn, []string{"events", "engagement", "speed"}, func(to ...*duckdb.Appender) error {
+			added := 0
 			return readExport(site, r, func(e Event, g *Engagement, p *Speed) error {
+				if added++; added%checkRoom == 0 {
+					if err := s.room(); err != nil {
+						return err
+					}
+				}
 				err := to[0].AppendRow(e.row()...)
 				if err == nil && g != nil {
 					err = to[1].AppendRow(g.row()...)
@@ -252,5 +277,9 @@ func (s *Store) Restore(site string, r io.ReadSeeker, force bool) (n int, err er
 				return err
 			})
 		})
+		if err != nil {
+			return err
+		}
+		return tidyEvents(tx, `site = ? and ts between ? and ?`, site, first, last) // The export may be older.
 	})
 }
