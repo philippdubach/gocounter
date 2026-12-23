@@ -8,12 +8,16 @@ Try the [demo](https://gocounter.philippd.workers.dev). It shows made-up visits 
 
 - No cookies. GoCounter never stores IP addresses or full user agents, and visitor ids change every day.
 - You host it yourself: one program and one [DuckDB](https://duckdb.org) file.
-- It counts page views, reading time, events, goals and page speed, and compares authors, topics or any other field you add.
+- It counts page views, reading time, events, goals and page speed, and compares authors, topics or any other field you add. It leaves out bots.
+- Filter by any page, source or country, or click a bar of the chart to see only that hour or day.
 - Sign-in can also ask for a code from an authenticator app, with recovery codes for a lost phone, or use a passkey instead of the password.
 - You choose how the dashboard looks: eight colour themes, one of them GoatCounter's own, a line or bar chart, and the order of its parts and which of them show.
 - The dashboard speaks English (American and British), German, Spanish, French, Brazilian Portuguese, Indonesian and simplified Chinese.
 - With a key from Google, added in Settings, it shows what people searched for before they came.
+- It can mail you a weekly report, and an alert when far more people visit than usual.
+- You can open a site's dashboard to everyone, or show a visitor counter on your pages.
 - Settings leave your own visits out, by browser or by address.
+- It also counts without JavaScript, from your own server, and from log files of nginx, Apache and Caddy.
 - It imports your GoatCounter history.
 
 ## Screenshots
@@ -22,7 +26,7 @@ Click a page to see where its readers came from and how far they got, or a sourc
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/article-dark.png">
-  <img src="docs/images/article-light.png" alt="One article: visitors per day, and the share of readers who reached each part">
+  <img src="docs/images/article-light.png" alt="One article: views per day, and the share of readers who reached each part">
 </picture>
 
 The map shows where visitors live, and the grid when they read.

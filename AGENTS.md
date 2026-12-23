@@ -20,6 +20,7 @@ Web analytics in one Go program with a DuckDB file. `docs/guide.md` says how to 
 | `columns.go` | Reads whole columns from DuckDB, for the index; the only use of `unsafe` |
 | `scan.go` | The dashboard's numbers, from memory |
 | `spread.go` | Medians and other quantiles of many numbers |
+| `samples.go` | The numbers that a quantile needs, kept in small pieces |
 | `kept.go` | Goals, notes, settings and region names in memory |
 | `import.go` | Tells what kind of file an import is |
 | `goatcounter.go` | Import of GoatCounter's CSV and JSON exports |

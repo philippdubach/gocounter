@@ -18,6 +18,8 @@ The proxy must also pass on the `Host` header and say with `X-Forwarded-Proto` t
 
 Without `GOCOUNTER_PASSWORD`, GoCounter makes up a password for this run and prints it. Codes and passkeys stay as they are.
 
+GoCounter listens on `127.0.0.1:8080` and keeps its data in `gocounter.duckdb` in the folder you start it from. `-listen` or `GOCOUNTER_LISTEN` changes the first, `-db` the second. `gocounter serve -h` and `gocounter import -h` list every flag.
+
 Only the user who runs GoCounter can read a database it makes. Version 0.4.1 and older left that to the system, so if other people have an account on the machine, run `chmod 600 gocounter.duckdb` once.
 
 For countries, pass a location database in MaxMind's format: `-geoip country.mmdb`. A city database also gives regions, which the dashboard lists once you filter by a country.
@@ -67,7 +69,7 @@ If your volume has another name, `docker volume ls` shows it.
 
   On a page for missing addresses, `gocounterPage = () => ({ path: '/404' })` puts them all together.
 - Say more about a page, such as its author or topic: see [Custom fields](#custom-fields).
-- Leave yourself out: in Settings, under "Leave yourself out", open the link for each site once in every browser you use, or add your address. The link opens your site with `#gocounter-skip=<token>`, and the script asks the server to check that site's token before it counts nothing in that browser; `#gocounter-count=<token>` counts it again. A bare `#gocounter-skip` or a guessed token does nothing. Private windows forget this, and Safari does after seven days without a visit. For IPv6, "Leave it out" adds the whole /64 network, because devices change the rest of their address every day. Addresses saved in Settings count at once, and `-ignore-ip` still works beside them. Neither changes visits counted before.
+- Leave yourself out: in Settings, under "Leave yourself out", open the link for each site once in every browser you use, or add your address. The link opens your site with `#gocounter-skip=<token>`, and the script asks the server to check that site's token before it counts nothing in that browser; `#gocounter-count=<token>` counts it again. A bare `#gocounter-skip` or a guessed token does nothing. Private windows forget this, and Safari does after seven days without a visit. For IPv6, "Leave it out" adds the whole /64 network, because devices change the rest of their address every day. Settings can hold up to 100 addresses. A new one is left out at once, and `-ignore-ip` still works beside them. Neither changes visits counted before.
 - To serve a copy of the script from your own site, for example with an integrity hash, say where it sends to: `data-endpoint="https://stats.example.com/api/event"`. The script checks skip links at the same address with `/api/skip` in place of `/api/event`, so a proxy that passes only some paths must pass both. After an update of GoCounter, update the copy too.
 - `data-omit="reading,speed"` stops the script from measuring reading time, page speed or both. The server's `-omit` only throws away what arrives.
 - The script ignores local addresses unless its tag has `data-allow-local`.
@@ -346,7 +348,7 @@ Translations into more languages are welcome. To add one:
 ## Test
 
 ```bash
-go test -race ./...
+go test -race -tags demo ./...
 ```
 
 ```bash
