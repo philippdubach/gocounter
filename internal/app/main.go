@@ -292,6 +292,7 @@ func serve(args []string) error {
 	if mailer != nil {
 		jobs.Go(func() { mailer.run(ctx, store, sites) })
 	}
+	jobs.Go(func() { store.keepReady(ctx, sites) })
 	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve(ln) }()
 	slog.Info("listening", "version", versionText(), "url", "http://"+ln.Addr().String(), "sites", sites, "public", public)

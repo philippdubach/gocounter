@@ -1,12 +1,16 @@
 package app
 
 import (
+	"context"
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 	"unsafe"
 )
@@ -105,6 +109,84 @@ func TestIndexQueueIsBounded(t *testing.T) {
 	if slot.ready == nil || slot.ready.rows != 1000 {
 		t.Error("no new index")
 	}
+}
+
+// Without a viewer, new hits do not wait until they are too old or too many. The
+// days pass at once: in the bubble, time runs only while everybody waits.
+func TestIndexWithoutViewers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, err := OpenStore(filepath.Join(t.TempDir(), "test.duckdb"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		ctx, cancel := context.WithCancel(t.Context())
+		var jobs sync.WaitGroup
+		defer func() { cancel(); jobs.Wait() }() // Before the store closes, as in serve.
+		s.index.maxQueued = 32 << 10             // For two sites. Less than comes in a day.
+		visitor := int64(0)
+		hit := func(ago time.Duration) {
+			t.Helper()
+			visitor++
+			at, id := time.Now().UTC().Add(-ago), fmt.Sprintf("%024x", visitor)
+			if err := s.Save("events", Event{TS: at, Site: "example.com", Visitor: visitor, ViewID: id, Path: "/a"}.row()); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Save("engagement", Engagement{at, "example.com", id, 20, 50}.row()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ready := func() *siteIndex {
+			slot := s.index.slotOf("example.com")
+			s.index.feed.Lock()
+			defer s.index.feed.Unlock()
+			return slot.ready
+		}
+		hit(0)
+		sites := []string{"example.com", "open.org"}
+		s.Warm(ctx, sites)
+		first := ready()
+		jobs.Go(func() { s.keepReady(ctx, sites) })
+		for range 5 * 24 {
+			time.Sleep(time.Hour)
+			hit(0)
+		}
+		if first == nil || ready() != first {
+			t.Fatal("the index did not last")
+		}
+		agree(t, s, lastDays(3))
+		if ready() != first {
+			t.Error("a viewer had to build a new index")
+		}
+
+		// A server may send a hit late.
+		hit(100 * time.Hour)
+		time.Sleep(catchUpEvery + time.Second)
+		second := ready()
+		if second == nil || second == first {
+			t.Fatal("a stale index was not built again")
+		}
+		s.index.feed.Lock()
+		s.index.forget()
+		s.index.feed.Unlock()
+		time.Sleep(catchUpEvery + time.Second)
+		third := ready()
+		if third == nil || third == second {
+			t.Fatal("a dropped index was not built again")
+		}
+		agree(t, s, lastDays(3))
+
+		// Each day adds a segment.
+		for range maxSegments + 10 {
+			time.Sleep(24 * time.Hour)
+			hit(0)
+		}
+		time.Sleep(catchUpEvery + time.Second)
+		if x := ready(); x == nil || x == third || x.worn() {
+			t.Error("a worn index was not built again")
+		}
+		agree(t, s, lastDays(3))
+	})
 }
 
 // A hit from the pixel is part of the address asked for, which can be long.

@@ -375,7 +375,7 @@ func (xs *indexes) fed(table string, rows [][]driver.Value) {
 			slot.building.wait(table, row, limit)
 		}
 		if slot.ready != nil && !slot.ready.wait(table, row, limit) {
-			slot.ready = nil // Nobody looked for long. The next view builds a new one.
+			slot.ready = nil // Too much at once. The next view or keepReady builds a new one.
 		}
 	}
 }
@@ -972,6 +972,41 @@ func (s *Store) Warm(ctx context.Context, sites []string) {
 			case <-done:
 			case <-ctx.Done():
 				return
+			}
+		}
+	}
+}
+
+// Without a viewer, new hits wait no longer than this.
+const catchUpEvery = 10 * time.Minute
+
+// keepReady does what viewers do, until ctx ends: it adds the hits that wait, and
+// builds what is stale, worn or gone, one after another. So the first view after
+// quiet days is as fast as any other. Warm does the first builds.
+func (s *Store) keepReady(ctx context.Context, sites []string) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(catchUpEvery):
+		}
+		for _, site := range sites {
+			slot := s.index.slotOf(site)
+			if slot == nil {
+				return
+			}
+			s.index.feed.Lock()
+			x := slot.ready
+			s.index.feed.Unlock()
+			if x != nil && x.catchUp() && !x.worn() {
+				continue
+			}
+			if done := s.build(site, slot); done != nil {
+				select {
+				case <-done:
+				case <-ctx.Done():
+					return
+				}
 			}
 		}
 	}

@@ -353,7 +353,7 @@ stateDiagram-v2
   stopped --> [*]
 ```
 
-`listening`, `stopping` and `stopped` are log lines. While `starting`, GoCounter takes the address before it opens the database, so hits that come in between wait for their answer. After `stopped`, every acknowledged hit is on disk. The background jobs (mail, deleting old hits) end before the database closes, so a mail that went out is marked as sent, unless the database reports an error or the machine fails at that moment. Then it goes out once more.
+`listening`, `stopping` and `stopped` are log lines. While `starting`, GoCounter takes the address before it opens the database, so hits that come in between wait for their answer. After `stopped`, every acknowledged hit is on disk. The background jobs (mail, deleting old hits, keeping the index ready) end before the database closes, so a mail that went out is marked as sent, unless the database reports an error or the machine fails at that moment. Then it goes out once more.
 
 ### Store: `internal/app/store.go`
 
@@ -392,12 +392,12 @@ stateDiagram-v2
   building --> none: the database failed, or hits were changed
   ready --> ready: new hits are added
   ready --> stale: a hit came too late
-  stale --> building: the next view
+  stale --> building: the next view, or ten minutes passed
   ready --> none: more waits to be added than memory allows
   ready --> none: hits were deleted, merged, imported or restored
 ```
 
-On a site with up to 200,000 hits, a view waits for `building` to end. Once a `ready` index has added many days, or more hits or texts than it has room for, the next view builds a new one; the old one still answers until the new one is `ready`.
+On a site with up to 200,000 hits, a view waits for `building` to end. Once a `ready` index has added many days, or more hits or texts than it has room for, the next view builds a new one; the old one still answers until the new one is `ready`. A job, `keepReady`, does the same every ten minutes without a viewer: it adds new hits, and builds an index that is stale, too large or gone. Without it, hits would wait for days and then be too old to fit in.
 
 ### Mail: `mailState` in `internal/app/mail.go`
 
