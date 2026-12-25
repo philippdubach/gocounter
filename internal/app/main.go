@@ -285,9 +285,10 @@ func serve(args []string) error {
 	defer stop()
 	var jobs sync.WaitGroup // They use the database, so it closes after them.
 	if *keepDays > 0 {
-		jobs.Go(func() { store.keepOnly(ctx, *keepDays) })
+		jobs.Go(func() { store.keepOnly(ctx, *keepDays, sites) })
+	} else {
+		jobs.Go(func() { store.Warm(ctx, sites) })
 	}
-	jobs.Go(func() { store.Warm(ctx, sites) })
 	if mailer != nil {
 		jobs.Go(func() { mailer.run(ctx, store, sites) })
 	}

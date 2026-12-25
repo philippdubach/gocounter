@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"database/sql/driver"
 	"encoding/json"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"math/rand/v2"
 	"reflect"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 )
@@ -253,12 +255,189 @@ func TestIndexAgrees(t *testing.T) {
 	for range 10 {
 		agree(t, s, query())
 	}
-	if _, err := s.DeleteBefore(t.Context(), now.AddDate(0, 0, -15)); err != nil {
+	if _, _, err := s.DeleteBefore(t.Context(), now.AddDate(0, 0, -15)); err != nil {
 		t.Fatal(err)
 	}
 	for range 10 {
 		agree(t, s, query())
 	}
+}
+
+// cleanUpStore has two sites with a view a day, each measured, and no goals.
+func cleanUpStore(t *testing.T, days int) (*Store, time.Time) {
+	t.Helper()
+	s, _ := testServer(t)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	for i, site := range []string{"example.com", "open.org"} {
+		var views, reading [][]driver.Value
+		for d := range days {
+			at, id := now.AddDate(0, 0, -d).Add(-time.Minute), fmt.Sprintf("%012x%012x", i, d)
+			views = append(views, Event{TS: at, Site: site, Visitor: int64(d + 1), ViewID: id, Path: "/a"}.row())
+			reading = append(reading, Engagement{at.Add(time.Second), site, id, 20, 50}.row())
+		}
+		for table, rows := range map[string][][]driver.Value{"events": views, "engagement": reading} {
+			if err := s.Append(table, rows); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	return s, now
+}
+
+// daysToNow is the dashboard over so many days, today included.
+func daysToNow(site string, days int) Query {
+	now := time.Now().UTC()
+	tomorrow := now.Truncate(24*time.Hour).AddDate(0, 0, 1)
+	q := Query{Site: site, Loc: time.UTC, Start: tomorrow.AddDate(0, 0, -days), End: now, FullEnd: tomorrow}
+	q.PrevStart = q.Start.AddDate(0, 0, -days)
+	q.PrevEnd = q.PrevStart.Add(q.End.Sub(q.Start))
+	return q
+}
+
+func readyIndex(s *Store, site string) *siteIndex {
+	s.index.feed.Lock()
+	defer s.index.feed.Unlock()
+	if slot := s.index.sites[site]; slot != nil {
+		return slot.ready
+	}
+	return nil
+}
+
+// A clean-up runs every hour, and nearly always finds nothing.
+func TestCleanUpKeepsIndex(t *testing.T) {
+	s, now := cleanUpStore(t, 20)
+	s.Warm(t.Context(), []string{"example.com", "open.org"})
+	first, second := readyIndex(s, "example.com"), readyIndex(s, "open.org")
+	clean := func(before time.Time, wantHits int64, wantChanged bool) {
+		t.Helper()
+		hits, changed, err := s.DeleteBefore(t.Context(), before)
+		if hits != wantHits || changed != wantChanged || err != nil {
+			t.Errorf("deleted %d hits, changed %t, %v; want %d, %t", hits, changed, err, wantHits, wantChanged)
+		}
+	}
+	clean(now.AddDate(0, 0, -30), 0, false)
+	if first == nil || readyIndex(s, "example.com") != first || readyIndex(s, "open.org") != second {
+		t.Error("a clean-up without old hits dropped an index")
+	}
+	// The index still takes new hits, and what is measured on them.
+	id := fmt.Sprintf("%024x", 1<<40)
+	if err := s.Append("events", [][]driver.Value{Event{TS: now, Site: "example.com", Visitor: 99, ViewID: id, Path: "/new"}.row()}); err != nil {
+		t.Fatal(err)
+	}
+	clean(now.AddDate(0, 0, -30), 0, false)
+	if err := s.Append("engagement", [][]driver.Value{Engagement{now, "example.com", id, 7, 70}.row()}); err != nil {
+		t.Fatal(err)
+	}
+	agree(t, s, daysToNow("example.com", 1))
+	agree(t, s, daysToNow("example.com", 30))
+	if readyIndex(s, "example.com") != first {
+		t.Error("the index was built again")
+	}
+
+	// Measured just before its view, on the other side of the cut-off: the view
+	// stays, but not what the index knows of it.
+	cut, id := now.AddDate(0, 0, -25), fmt.Sprintf("%024x", 1<<42)
+	if err := s.Append("events", [][]driver.Value{Event{TS: cut, Site: "example.com", Visitor: 100, ViewID: id, Path: "/b"}.row()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Append("speed", [][]driver.Value{Speed{cut.Add(-time.Millisecond), "example.com", id, 900, 9, 9, 9, 9}.row()}); err != nil {
+		t.Fatal(err)
+	}
+	agree(t, s, daysToNow("example.com", 30))
+	clean(cut, 0, true)
+	if readyIndex(s, "example.com") != nil {
+		t.Error("the index still has what was deleted")
+	}
+	agree(t, s, daysToNow("example.com", 30))
+}
+
+// After a real deletion, the indexes come back before anyone asks.
+func TestCleanUpBuildsIndex(t *testing.T) {
+	s, now := cleanUpStore(t, 20)
+	sites := []string{"example.com", "open.org"}
+	s.Warm(t.Context(), sites)
+	old := map[string]*siteIndex{}
+	for _, site := range sites {
+		old[site] = readyIndex(s, site)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	var jobs sync.WaitGroup
+	jobs.Go(func() { s.keepOnly(ctx, 10, sites) })
+	jobs.Go(func() { // Hits go on arriving.
+		for i := range 50 {
+			id := fmt.Sprintf("%024x", 1<<41+i)
+			at := now.Add(time.Duration(i) * time.Microsecond)
+			if err := s.Save("events", Event{TS: at, Site: "example.com", Visitor: int64(1000 + i), ViewID: id, Path: "/new"}.row()); err != nil {
+				t.Error(err)
+			}
+			if err := s.Save("engagement", Engagement{at, "example.com", id, 5, 5}.row()); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	for _, site := range sites {
+		end := time.Now().Add(20 * time.Second)
+		for x := readyIndex(s, site); x == nil || x == old[site]; x = readyIndex(s, site) {
+			if time.Now().After(end) {
+				t.Fatal("no new index of ", site)
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+	cancel()
+	jobs.Wait()
+	built := readyIndex(s, "example.com")
+	for _, days := range []int{1, 7, 30} {
+		for _, site := range sites {
+			agree(t, s, daysToNow(site, days))
+		}
+	}
+	var left int
+	if err := s.db.QueryRow(`select count(*) from events where site = 'example.com'`).Scan(&left); err != nil {
+		t.Fatal(err)
+	}
+	st, err := s.Stats(t.Context(), daysToNow("example.com", 30))
+	if err != nil || st.Totals.Views != left || left >= 20+50 {
+		t.Errorf("the index has %d views and the database %d, %v", st.Totals.Views, left, err)
+	}
+	if readyIndex(s, "example.com") != built {
+		t.Error("a viewer built the index again")
+	}
+}
+
+// A clean-up that fails deletes nothing, and the indexes are built all the same.
+func TestCleanUpFails(t *testing.T) {
+	s, now := cleanUpStore(t, 20)
+	tx, err := s.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	// Someone else is deleting one of the old hits. DuckDB refuses the second.
+	if _, err := tx.Exec(`delete from events where ts < ? and site = 'open.org'`, now.AddDate(0, 0, -15)); err != nil {
+		t.Fatal(err)
+	}
+	count := func() (n int) {
+		if err := s.db.QueryRow(`select (select count(*) from events) + (select count(*) from engagement)`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := count()
+	if hits, changed, err := s.DeleteBefore(t.Context(), now.AddDate(0, 0, -10)); hits != 0 || changed || err == nil || count() != before {
+		t.Errorf("deleted %d hits, changed %t, %v; %d rows left of %d", hits, changed, err, count(), before)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	var jobs sync.WaitGroup
+	jobs.Go(func() { s.keepOnly(ctx, 10, []string{"example.com"}) })
+	for end := time.Now().Add(20 * time.Second); readyIndex(s, "example.com") == nil; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("no index after a clean-up that failed")
+		}
+	}
+	cancel()
+	jobs.Wait()
+	agree(t, s, daysToNow("example.com", 30))
 }
 
 func TestIndexLimit(t *testing.T) {

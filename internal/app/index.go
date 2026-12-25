@@ -953,12 +953,19 @@ func (x *siteIndex) covers(q Query) bool {
 	return x.from == math.MinInt64 || q.PrevStart.UnixMicro() >= x.from && q.Search == "" // Titles of any time count.
 }
 
-// Warm builds the indexes before anyone asks, one after another.
+// Warm builds the indexes before anyone asks, one after another. Someone may
+// have asked for one meanwhile; it is not built again.
 func (s *Store) Warm(ctx context.Context, sites []string) {
 	for _, site := range sites {
 		slot := s.index.slotOf(site)
 		if slot == nil {
 			return
+		}
+		s.index.feed.Lock()
+		ready := slot.ready != nil
+		s.index.feed.Unlock()
+		if ready {
+			continue
 		}
 		if done := s.build(site, slot); done != nil {
 			select {

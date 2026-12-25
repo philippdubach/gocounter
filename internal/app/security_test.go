@@ -1173,7 +1173,7 @@ func TestDeletingMakesRoom(t *testing.T) {
 		if err := room(); err != errFull {
 			t.Fatal(name, err)
 		}
-		if n, err := s.DeleteBefore(context.Background(), time.Now().UTC().AddDate(0, 0, -1)); n != 300000 || err != nil {
+		if n, _, err := s.DeleteBefore(context.Background(), time.Now().UTC().AddDate(0, 0, -1)); n != 300000 || err != nil {
 			t.Fatal(name, n, err)
 		}
 		if err := room(); err != nil {
@@ -1183,7 +1183,7 @@ func TestDeletingMakesRoom(t *testing.T) {
 	}
 	// But DuckDB needs some of the disk itself.
 	s.space.free = func(string) (uint64, error) { return leastFree - 1, nil }
-	if _, err := s.DeleteBefore(context.Background(), time.Now().UTC()); err != nil || room() != errFull {
+	if _, _, err := s.DeleteBefore(context.Background(), time.Now().UTC()); err != nil || room() != errFull {
 		t.Error("counts on a full disk:", err)
 	}
 }

@@ -346,7 +346,7 @@ func TestDeleteBefore(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { s.keepOnly(ctx, 30); close(done) }()
+	go func() { s.keepOnly(ctx, 30, nil); close(done) }()
 	var views, reading int
 	for range 100 {
 		s.db.QueryRow(`select (select count(*) from events), (select count(*) from engagement)`).Scan(&views, &reading)

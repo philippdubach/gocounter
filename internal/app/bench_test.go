@@ -148,6 +148,22 @@ func BenchmarkBuild(b *testing.B) {
 	}
 }
 
+// The first view after the hourly clean-up of -keep-days, which nearly always
+// finds nothing old enough.
+func BenchmarkCleanUp(b *testing.B) {
+	s, q := benchStore(b), benchQuery(30, nil)
+	s.Warm(context.Background(), []string{"example.com"})
+	for b.Loop() {
+		b.StopTimer()
+		s.index.jobs.Wait()
+		s.DeleteBefore(context.Background(), time.Now().UTC().AddDate(-10, 0, 0))
+		b.StartTimer()
+		if _, err := s.Stats(context.Background(), q); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 // Every client saves one hit after another, as fast as the store answers.
 // ns/op is the time per hit across all clients; ms/save is what one client waits.
 func BenchmarkSave(b *testing.B) {

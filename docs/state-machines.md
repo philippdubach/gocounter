@@ -386,7 +386,7 @@ One per site, in memory. The dashboard is counted from it; in any state but `rea
 ```mermaid
 stateDiagram-v2
   [*] --> none
-  none --> building: the server started, or someone opens the dashboard
+  none --> building: the server started, someone opens the dashboard, or -keep-days deleted hits
   building --> ready: all hits are read
   building --> building: texts are too heavy (again with half the hits), or two have one hash (again with a slower one)
   building --> none: the database failed, or hits were changed
