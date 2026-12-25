@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
@@ -1204,5 +1205,145 @@ func TestMailAnswersAreBounded(t *testing.T) {
 	client.Close()
 	if n != maxMailAnswer || err == nil {
 		t.Error(n, err)
+	}
+}
+
+// ask sends a request as a browser with these headers would, and unpacks nothing.
+func ask(t *testing.T, srv *httptest.Server, method, path string, cookie *http.Cookie, headers ...string) (*http.Response, string) {
+	t.Helper()
+	req, _ := http.NewRequest(method, srv.URL+path, nil)
+	if cookie != nil {
+		req.AddCookie(cookie)
+	}
+	for i := 0; i < len(headers); i += 2 {
+		req.Header.Add(headers[i], headers[i+1])
+	}
+	resp, err := (&http.Transport{DisableCompression: true, DisableKeepAlives: true}).RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp, string(b)
+}
+
+func TestStatsAreCompressed(t *testing.T) {
+	s, srv := testServer(t)
+	me := &person{t: t, srv: srv}
+	me.want(204, "POST", "/api/login", form{"password": "secret"})
+	day := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	var views []Event
+	for i := range 40 {
+		views = append(views, Event{TS: day, Visitor: int64(i), Path: fmt.Sprintf("/page-%d", i)})
+	}
+	add(t, s, views...)
+	const full = "/api/stats?site=example.com&from=2026-01-01&to=2026-01-01&tz=UTC"
+	_, plain := ask(t, srv, "GET", full, me.cookie)
+	if !json.Valid([]byte(plain)) {
+		t.Fatal(plain)
+	}
+	for accept, want := range map[string]string{
+		"gzip": "gzip", "br, GZIP;q=0.5, *;q=0": "gzip", "gzip, deflate, br, zstd": "gzip", "gzip; q=1.0": "gzip",
+		"gzip;q=0": "", "gzip; q=0.000, br": "", "br": "", "identity": "", "*": "", "x-gzip": "", "": "",
+	} {
+		resp, body := ask(t, srv, "GET", full, me.cookie, "Accept-Encoding", accept)
+		h := resp.Header
+		if got := h.Get("Content-Encoding"); got != want {
+			t.Errorf("%q: encoding %q, want %q", accept, got, want)
+			continue
+		}
+		if h.Get("Vary") != "Accept-Encoding" || h.Get("Content-Type") != "application/json" || resp.ContentLength != int64(len(body)) {
+			t.Errorf("%q: %v, %d bytes", accept, h, len(body))
+		}
+		if want == "gzip" {
+			z, err := gzip.NewReader(strings.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, err := io.ReadAll(z)
+			if err != nil || len(body) >= len(plain) {
+				t.Errorf("%q: %d bytes for %d, %v", accept, len(body), len(plain), err)
+			}
+			body = string(b)
+		}
+		if body != plain {
+			t.Errorf("%q: another answer: %s", accept, body)
+		}
+		head, none := ask(t, srv, "HEAD", full, me.cookie, "Accept-Encoding", accept)
+		if none != "" || head.StatusCode != 200 || head.ContentLength != resp.ContentLength || head.Header.Get("ETag") != h.Get("ETag") || head.Header.Get("Content-Encoding") != want {
+			t.Errorf("%q: HEAD %d %v", accept, head.StatusCode, head.Header)
+		}
+	}
+	// Errors and secrets stay as they are.
+	for path, want := range map[string]int{"/api/stats?site=example.com": 400, "/api/codes/secret": 200, "/api/security": 200} {
+		resp, _ := ask(t, srv, "GET", path, me.cookie, "Accept-Encoding", "gzip")
+		if resp.StatusCode != want || resp.Header.Get("Content-Encoding") != "" {
+			t.Errorf("%s: %d %v", path, resp.StatusCode, resp.Header)
+		}
+	}
+}
+
+// The dashboard keeps an answer and asks whether it still holds. The server says so
+// only to someone who may read it, and lets no browser keep any of it.
+func TestKeptStatsNeedTheSession(t *testing.T) {
+	s, srv := testServer(t)
+	me := &person{t: t, srv: srv}
+	me.want(204, "POST", "/api/login", form{"password": "secret"})
+	const day = "&from=2026-01-01&to=2026-01-01&tz=UTC"
+	const private, public = "/api/stats?site=example.com" + day, "/api/stats?site=open.org" + day
+
+	get := func(cookie *http.Cookie, path, tag string, want int) (string, string) {
+		t.Helper()
+		resp, body := ask(t, srv, "GET", path, cookie, "If-None-Match", tag)
+		h := resp.Header
+		if resp.StatusCode != want {
+			t.Fatalf("%s: %d, want %d", path, resp.StatusCode, want)
+		}
+		if want == 304 && (body != "" || h.Get("Content-Encoding") != "" || h.Get("Vary") != "Accept-Encoding") {
+			t.Errorf("%s: %v %q", path, h, body)
+		}
+		if h.Get("Cache-Control") != "no-store" || want == 401 && h.Get("ETag") != "" {
+			t.Errorf("%s: %d with %v", path, want, h)
+		}
+		return h.Get("ETag"), body
+	}
+	mine, _ := get(me.cookie, private, "", 200)
+	if tag, _ := get(me.cookie, private, mine, 304); tag != mine {
+		t.Errorf("%s became %s", mine, tag)
+	}
+	get(me.cookie, private, `"other", `+mine, 304)
+	get(me.cookie, private, `"other"`, 200)
+	get(me.cookie, private, "*", 200)
+	add(t, s, Event{TS: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC), Visitor: 1, Path: "/new"})
+	changed, body := get(me.cookie, private, mine, 200)
+	if changed == mine || !strings.Contains(body, "/new") {
+		t.Errorf("a new visit changed nothing: %s %s", changed, body)
+	}
+
+	// A guest who comes with the owner's tag gets the guest's answer.
+	guests, _ := get(nil, public, "", 200)
+	me.want(204, "POST", "/api/note?site=open.org", form{"day": "2026-01-01", "text": "my own words"})
+	owners, body := get(me.cookie, public, guests, 200)
+	if owners == guests || !strings.Contains(body, "my own words") {
+		t.Errorf("the owner sees no note: %s", body)
+	}
+	if tag, body := get(nil, public, owners, 200); tag != guests || strings.Contains(body, "my own words") {
+		t.Errorf("a guest sees the owner's answer: %s", body)
+	}
+	get(nil, public, guests, 304)
+
+	// Once signed out, neither the old cookie nor none at all is told anything.
+	old := *me.cookie
+	me.want(204, "POST", "/api/logout", nil)
+	for _, cookie := range []*http.Cookie{&old, nil} {
+		if _, body := get(cookie, private, changed, 401); strings.Contains(body, "/new") {
+			t.Error(body)
+		}
+		if _, body := get(cookie, public, owners, 200); strings.Contains(body, "my own words") {
+			t.Error(body)
+		}
 	}
 }

@@ -1,11 +1,16 @@
 package app
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"iter"
 	"log/slog"
 	"maps"
@@ -13,6 +18,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -1028,7 +1034,65 @@ func (a *App) handleStats(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "could not read statistics", http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, st)
+	writeStats(w, r, st)
+}
+
+// A new writer takes 750 kB of memory, so they are used again.
+var zippers = sync.Pool{New: func() any { return gzip.NewWriter(io.Discard) }}
+
+// writeStats sends statistics, which an open dashboard asks for again every
+// minute: compressed, and not at all if the page still has the same. The page
+// keeps the last answer and its tag itself. The browser may not (no-store), or
+// the numbers would stay on its disk after signing out.
+//
+// The size of a compressed answer says something about its contents. So what
+// holds a secret goes through writeJSON, which does not compress.
+func writeStats(w http.ResponseWriter, r *http.Request, v any) {
+	var body bytes.Buffer
+	if err := json.NewEncoder(&body).Encode(v); err != nil {
+		slog.Error("stats", "err", err)
+		http.Error(w, "could not read statistics", http.StatusInternalServerError)
+		return
+	}
+	sum := sha256.Sum256(body.Bytes())
+	tag := `"` + hex.EncodeToString(sum[:16]) + `"`
+	h := w.Header()
+	h.Set("ETag", "W/"+tag) // Weak, as it is the same for both forms.
+	h.Set("Vary", "Accept-Encoding")
+	if strings.Contains(r.Header.Get("If-None-Match"), tag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	answer := body.Bytes()
+	if takesGzip(r) {
+		var small bytes.Buffer
+		z := zippers.Get().(*gzip.Writer)
+		z.Reset(&small)
+		z.Write(answer) // Writes to a buffer cannot fail.
+		z.Close()
+		z.Reset(io.Discard) // Or the pool would keep this answer in memory.
+		zippers.Put(z)
+		answer = small.Bytes()
+		h.Set("Content-Encoding", "gzip")
+	}
+	h.Set("Content-Type", "application/json")
+	h.Set("Content-Length", strconv.Itoa(len(answer))) // So that a browser notices when the rest is missing.
+	if _, err := w.Write(answer); err != nil {
+		slog.Warn("write response", "err", err)
+	}
+}
+
+// takesGzip tells whether a client reads gzip. One with q=0 names it to refuse it.
+func takesGzip(r *http.Request) bool {
+	for part := range strings.SplitSeq(strings.Join(r.Header.Values("Accept-Encoding"), ","), ",") {
+		name, q, _ := strings.Cut(part, ";")
+		if strings.EqualFold(strings.TrimSpace(name), "gzip") {
+			_, weight, _ := strings.Cut(q, "=")
+			n, err := strconv.ParseFloat(strings.TrimSpace(weight), 64)
+			return err != nil || n > 0
+		}
+	}
+	return false
 }
 
 func writeJSON(w http.ResponseWriter, v any) {

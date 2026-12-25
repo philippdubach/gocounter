@@ -60,7 +60,7 @@ func staticHandler(web fs.FS) http.Handler {
 		if ok {
 			h.Set("Vary", "Accept-Encoding")
 		}
-		if !ok || !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		if !ok || !takesGzip(r) {
 			files.ServeHTTP(w, r)
 			return
 		}

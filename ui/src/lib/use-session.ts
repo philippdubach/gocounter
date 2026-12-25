@@ -8,7 +8,7 @@ import {
 } from "@/machines/session"
 import { t } from "./i18n.ts"
 import { passkeySignIn } from "./passkeys"
-import { get, HTTPError, post, reason } from "./stats"
+import { forget, get, HTTPError, post, reason } from "./stats"
 
 const refused = (e: unknown) => e instanceof HTTPError && e.status === 401
 
@@ -82,6 +82,7 @@ export function useSession() {
     signOut: async () => {
       try {
         await post("/api/logout")
+        forget()
         dispatch({ type: "refused" })
       } catch (e) {
         // Signing out elsewhere ended this session already.

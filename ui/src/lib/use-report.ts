@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useState } from "react"
 import { nextReport } from "@/machines/report"
-import { get, HTTPError, reason, type Stats } from "./stats"
+import { getKept, HTTPError, reason, type Stats } from "./stats"
 import { statsURL, type View } from "./view"
 
 const refreshAfter = 60_000
@@ -20,7 +20,7 @@ export function useReport(view: View, onRefused: () => void) {
 
     async function load() {
       try {
-        const stats = await get<Stats>(url, signal)
+        const stats = await getKept<Stats>(url, signal)
         if (signal.aborted) return
         const result = { url, view, stats, at: Date.now() }
         dispatch({ type: "loaded", result })

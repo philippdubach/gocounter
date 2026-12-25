@@ -1057,12 +1057,43 @@ export class HTTPError extends Told {
 
 async function request(url: string, init: RequestInit) {
   const r = await fetch(url, init)
-  if (!r.ok) throw new HTTPError(r.status, (await r.text()).trim())
+  if (r.status === 401) forget()
+  // Only a request with a tag is told that nothing changed.
+  if (!r.ok && r.status !== 304)
+    throw new HTTPError(r.status, (await r.text()).trim())
   return r
 }
 
 export async function get<T>(url: string, signal?: AbortSignal): Promise<T> {
   return (await request(url, { signal })).json()
+}
+
+// The last answer of getKept and its tag. It is only in the memory of this page:
+// the browser itself may not keep it, or it would outlive signing out.
+type Kept = { url?: string; tag?: string; data?: unknown }
+let kept: Kept = {}
+
+// For signing out. A request still on its way keeps its answer in the old object.
+export function forget() {
+  kept = {}
+}
+
+// Like get, for what is asked again and again: with the tag of the last answer, the
+// server says so if it still holds, instead of sending it once more.
+export async function getKept<T>(
+  url: string,
+  signal?: AbortSignal
+): Promise<T> {
+  const mine = kept
+  const { tag, data } = mine.url === url ? mine : {}
+  const headers = tag ? { "If-None-Match": tag } : undefined
+  const r = await request(url, { signal, headers, cache: "no-store" })
+  if (r.status === 304) return data as T
+  const fresh: T = await r.json()
+  mine.url = url
+  mine.tag = r.headers.get("ETag") ?? undefined
+  mine.data = fresh
+  return fresh
 }
 
 export const post = (url: string, body?: string) =>
