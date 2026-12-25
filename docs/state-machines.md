@@ -394,10 +394,13 @@ stateDiagram-v2
   ready --> stale: a hit came too late
   stale --> building: the next view, or ten minutes passed
   ready --> none: more waits to be added than memory allows
-  ready --> none: hits were deleted, merged, imported or restored
+  ready --> building: a page was deleted or merged
+  ready --> none: hits were deleted by age, imported or restored
 ```
 
 On a site with up to 200,000 hits, a view waits for `building` to end. Once a `ready` index has added many days, or more hits or texts than it has room for, the next view builds a new one; the old one still answers until the new one is `ready`. A job, `keepReady`, does the same every ten minutes without a viewer: it adds new hits, and builds an index that is stale, too large or gone. Without it, hits would wait for days and then be too old to fit in.
+
+Deleting or merging a page drops only the index of its site, also one that is `building`, and starts a new one at once. A page without visits changes nothing.
 
 ### Mail: `mailState` in `internal/app/mail.go`
 

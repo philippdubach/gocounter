@@ -29,19 +29,15 @@ func (s *Store) PageHits(ctx context.Context, site, path string) (p PageHits, er
 // DeletePage removes the views of a page, what was measured on them, and the events
 // that happened on it. It returns how many views and events there were.
 func (s *Store) DeletePage(ctx context.Context, site, path string) (n int64, err error) {
-	err = s.change(ctx, func(tx *sql.Tx, _ *sql.Conn) error {
+	err = s.changeSite(ctx, site, func(edit siteEdit) error {
 		for _, table := range measurements {
-			_, err := tx.Exec(`delete from `+table+` where site = ? and view_id in (
-				select view_id from events where site = ? and path = ? and name = '')`, site, site, path)
+			_, err := edit(`delete from `+table, `view_id in (
+				select view_id from events where site = $site and path = $path and name = '')`, sql.Named("path", path))
 			if err != nil {
 				return err
 			}
 		}
-		r, err := tx.Exec(`delete from events where site = ? and path = ?`, site, path)
-		if err != nil {
-			return err
-		}
-		n, err = r.RowsAffected()
+		n, err = edit(`delete from events`, `path = $path`, sql.Named("path", path))
 		return err
 	})
 	return n, err
@@ -50,16 +46,11 @@ func (s *Store) DeletePage(ctx context.Context, site, path string) (n int64, err
 // MergePage moves everything recorded on a page to another one, which keeps its
 // title if it has one.
 func (s *Store) MergePage(ctx context.Context, site, path, into string) (n int64, err error) {
-	err = s.change(ctx, func(tx *sql.Tx, _ *sql.Conn) error {
-		r, err := tx.Exec(`
-			update events set path = ?, title = coalesce((
-				select arg_max(title, ts) from events where site = ? and path = ? and name = '' and title <> ''
-			), title)
-			where site = ? and path = ?`, into, site, into, site, path)
-		if err != nil {
-			return err
-		}
-		n, err = r.RowsAffected()
+	err = s.changeSite(ctx, site, func(edit siteEdit) error {
+		n, err = edit(`
+			update events set path = $into, title = coalesce((
+				select arg_max(title, ts) from events where site = $site and path = $into and name = '' and title <> ''
+			), title)`, `path = $path`, sql.Named("into", into), sql.Named("path", path))
 		return err
 	})
 	return n, err

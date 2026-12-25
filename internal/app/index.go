@@ -24,10 +24,12 @@ import (
 // The database stays the truth: the index is made from it, can be thrown away at
 // any time, and everything it answers stats.go can answer too, only slower.
 //
-//	none      nobody asked yet, or hits were deleted, merged or imported
+//	none      nobody asked yet, or hits were deleted or imported
 //	building  read from the database; until then, a large site is answered by SQL
 //	ready     answers; new hits are added as they are committed
 //	stale     a hit arrived that does not fit in; a new one is built
+//
+// Deleting or merging a page starts to build a new one of its site at once.
 //
 // Each visitor's hits lie side by side, in order. So a visitor is counted once
 // without remembering who was counted before.
@@ -360,7 +362,17 @@ type siteSlot struct {
 	ready    *siteIndex
 	building *siteIndex
 	done     chan struct{} // Closed when building ends.
+	stop     func()        // Ends building early; nil before the first build.
 	gone     bool          // Forgotten; stale builds must not install into it.
+}
+
+// drop marks a slot that is forgotten, and stops its build, which nobody can use
+// any more. The caller holds feed.
+func (slot *siteSlot) drop() {
+	slot.gone = true
+	if slot.stop != nil {
+		slot.stop()
+	}
 }
 
 // fed tells the indexes about committed hits. The caller holds feed.
@@ -409,9 +421,17 @@ func rowSize(row []driver.Value) int {
 // forget drops all indexes, because hits changed. The caller holds feed.
 func (xs *indexes) forget() {
 	for _, slot := range xs.sites {
-		slot.gone = true
+		slot.drop()
 	}
 	clear(xs.sites)
+}
+
+// forgetSite is forget for one site.
+func (xs *indexes) forgetSite(site string) {
+	if slot := xs.sites[site]; slot != nil {
+		slot.drop()
+		delete(xs.sites, site)
+	}
 }
 
 // indexOf returns the index of a site with all hits committed so far, or nil if
@@ -495,7 +515,9 @@ func (s *Store) build(site string, slot *siteSlot) <-chan struct{} {
 		return slot.done
 	}
 	x, done := newSiteIndex(site), make(chan struct{})
-	slot.building, slot.done = x, done
+	// Only for reading: a transaction that begins as its context ends stays open.
+	ctx, stop := context.WithCancel(s.ctx)
+	slot.building, slot.done, slot.stop = x, done, stop
 	otherRows, otherTexts := 0, 0
 	for name, o := range xs.sites {
 		if name != site && o.ready != nil {
@@ -515,6 +537,7 @@ func (s *Store) build(site string, slot *siteSlot) <-chan struct{} {
 		}
 	}
 	xs.jobs.Go(func() {
+		defer stop()
 		large := false
 		defer func() {
 			close(done)
@@ -524,7 +547,7 @@ func (s *Store) build(site string, slot *siteSlot) <-chan struct{} {
 		}()
 		begun := time.Now()
 		if err == nil {
-			err = x.fill(s.ctx, conn, tx)
+			err = x.fill(ctx, conn, tx)
 		}
 		if tx != nil {
 			tx.Rollback()

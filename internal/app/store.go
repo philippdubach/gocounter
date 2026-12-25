@@ -380,20 +380,58 @@ func (s *Store) change(ctx context.Context, fn func(tx *sql.Tx, conn *sql.Conn) 
 	return err
 }
 
-// commit runs fn in a transaction: all it does happens, or nothing. conn is the
-// connection of tx, for appendTo.
+// siteEdit runs a statement on the rows of one site that where picks, and returns
+// how many there were. Both texts can use $site; other values are named arguments.
+type siteEdit func(statement, where string, args ...any) (int64, error)
+
+// changeSite is change for the hits of one site. The other indexes stay, so fn can
+// only change rows of this site: each statement gets the site as a condition. A new
+// index of the site is built at once. If no row changed, all indexes stay.
+func (s *Store) changeSite(ctx context.Context, site string, fn func(siteEdit) error) error {
+	var changed int64
+	err := s.commit(ctx, func(tx *sql.Tx, _ *sql.Conn) error {
+		return fn(func(statement, where string, args ...any) (int64, error) {
+			r, err := tx.Exec(statement+` where site = $site and (`+where+`)`, append(args, sql.Named("site", site))...)
+			if err != nil {
+				return 0, err
+			}
+			n, err := r.RowsAffected()
+			changed += n
+			return n, err
+		})
+	})
+	if err != nil || changed == 0 {
+		return err
+	}
+	s.index.feed.Lock()
+	s.index.forgetSite(site)
+	s.index.feed.Unlock()
+	s.kept.forget()
+	if slot := s.index.slotOf(site); slot != nil {
+		s.build(site, slot)
+	}
+	return nil
+}
+
+// commit runs fn in a transaction: all it does happens, or nothing, also if ctx
+// ends before the last step. conn is the connection of tx, for appendTo.
 func (s *Store) commit(ctx context.Context, fn func(tx *sql.Tx, conn *sql.Conn) error) error {
 	conn, err := s.db.Conn(ctx)
 	if err != nil {
 		return err
 	}
 	defer conn.Close()
-	tx, err := conn.BeginTx(ctx, nil)
+	// If ctx ends while the transaction begins, the driver reports an error but leaves
+	// it open, and no hit could be saved over this connection any more.
+	tx, err := conn.BeginTx(context.WithoutCancel(ctx), nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 	if err := fn(tx, conn); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	return tx.Commit()
