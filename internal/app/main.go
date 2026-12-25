@@ -182,7 +182,8 @@ const answerTime = 5 * time.Minute
 
 // serve goes through these phases in order and logs each one:
 //
-//	starting   flags, database and address; any error ends the program here
+//	starting   flags, address and database; any error ends the program here.
+//	           Hits that come now wait for their answer
 //	listening  until a signal or a network error
 //	stopping   no new requests; running ones get drainTime to finish, and the
 //	           background jobs (mail, deleting old hits) end
@@ -245,6 +246,15 @@ func serve(args []string) error {
 		}
 	}
 
+	// Take the address first: opening the database and checking the password take
+	// a while, and script.js does not send a refused hit again. From here on the
+	// system keeps connections until Serve takes them.
+	ln, err := net.Listen("tcp", *listen)
+	if err != nil {
+		return err
+	}
+	defer ln.Close()
+
 	store, err := openPrivate(*dbPath)
 	if err != nil {
 		return err
@@ -266,11 +276,6 @@ func serve(args []string) error {
 	ingest.auth = auth
 	ingest.limit = &limiter{max: 300, window: time.Minute}
 
-	// Bind first, so that "listening" is only logged when it is true.
-	ln, err := net.Listen("tcp", *listen)
-	if err != nil {
-		return errors.Join(err, store.Close())
-	}
 	app := &App{store: store, auth: auth, sites: sites, public: public, guests: newGuestLimits(), counters: newCounters(counted)}
 	app.loadSearchKey(search)
 	srv := &http.Server{Handler: app.routes(ingest),

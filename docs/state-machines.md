@@ -344,7 +344,7 @@ In `loading`, the largest part may still appear. In `left`, only reactions and j
 ```mermaid
 stateDiagram-v2
   [*] --> starting
-  starting --> listening: address is bound
+  starting --> listening: address is bound, database is open
   starting --> [*]: error
   listening --> stopping: first Ctrl-C or SIGTERM
   listening --> stopping: network error
@@ -353,7 +353,7 @@ stateDiagram-v2
   stopped --> [*]
 ```
 
-`listening`, `stopping` and `stopped` are log lines. After `stopped`, every acknowledged hit is on disk. The background jobs (mail, deleting old hits) end before the database closes, so a mail that went out is marked as sent, unless the database reports an error or the machine fails at that moment. Then it goes out once more.
+`listening`, `stopping` and `stopped` are log lines. While `starting`, GoCounter takes the address before it opens the database, so hits that come in between wait for their answer. After `stopped`, every acknowledged hit is on disk. The background jobs (mail, deleting old hits) end before the database closes, so a mail that went out is marked as sent, unless the database reports an error or the machine fails at that moment. Then it goes out once more.
 
 ### Store: `internal/app/store.go`
 

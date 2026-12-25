@@ -6,10 +6,14 @@ import (
 	"context"
 	"database/sql/driver"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -523,5 +527,23 @@ func TestIgnoreSettings(t *testing.T) {
 	}
 	if code, st := ask("POST", `[]`, "192.0.2.7"); code != 200 || st.Ignored || len(st.Saved) != 0 {
 		t.Errorf("%d %+v", code, st)
+	}
+}
+
+// A hit that comes while the database opens must wait and not be refused, so
+// serve takes the address first: if it cannot, there is no database yet.
+func TestAddressBeforeDatabase(t *testing.T) {
+	taken, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer taken.Close()
+	t.Setenv("GOCOUNTER_PASSWORD", "secret")
+	path := filepath.Join(t.TempDir(), "test.duckdb")
+	if err := serve([]string{"-sites", "example.com", "-db", path, "-listen", taken.Addr().String()}); err == nil {
+		t.Error("serve ran with an address that is taken")
+	}
+	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the database was opened before the address was taken: %v", err)
 	}
 }
