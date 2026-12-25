@@ -185,6 +185,7 @@ func TestChannels(t *testing.T) {
 }
 
 func TestSpeedAndDepth(t *testing.T) {
+	t.Parallel()
 	s, srv := testServer(t)
 	view := func(i int) string { return fmt.Sprintf("aaaaaaaaaaaaaa%02d", i) }
 	for i := range 4 {

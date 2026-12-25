@@ -75,6 +75,7 @@ func differ(path string, a, b any) (string, any, any) {
 
 // Random hits and random questions: the index must answer as SQL does.
 func TestIndexAgrees(t *testing.T) {
+	t.Parallel()
 	seed := uint64(time.Now().UnixNano())
 	t.Log("seed", seed)
 	r := rand.New(rand.NewPCG(seed, 1))
@@ -193,6 +194,22 @@ func TestIndexAgrees(t *testing.T) {
 		}
 		return q
 	}
+	// ask compares n answers, several at a time. The hits stay the same meanwhile.
+	ask := func(n int) {
+		t.Helper()
+		ok := t.Run("ask", func(t *testing.T) {
+			for range n {
+				q := query()
+				t.Run("", func(t *testing.T) {
+					t.Parallel()
+					agree(t, s, q)
+				})
+			}
+		})
+		if !ok {
+			t.FailNow()
+		}
+	}
 	for i, g := range []Goal{{Kind: goalEvent, Pattern: "sign*"}, {Kind: goalPage, Pattern: "/shop/*"}, {Kind: goalEvent, Pattern: "Download"}} {
 		_, err := s.db.Exec(`insert into goals values (?, 'example.com', ?, ?, ?, ?)`, fmt.Sprint("g", i+1), fmt.Sprint("Goal ", i), string(g.Kind), g.Pattern, now.Add(time.Duration(i)*time.Second))
 		if err != nil {
@@ -209,14 +226,10 @@ func TestIndexAgrees(t *testing.T) {
 	save("events", events)
 	save("engagement", reading[:len(reading)*2/3])
 	save("speed", speed[:len(speed)*2/3])
-	for range 60 {
-		agree(t, s, query())
-	}
+	ask(60)
 	save("engagement", reading[len(reading)*2/3:])
 	save("speed", speed[len(speed)*2/3:])
-	for range 30 {
-		agree(t, s, query())
-	}
+	ask(30)
 	built := s.index.sites["example.com"].ready
 	for range 20 {
 		e, g, p := visitor(now.Add(-time.Duration(r.Int64N(int64(2 * time.Hour)))))
@@ -253,15 +266,11 @@ func TestIndexAgrees(t *testing.T) {
 	if _, err := s.MergePage(t.Context(), "example.com", "/a", "/b"); err != nil {
 		t.Fatal(err)
 	}
-	for range 10 {
-		agree(t, s, query())
-	}
+	ask(10)
 	if _, _, err := s.DeleteBefore(t.Context(), now.AddDate(0, 0, -15)); err != nil {
 		t.Fatal(err)
 	}
-	for range 10 {
-		agree(t, s, query())
-	}
+	ask(10)
 }
 
 // cleanUpStore has two sites with a view a day, each measured, and no goals.
@@ -599,6 +608,7 @@ func TestSearchCutIndex(t *testing.T) {
 }
 
 func TestIndexRules(t *testing.T) {
+	t.Parallel()
 	s, _ := testServer(t)
 	sources := []string{"", "Google", "GOOGLE", "x", "a.b", "spring", "My Newsletter", "foo.substack.com", "mastodon.art", "O'Reilly"}
 	for _, c := range channels {
@@ -630,6 +640,7 @@ func TestIndexRules(t *testing.T) {
 // Several goals are counted in one question, in which DuckDB took the times of
 // all but the first for local ones.
 func TestGoalTimes(t *testing.T) {
+	t.Parallel()
 	s, _ := testServer(t)
 	var zone string
 	if err := s.db.QueryRow(`select current_setting('TimeZone')`).Scan(&zone); err != nil || zone != "UTC" {
@@ -690,6 +701,7 @@ func TestIndexEarly(t *testing.T) {
 // The list of pages also holds those with the most views, beyond the 100 with
 // the most visitors, so that the dashboard can sort by either.
 func TestPagesByViews(t *testing.T) {
+	t.Parallel()
 	s, _ := testServer(t)
 	now := time.Now().UTC().Truncate(time.Hour)
 	var rows [][]driver.Value
@@ -723,6 +735,7 @@ func TestPagesByViews(t *testing.T) {
 // A search finds pages that have every word in their address and title, in
 // any order, whatever the case and accents.
 func TestSearchWords(t *testing.T) {
+	t.Parallel()
 	s, _ := testServer(t)
 	now := time.Now().UTC().Truncate(time.Hour)
 	pages := [][2]string{

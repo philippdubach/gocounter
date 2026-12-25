@@ -438,6 +438,7 @@ func export(t *testing.T, s *Store, site string) string {
 }
 
 func TestRestore(t *testing.T) {
+	t.Parallel()
 	a, _ := testServer(t)
 	end := awkwardHits(t, a)
 	file := export(t, a, "example.com")

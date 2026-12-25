@@ -40,6 +40,7 @@ func wordy(from, to int) (rows [][]driver.Value) {
 }
 
 func TestIndexOfMuchText(t *testing.T) {
+	t.Parallel()
 	s, _ := testServer(t)
 	s.index.maxTexts, s.index.minTexts = 4<<20, 4<<20
 	if err := s.Append("events", wordy(0, 4000)); err != nil { // About 12 MB, in 166 days.
@@ -198,6 +199,7 @@ func moved(rows [][]driver.Value) [][]driver.Value {
 }
 
 func TestIndexQueueIsBounded(t *testing.T) {
+	t.Parallel()
 	s, _ := testServer(t)
 	s.index.maxQueued = 1 << 20
 	if s.indexOf(t.Context(), "example.com") == nil {
@@ -331,6 +333,7 @@ func TestTallySize(t *testing.T) {
 
 // Of very many fields and values, SQL and the index keep the same ones.
 func TestManyFieldsAgree(t *testing.T) {
+	t.Parallel()
 	s, _ := testServer(t)
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	odd := []string{"a b", "a+b", "a&b", "ä", "z", "Z", "%", "a=b", "é", "日本"}
@@ -384,6 +387,7 @@ func TestIndexTellsTextsApart(t *testing.T) {
 
 // A quote that is never closed makes one record of the rest of a CSV file.
 func TestLongRecords(t *testing.T) {
+	t.Parallel()
 	s, in, _ := collector(t)
 	add(t, s, Event{})
 	var export strings.Builder

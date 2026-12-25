@@ -354,6 +354,7 @@ func staleRequest(auth *Auth, handler http.HandlerFunc, method, target, body str
 }
 
 func TestStaleGenerationCannotMutateOrMintSession(t *testing.T) {
+	t.Parallel()
 	t.Run("codes off", func(t *testing.T) {
 		auth, srv := signInServer(t)
 		me := &person{t: t, srv: srv}
@@ -901,6 +902,7 @@ func TestGuestsWhoAnnounceABodyHoldNoPlace(t *testing.T) {
 
 // What an export changes for spreadsheets, a restore undoes.
 func TestCSVCellsComeBack(t *testing.T) {
+	t.Parallel()
 	parts := []string{";", "'", "=", "+", "-", "@", "\t", "\r", "\n", "a", " "}
 	formula := regexp.MustCompile(`(^|[;\r\n])[=+\-@\t]`)
 	var try func(s string, left int)
@@ -924,6 +926,7 @@ func TestCSVCellsComeBack(t *testing.T) {
 // An older export has events with the ids of their views. A path without a
 // slash would make the dashboard link to another host.
 func TestRestoreTidies(t *testing.T) {
+	t.Parallel()
 	old, _ := testServer(t)
 	now := time.Now().UTC().Truncate(time.Microsecond).Add(-time.Minute)
 	if err := old.Append("events", [][]driver.Value{
@@ -1142,6 +1145,7 @@ func TestRoomForHits(t *testing.T) {
 
 // Hits that were deleted leave room for new ones, without a restart.
 func TestDeletingMakesRoom(t *testing.T) {
+	t.Parallel()
 	s, _ := testServer(t)
 	fill := func() {
 		t.Helper()

@@ -124,6 +124,7 @@ The dashboard speaks seven languages, English in two forms: English (US and UK),
 - Whatever writes to `goals`, `notes`, `regions` or `meta` calls `kept.forget` afterwards.
 - New hits are saved with `Append`. Whatever changes or deletes hits goes through `change`, which drops the indexes of all sites. If it is about one site only, it goes through `changeSite`, which adds the site to each statement and drops only that index.
 - Hits come from strangers. Whatever keeps their texts or counts by them needs a limit in bytes or rows, in Go and in SQL, because DuckDB's memory limit does not cover the rows it answers with. `limits_test.go` tests the limits.
+- A slow test begins with `t.Parallel()`, unless it changes a package variable or the umask, or measures time or memory. Those run alone, before the parallel ones.
 - A text that outlives its request is copied (`strings.Clone`, or `Event.row`), or it keeps the whole request in memory.
 - `Dockerfile` names its base images by digest. Look up new digests before each release; the file says how.
 - Every connection to DuckDB runs in UTC. Open the database only with `OpenStore`.
