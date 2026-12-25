@@ -11,14 +11,13 @@ concurrency:
   group: image-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  image:
+  test:
     # The code lives on Forgejo, which reads this file too.
     if: github.server_url == 'https://github.com' && github.repository == 'philippdubach/gocounter'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 30
     permissions:
       contents: read
-      packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -28,6 +27,23 @@ jobs:
           go-version-file: go.mod
           cache: false
       - run: go vet -tags demo ./... && go test -tags demo ./...
+
+  # Runs beside the tests. The image has no tag yet, only a digest, so nobody
+  # gets it by name before they pass.
+  build:
+    if: github.server_url == 'https://github.com' && github.repository == 'philippdubach/gocounter'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+      tags: ${{ steps.meta.outputs.tags }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -43,12 +59,34 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: build
         with:
           context: .
           platforms: linux/amd64,linux/arm64
-          push: true
+          outputs: type=image,name=ghcr.io/philippdubach/gocounter,push=true,push-by-digest=true,name-canonical=true
           build-args: |
             VERSION=${{ github.ref_type == 'tag' && steps.meta.outputs.version || 'main' }}
             COMMIT=${{ github.sha }}
-          tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+
+  publish:
+    needs: [test, build]
+    if: github.server_url == 'https://github.com' && github.repository == 'philippdubach/gocounter'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Give the image its tags
+        env:
+          DIGEST: ${{ needs.build.outputs.digest }}
+          TAGS: ${{ needs.build.outputs.tags }}
+        run: |
+          args=()
+          for tag in $TAGS; do args+=(--tag "$tag"); done
+          docker buildx imagetools create "${args[@]}" "ghcr.io/philippdubach/gocounter@$DIGEST"
