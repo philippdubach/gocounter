@@ -54,7 +54,8 @@ stateDiagram-v2
   loading --> shown: loaded
   loading --> failed: failed
   shown --> switching: open another view
-  switching --> shown: loaded, or back to the last view
+  shown --> shown: open a view seen a moment ago
+  switching --> shown: loaded, or back to a view seen
   switching --> failed: failed
   shown --> stale: a refresh failed
   stale --> retrying: retry
@@ -62,10 +63,12 @@ stateDiagram-v2
   retrying --> shown: loaded
   retrying --> stale: failed
   failed --> loading: retry
-  failed --> shown: loaded, or back to the last view
+  failed --> shown: loaded, or back to a view seen
 ```
 
-Opening another view from `stale`, `retrying` or `failed` also leads to `switching`, or to `loading` if there are no earlier numbers. An answer for a view that is no longer open changes nothing.
+Opening another view from `stale`, `retrying` or `failed` also leads to `shown` if it was seen a moment ago, else to `switching`, or to `loading` if there are no earlier numbers. An answer for a view that is no longer open changes nothing.
+
+`seen` holds the last ten answers of the last five minutes, in the memory of the page. A view among them is `shown` at once, and its request goes out as for any other view: new numbers replace the old ones, and a failure leads to `stale`, which says how old they are. Every edit in a dialog empties `seen`, and signing out drops it with the whole dashboard.
 
 `contentOf` in the same file decides what a loaded view shows: `setup` (no visit ever), `noMatch` (filters exclude everything), `noVisits` (empty period) or `report`.
 

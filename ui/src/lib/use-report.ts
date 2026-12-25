@@ -2,6 +2,7 @@ import { useEffect, useReducer, useState } from "react"
 import { nextReport } from "@/machines/report"
 import { getKept, HTTPError, reason, type Stats } from "./stats"
 import { statsURL, type View } from "./view"
+import { edited } from "./use-edit"
 
 const refreshAfter = 60_000
 
@@ -9,7 +10,11 @@ const refreshAfter = 60_000
 // waits, and refreshes as soon as someone looks at it again.
 export function useReport(view: View, onRefused: () => void) {
   const url = statsURL(view)
-  const [report, dispatch] = useReducer(nextReport, { state: "loading", url })
+  const [report, dispatch] = useReducer(nextReport, {
+    state: "loading",
+    url,
+    seen: [],
+  })
   const [attempt, setAttempt] = useState(0)
   if (report.url !== url) dispatch({ type: "open", url })
 
@@ -45,6 +50,12 @@ export function useReport(view: View, onRefused: () => void) {
     // view and onRefused change identity on every render; url covers them.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url, attempt])
+
+  useEffect(() => {
+    const forget = () => dispatch({ type: "edited" })
+    addEventListener(edited, forget)
+    return () => removeEventListener(edited, forget)
+  }, [])
 
   const retry = () => {
     dispatch({ type: "retry" })

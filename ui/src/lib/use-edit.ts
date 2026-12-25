@@ -2,6 +2,9 @@ import { useReducer } from "react"
 import { nextEdit, type Edit, type EditEvent, type Task } from "@/machines/edit"
 import { reason } from "./stats"
 
+// Tells the page that numbers it has seen may be wrong now.
+export const edited = "gocounter:edited"
+
 // Runs an edit dialog.
 export function useEdit<T>(initial: T) {
   const [edit, dispatch] = useReducer(
@@ -21,6 +24,9 @@ export function useEdit<T>(initial: T) {
       } catch (e) {
         dispatch({ type: "failed", message: reason(e) })
         return false
+      } finally {
+        // Also after a failure: the answer may be lost, and the change made.
+        dispatchEvent(new Event(edited))
       }
       dispatch({ type: "done" })
       return true

@@ -197,8 +197,10 @@ const failed = (url: string): ReportEvent => ({
 })
 const open = (url: string): ReportEvent => ({ type: "open", url })
 const retry: ReportEvent = { type: "retry" }
+const edited: ReportEvent = { type: "edited" }
+const seenIn = (r: Report) => r.seen.map((s) => s.url).join("")
 const report = (...events: ReportEvent[]) =>
-  walk(nextReport, { state: "loading", url: "a" } as Report, events)
+  walk(nextReport, { state: "loading", url: "a", seen: [] } as Report, events)
 
 test("report: the last numbers stay while another view loads", () => {
   const { names, last } = report(loaded("a"), open("b"), loaded("b"))
@@ -232,6 +234,49 @@ test("report: a view that cannot load can be retried or left", () => {
       .names,
     ["failed", "loading", "shown", "switching", "failed", "shown"]
   )
+})
+
+test("report: a view seen a moment ago shows its own numbers at once", () => {
+  const seen = [loaded("a", 1), open("b"), loaded("b", 2), open("c")]
+  const { names, last } = report(...seen, open("a"))
+  assert.deepEqual(names.slice(2), ["shown", "switching", "shown"])
+  assert.equal("last" in last && last.last?.at, 1)
+  // Its refresh fails: the numbers stay, and their own time is told.
+  const failing = nextReport(last, failed("a"))
+  assert.equal(failing.state, "stale")
+  assert.equal("last" in failing && failing.last?.at, 1)
+  // Leaving a view that failed works the same way.
+  const left = report(...seen, failed("c"), open("b")).last
+  assert.equal(left.state, "shown")
+  assert.equal("last" in left && left.last?.url, "b")
+})
+
+test("report: keeps ten answers, one for each view, for five minutes", () => {
+  const visit = (url: string, at: number) => [open(url), loaded(url, at)]
+  const many = [..."abcdefghijkl"].flatMap((url, i) => visit(url, i))
+  assert.equal(seenIn(report(...many).last), "lkjihgfedc")
+  assert.equal(seenIn(report(...many, ...visit("d", 20)).last), "dlkjihgfec")
+  const minute = 60_000
+  const { last } = report(
+    loaded("a"),
+    ...visit("b", 1),
+    loaded("b", 5 * minute)
+  )
+  assert.equal(seenIn(last), "b")
+  assert.equal(nextReport(last, open("a")).state, "switching")
+})
+
+test("report: an edit forgets the views seen, but not the open one", () => {
+  const { names, last } = report(
+    loaded("a"),
+    open("b"),
+    loaded("b"),
+    edited,
+    open("a")
+  )
+  assert.deepEqual(names.slice(2), ["shown", "shown", "switching"])
+  assert.equal("last" in last && last.last?.url, "b")
+  assert.equal(nextReport(last, open("b")).state, "switching")
 })
 
 test("report: opening the open view or retrying a good one does nothing", () => {

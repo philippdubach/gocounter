@@ -11,61 +11,82 @@
 //   shown              ──failed──▶ stale ◀──failed── retrying
 //   stale              ──retry───▶ retrying   ──loaded──▶ shown
 //   failed             ──retry───▶ loading
-//   any                ──open────▶ switching, loading, or shown for the last view
+//   any                ──open────▶ shown for a view seen a moment ago,
+//                                  or switching, or loading
 //
 // url names the view an answer belongs to. Answers for another view are ignored.
+//
+// seen holds the last answers, newest first. Such a view shows at once, while
+// the same request as always brings its new numbers. An edit empties the list,
+// because it may have changed any of them.
 import type { Stats } from "@/lib/stats"
 import type { View } from "@/lib/view"
 
 export type Loaded = { url: string; view: View; stats: Stats; at: number }
 
-export type Report =
+const seenAtMost = 10
+const seenFor = 5 * 60_000
+
+export type Report = { seen: Loaded[] } & (
   | { state: "loading"; url: string }
   | { state: "shown"; url: string; last: Loaded }
   | { state: "switching"; url: string; last: Loaded }
   | { state: "stale"; url: string; last: Loaded; message: string }
   | { state: "retrying"; url: string; last: Loaded; message: string }
   | { state: "failed"; url: string; last?: Loaded; message: string }
+)
 
 export type ReportEvent =
   | { type: "open"; url: string }
   | { type: "loaded"; result: Loaded }
   | { type: "failed"; url: string; message: string }
   | { type: "retry" }
+  | { type: "edited" }
 
 export function nextReport(now: Report, event: ReportEvent): Report {
   switch (event.type) {
     case "open": {
       const { url } = event
       if (url === now.url) return now
-      if (!("last" in now) || !now.last) return { state: "loading", url }
-      const { last } = now
-      return { state: last.url === url ? "shown" : "switching", url, last }
+      const { seen } = now
+      const known = seen.find((s) => s.url === url)
+      if (known) return { state: "shown", url, seen, last: known }
+      if (!("last" in now) || !now.last) return { state: "loading", url, seen }
+      return { state: "switching", url, seen, last: now.last }
     }
-    case "loaded":
-      return event.result.url === now.url
-        ? { state: "shown", url: now.url, last: event.result }
-        : now
+    case "loaded": {
+      const { result } = event
+      if (result.url !== now.url) return now
+      const others = now.seen.filter(
+        (s) => s.url !== result.url && s.at > result.at - seenFor
+      )
+      const seen = [result, ...others].slice(0, seenAtMost)
+      return { state: "shown", url: now.url, seen, last: result }
+    }
     case "failed": {
       const { url, message } = event
+      const { seen } = now
       if (url !== now.url) return now
       switch (now.state) {
         case "shown":
         case "stale":
         case "retrying":
-          return { state: "stale", url, last: now.last, message }
+          return { state: "stale", url, seen, last: now.last, message }
         case "loading":
-          return { state: "failed", url, message }
+          return { state: "failed", url, seen, message }
         case "switching":
         case "failed":
-          return { state: "failed", url, last: now.last, message }
+          return { state: "failed", url, seen, last: now.last, message }
       }
     }
     // eslint-disable-next-line no-fallthrough -- every case above returns
     case "retry":
       if (now.state === "stale") return { ...now, state: "retrying" }
-      if (now.state === "failed") return { state: "loading", url: now.url }
+      if (now.state === "failed")
+        return { state: "loading", url: now.url, seen: now.seen }
       return now
+    case "edited":
+      return { ...now, seen: [] }
   }
 }
 
