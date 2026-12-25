@@ -1,4 +1,11 @@
-import { useEffect, useReducer } from "react"
+import {
+  memo,
+  useEffect,
+  useMemo,
+  useReducer,
+  useState,
+  type ComponentProps,
+} from "react"
 import { PartPanel } from "@/components/breakdown"
 import { Failure } from "@/components/failure"
 import { DemoNote } from "@/components/demo-note"
@@ -103,14 +110,15 @@ function Dashboard({
   const view = useView(viewer.sites, viewer.settings.period, viewer.owner)
   const screen = view.screen
   const { report, retry } = useReport(view, onExpired)
+  // Every retry does the same, so the first one serves the whole time.
+  const [reload] = useState(() => retry)
   // A point of the chart limits the other parts to its time, with an answer of
   // their own; the summary and the chart keep the whole period.
-  const narrow: View | null = view.focus && {
-    ...view,
-    period: view.focus,
-    focus: null,
-    unit: null,
-  }
+  const narrow: View | null = useMemo(
+    () =>
+      view.focus && { ...view, period: view.focus, focus: null, unit: null },
+    [view]
+  )
   const { answer, retry: retryNarrow } = useAnswer<Stats>(
     narrow && statsURL(narrow)
   )
@@ -180,7 +188,7 @@ function Dashboard({
         >
           <Body
             report={report}
-            retry={retry}
+            retry={reload}
             focus={view.focus}
             below={below}
             owner={viewer.owner}
@@ -278,10 +286,20 @@ const clock = (at: number) =>
     minute: "2-digit",
   })
 
+// The large parts draw again only when what they show changes, not for each key
+// in the search box or while another view loads. So everything given to them
+// must keep its identity until then. at, the time of the answer, is only there
+// so that each refresh draws them again: the same numbers can show another hour
+// or day by then.
+type At = { at: number }
+const Chart = memo<ComponentProps<typeof MetricsChart> & At>(MetricsChart)
+const Part = memo<ComponentProps<typeof PartPanel> & At>(PartPanel)
+
 // view is the one the numbers were loaded for, so the words always match them.
 function Content({
   stats,
   view,
+  at,
   focus,
   below,
   owner,
@@ -294,7 +312,16 @@ function Content({
   settings: Values
   reload: () => void
 }) {
-  const props = { stats, view, owner, reload }
+  const look = useMemo(
+    () => ({
+      style: settings.chart,
+      gaps: settings.bars === "apart",
+      column: settings.column,
+      sort: settings.sort,
+    }),
+    [settings]
+  )
+  const props = { stats, view, at, owner, reload }
   const answer = below?.answer
   const data = answer && "data" in answer ? answer.data : null
   // Until the first answer for the chosen point, the parts stay, dimmed.
@@ -313,14 +340,7 @@ function Content({
       return <NoVisits view={view} />
     case "report":
       return (
-        <Look
-          value={{
-            style: settings.chart,
-            gaps: settings.bars === "apart",
-            column: settings.column,
-            sort: settings.sort,
-          }}
-        >
+        <Look value={look}>
           <div className="grid gap-12 *:min-w-0">
             <Summary
               stats={stats}
@@ -342,7 +362,7 @@ function Content({
                   >
                     {key === "chart" ? (
                       <>
-                        <MetricsChart
+                        <Chart
                           {...props}
                           focus={focus}
                           style={settings.chart}
@@ -376,7 +396,7 @@ function Content({
                           // The summary already says what the list would.
                           <ReadingCurve depth={partProps.stats.depth} />
                         ) : (
-                          <PartPanel part={key} {...partProps} />
+                          <Part part={key} {...partProps} />
                         )}
                       </div>
                     )}

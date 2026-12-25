@@ -86,6 +86,8 @@
   *::before,
   *::after {
     animation-duration: 1ms !important;
-    transition-duration: 1ms !important;
+    /* Zero: any other time makes even what has no transition change late, such
+       as the width of a chart, and the chart measures its axis before that. */
+    transition-duration: 0s !important;
   }
 }
