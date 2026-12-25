@@ -663,10 +663,13 @@ func (x *siteIndex) prepare(q Query, goals []Goal, open string) *scan {
 // have every word.
 func (c *scan) searchPages(words []string) {
 	x := c.x
+	hasAll := func(text string) bool {
+		text = fold(text)
+		return !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(text, w) })
+	}
 	match := make([]bool, len(x.pages.list))
 	for i, p := range x.pages.list {
-		text := fold(x.paths.text[p.path] + " " + x.titles.text[p.title])
-		match[i] = !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(text, w) })
+		match[i] = hasAll(x.paths.text[p.path] + " " + x.titles.text[p.title])
 	}
 	found := make([]bool, len(x.paths.text))
 	for _, g := range append(slices.Clone(x.segments), x.liveSeg) {
@@ -674,6 +677,11 @@ func (c *scan) searchPages(words []string) {
 			if match[p] && g.event[i] == 0 { // An event may have a title that no view had.
 				found[x.pages.list[p].path] = true
 			}
+		}
+	}
+	for _, p := range x.older {
+		if id, ok := x.paths.id[p.text[:p.path]]; ok && !found[id] {
+			found[id] = hasAll(p.text)
 		}
 	}
 	if c.paths == nil {

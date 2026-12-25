@@ -9,6 +9,7 @@ import (
 	"math/rand/v2"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -460,6 +461,140 @@ func TestIndexLimit(t *testing.T) {
 	}
 	if q := benchQuery(9, nil); x.covers(q) {
 		t.Error("says it has hits it left out")
+	}
+}
+
+// A search finds a page by any title it had, also by one that only hits before
+// the index have.
+func TestSearchCutIndex(t *testing.T) {
+	seed := uint64(time.Now().UnixNano())
+	t.Log("seed", seed)
+	r := rand.New(rand.NewPCG(seed, 1))
+	s, _ := testServer(t)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	pick := func(list ...string) string { return list[r.IntN(len(list))] }
+	const days = 40
+	used := map[time.Time]bool{}
+	// Titles change every eight days; some pages end, begin or come back.
+	visitor := func(at time.Time) (rows [][]driver.Value) {
+		id, where := r.Int64(), pick("CH", "DE")
+		for range 1 + r.IntN(3) {
+			at = at.Add(time.Duration(1+r.IntN(1800)) * time.Second)
+			for used[at] || at.After(now) {
+				at = at.Add(-time.Duration(1+r.IntN(1e6)) * time.Microsecond)
+			}
+			used[at] = true
+			age := int(now.Sub(at) / (8 * 24 * time.Hour))
+			e := Event{TS: at, Site: "example.com", Visitor: id, ViewID: fmt.Sprintf("%024x", r.Uint64()), Country: where,
+				Path: pick("/", "/a", "/Zürich", "/shop/x", fmt.Sprint("/only", age))}
+			e.Title = pick("", fmt.Sprintf("Era%d of %s", age, e.Path), fmt.Sprintf("Café era%d", age))
+			if r.IntN(6) == 0 { // Its title is not one of the page.
+				e.Name, e.Title = "signup", fmt.Sprintf("Event%d", age)
+			}
+			rows = append(rows, e.row())
+		}
+		return rows
+	}
+	var rows [][]driver.Value
+	for range 2500 {
+		rows = append(rows, visitor(now.Add(-time.Duration(r.Int64N(int64(days*24*time.Hour)))))...)
+	}
+	if err := s.Append("events", rows); err != nil {
+		t.Fatal(err)
+	}
+	s.index.maxRows = len(rows) / 2
+	cut := func() *siteIndex {
+		t.Helper()
+		x := s.indexOf(t.Context(), "example.com")
+		if x == nil || x.from == math.MinInt64 || x.older == nil {
+			t.Fatal("the index has all hits, or no older titles")
+		}
+		return x
+	}
+	x := cut()
+	ask := func(search string) Query {
+		q := lastDays(1 + r.IntN(8))
+		q.Search = search
+		return q
+	}
+	random := func() {
+		t.Helper()
+		words := []string{pick("era", "EVENT", "cafe", "of", "/", "only", "shop", "zurich") + pick("", fmt.Sprint(r.IntN(6))), pick("", "", "a", "/shop", "zürich era")}
+		q := ask(strings.Join(words, " "))
+		if r.IntN(4) == 0 {
+			q.Filters["country"] = "CH"
+		}
+		if r.IntN(4) == 0 {
+			q.Filters[pick("page", "entry")] = pick("/a", "/shop/x")
+		}
+		agree(t, s, q)
+	}
+	for range 30 {
+		random()
+	}
+	views := func(search string) int {
+		t.Helper()
+		q := ask(search)
+		agree(t, s, q)
+		st, err := s.Stats(t.Context(), q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st.Totals.Views
+	}
+	if views("era4 /shop/x") == 0 || views("era0 /shop/x") == 0 {
+		t.Error("a page is not found by an earlier or its newest title")
+	}
+	if views("event4") != 0 {
+		t.Error("an earlier event's title finds a page")
+	}
+	if views("only4") != 0 {
+		t.Error("a page without hits is found")
+	}
+	// An address that the index did not know when it was built.
+	add(t, s, Event{TS: now, Visitor: 1, Path: "/only4", Title: "New"})
+	if n := views("era4 only4"); n != 1 {
+		t.Errorf("%d views of an address that came back, want 1", n)
+	}
+	for range 10 {
+		if err := s.Append("events", visitor(now.Add(-time.Duration(r.Int64N(int64(2*time.Hour)))))); err != nil {
+			t.Fatal(err)
+		}
+		random()
+	}
+	if cut() != x {
+		t.Error("a new index was built")
+	}
+
+	// Titles of hits that are gone find nothing, also if their page comes back.
+	for _, c := range []struct {
+		change func() (int64, error)
+		search string
+	}{
+		{func() (int64, error) { return s.DeletePage(t.Context(), "example.com", "/Zürich") }, "era4 zurich"},
+		{func() (int64, error) { return s.MergePage(t.Context(), "example.com", "/a", "/shop/x") }, "era4 of /a"},
+		{func() (int64, error) {
+			n, _, err := s.DeleteBefore(t.Context(), now.AddDate(0, 0, -30))
+			return n, err
+		}, "era4 /shop/x"},
+	} {
+		if views(c.search) == 0 {
+			t.Errorf("%q finds nothing before the change", c.search)
+		}
+		if n, err := c.change(); err != nil || n == 0 {
+			t.Fatal(n, err)
+		}
+		add(t, s, Event{TS: now, Visitor: 1, Path: "/Zürich", Title: "New"}, Event{TS: now, Visitor: 1, Path: "/a", Title: "New"})
+		cut()
+		if n := views(c.search); n != 0 {
+			t.Errorf("%q finds %d views of titles that are gone", c.search, n)
+		}
+		for range 5 {
+			random()
+		}
+	}
+	if views("era3 /shop/x") == 0 {
+		t.Error("an earlier title that is left finds nothing")
 	}
 }
 

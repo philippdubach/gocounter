@@ -10,6 +10,7 @@ import (
 	"errors"
 	"log/slog"
 	"math"
+	"math/rand/v2"
 	"runtime/debug"
 	"slices"
 	"strconv"
@@ -51,6 +52,9 @@ const (
 	maxTexts  = 128 << 20
 	minTexts  = 32 << 20 // Of a site, whatever the others have.
 	maxQueued = 128 << 20
+	// Of a site's texts, an eighth at most may be titles from before the index.
+	olderShare = 8
+	olderSize  = 40 // Of an olderPage, besides its letters.
 	// Any site's newest hits, this many, have fewer bytes than minTexts.
 	minIndexed = 500
 )
@@ -260,6 +264,16 @@ type dictionary struct {
 	origins                                                           tuples[originKey]
 	events                                                            tuples[eventKey]
 	profiles                                                          tuples[profileKey]
+
+	// What a search needs of the hits that are only in the database.
+	older      []olderPage // If nil, SQL answers searches.
+	olderBytes int
+}
+
+// olderPage is an address with a title that it last had before the index begins.
+type olderPage struct {
+	text string // The address, a space and the title.
+	path int32  // Bytes of the address.
 }
 
 type queued struct {
@@ -291,7 +305,7 @@ func (x *dictionary) all() []**words {
 
 // weight is about how many bytes the texts take.
 func (x *dictionary) weight() int {
-	n := 48*len(x.pages.list) + 64*len(x.origins.list) + 32*len(x.events.list) + 112*len(x.profiles.list) + 32*len(x.pairsOf) + 4*x.inPairsOf + 4*len(x.nameOf)
+	n := 48*len(x.pages.list) + 64*len(x.origins.list) + 32*len(x.events.list) + 112*len(x.profiles.list) + 32*len(x.pairsOf) + 4*x.inPairsOf + 4*len(x.nameOf) + x.olderBytes
 	for _, w := range x.all() {
 		n += (*w).bytes
 	}
@@ -351,11 +365,11 @@ type indexes struct {
 	sites map[string]*siteSlot
 	jobs  sync.WaitGroup // Builds; the database closes after them.
 
-	maxTexts, minTexts, maxQueued int // Bytes; other values are for tests.
+	maxRows, maxTexts, minTexts, maxQueued int // Hits, then bytes; other values are for tests.
 }
 
 func newIndexes() indexes {
-	return indexes{sites: map[string]*siteSlot{}, maxTexts: maxTexts, minTexts: minTexts, maxQueued: maxQueued}
+	return indexes{sites: map[string]*siteSlot{}, maxRows: maxIndexed, maxTexts: maxTexts, minTexts: minTexts, maxQueued: maxQueued}
 }
 
 type siteSlot struct {
@@ -527,7 +541,7 @@ func (s *Store) build(site string, slot *siteSlot) <-chan struct{} {
 			o.ready.mu.RUnlock()
 		}
 	}
-	x.maxRows, x.maxTexts = max(maxIndexed-otherRows, buildAtOnce), max(xs.maxTexts-otherTexts, xs.minTexts)
+	x.maxRows, x.maxTexts = max(xs.maxRows-otherRows, min(xs.maxRows, buildAtOnce)), max(xs.maxTexts-otherTexts, xs.minTexts)
 	conn, err := s.db.Conn(s.ctx)
 	var tx *sql.Tx
 	if err == nil {
@@ -551,6 +565,11 @@ func (s *Store) build(site string, slot *siteSlot) <-chan struct{} {
 		}
 		if tx != nil {
 			tx.Rollback()
+		}
+		if err == nil && x.from != math.MinInt64 { // After tx, whose tables take memory.
+			if err := x.readOlder(ctx, conn); err != nil && ctx.Err() == nil {
+				slog.Error("titles from before the index", "site", site, "err", err)
+			}
 		}
 		if conn != nil {
 			conn.Close()
@@ -735,6 +754,55 @@ func (x *siteIndex) read(ctx context.Context, conn *sql.Conn, tx *sql.Tx, limit 
 
 	// Measurements can be saved just before their view.
 	return x.readEarly(ctx, tx)
+}
+
+// The addresses and titles of views from before the index, or an even share of them.
+var olderViews = ` from (select path, title from events
+	where site = ? and name = '' and ts < ? and hash(?, path, title) % ? = 0 group by path, title)`
+
+// readOlder reads all of them, if there is room, because a search finds a page by
+// any title it had. Without them the index is as good for everything else. Hits
+// saved since the index was read do not matter: they wait in its queue, and any
+// other change ends the build.
+func (x *siteIndex) readOlder(ctx context.Context, conn *sql.Conn) error {
+	room, before := min(x.maxTexts-x.weight(), x.maxTexts/olderShare), time.UnixMicro(x.from).UTC()
+	// Strangers may have sent far more titles than there is room for. A share of
+	// them tells, without DuckDB copying them all; it hangs on a secret number, so
+	// nobody can keep theirs out. Then all are counted, because the rows of an
+	// answer are not part of DuckDB's own limit.
+	secret, n, bytes := rand.Int64(), 0, 0
+	for _, share := range []int{64, 1} {
+		err := conn.QueryRowContext(ctx, `select count(*), coalesce(sum(strlen(path) + 1 + strlen(title) + ?), 0)::bigint`+olderViews,
+			olderSize, x.site, before, secret, share).Scan(&n, &bytes)
+		if err != nil {
+			return err
+		}
+		if share > 1 {
+			bytes *= share / 2 // A share is not exact, so it may promise twice the room.
+		}
+		if bytes > room {
+			slog.Warn("a site had too many titles to keep them in memory; searches of it stay slow", "site", x.site, "titles", n*share)
+			return nil
+		}
+	}
+	rows, err := conn.QueryContext(ctx, `select path || ' ' || title, strlen(path)::integer`+olderViews, x.site, before, secret, 1)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	older := make([]olderPage, 0, n)
+	for rows.Next() {
+		var p olderPage
+		if err := rows.Scan(&p.text, &p.path); err != nil {
+			return err
+		}
+		older = append(older, p)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	x.older, x.olderBytes = older, bytes
+	return nil
 }
 
 func (x *siteIndex) readEarly(ctx context.Context, tx *sql.Tx) error {
@@ -973,7 +1041,7 @@ func (x *siteIndex) measureLate(late map[uint64]measurement) {
 
 // covers tells whether the index has all hits a query needs.
 func (x *siteIndex) covers(q Query) bool {
-	return x.from == math.MinInt64 || q.PrevStart.UnixMicro() >= x.from && q.Search == "" // Titles of any time count.
+	return x.from == math.MinInt64 || q.PrevStart.UnixMicro() >= x.from && (q.Search == "" || x.older != nil) // Titles of any time count.
 }
 
 // Warm builds the indexes before anyone asks, one after another. Someone may

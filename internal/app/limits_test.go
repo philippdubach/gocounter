@@ -77,6 +77,117 @@ func TestIndexOfMuchText(t *testing.T) {
 	}
 }
 
+// Titles from before the index are kept for searches, but not any number of them.
+func TestOlderTitlesAreBounded(t *testing.T) {
+	s, _ := testServer(t)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	const old, recent = 4000, 1000
+	var rows [][]driver.Value
+	for i := range old + recent {
+		at, path, title := now.AddDate(0, 0, -30).Add(time.Duration(i)*time.Second), "/a", fmt.Sprintf("Old %d", i)
+		if i >= old {
+			at, title = now.Add(time.Duration(i-old-recent)*4*time.Minute), "New" // In 67 hours.
+		}
+		rows = append(rows, Event{TS: at, Site: "example.com", Visitor: int64(i + 1), ViewID: fmt.Sprintf("%024x", i+1), Path: path, Title: title}.row())
+	}
+	if err := s.Append("events", rows); err != nil {
+		t.Fatal(err)
+	}
+	found := lastDays(1)
+	found.Search = "old 77"
+	size := 0
+	for _, row := range rows[:old] {
+		size += len(row[5].(string)) + 1 + len(row[6].(string)) + olderSize
+	}
+	s.index.maxRows = recent
+	check := func(texts, kept int) *siteIndex {
+		t.Helper()
+		s.index.maxTexts, s.index.minTexts = texts, texts
+		s.index.feed.Lock()
+		s.index.forget()
+		s.index.feed.Unlock()
+		x := s.indexOf(t.Context(), "example.com")
+		if x == nil || x.rows != recent || x.weight() > texts {
+			t.Fatal("no index of the newest hits within the limit")
+		}
+		if len(x.older) != kept || x.covers(found) != (kept > 0) {
+			t.Errorf("%d older titles, searches %t, want %d", len(x.older), x.covers(found), kept)
+		}
+		agree(t, s, lastDays(1)) // Other views do not need them.
+		if st, err := s.Stats(t.Context(), found); err != nil || st.Totals.Views < 340 {
+			t.Errorf("%+v %v", st, err)
+		}
+		return x
+	}
+	x := check(olderShare*size, old)
+	if x.olderBytes != size || x.weight() < size {
+		t.Errorf("%d bytes of %d weigh %d", size, x.olderBytes, x.weight())
+	}
+	agree(t, s, found)
+	check(olderShare*(size-1), 0)
+
+	check(size/20, 0) // Far too many, which a share of them tells.
+
+	// Room for this share is not enough if the index itself has filled the rest.
+	conn, err := s.db.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	x = newSiteIndex("example.com")
+	x.from, x.maxTexts = now.AddDate(0, 0, -20).UnixMicro(), olderShare*size
+	x.titles.add(strings.Repeat("x", x.maxTexts-size))
+	if err := x.readOlder(t.Context(), conn); err != nil || x.older != nil {
+		t.Errorf("%d older titles without room, %v", len(x.older), err)
+	}
+}
+
+// If the database fails to read them, the index is as good for all other views.
+func TestOlderTitlesFail(t *testing.T) {
+	defer func(was string) { olderViews = was }(olderViews)
+	olderViews = " from nothing where ? = ? or ? = ?"
+	s, _ := testServer(t)
+	now := time.Now().UTC()
+	add(t, s, Event{TS: now.AddDate(0, 0, -30), Visitor: 1, Path: "/a", Title: "Old"},
+		Event{TS: now.AddDate(0, 0, -3), Visitor: 2, Path: "/a", Title: "New"}, Event{TS: now, Visitor: 3, Path: "/a", Title: "New"})
+	s.index.maxRows = 2
+	agree(t, s, lastDays(1))
+	q := lastDays(1)
+	q.Search = "old"
+	if s.indexOf(t.Context(), "example.com").covers(q) {
+		t.Error("the index answers a search without all titles")
+	}
+	if st, err := s.Stats(t.Context(), q); err != nil || st.Totals.Views != 1 {
+		t.Errorf("%+v %v", st, err)
+	}
+}
+
+// With half the hits, more titles are older.
+func TestOlderTitlesOfHalf(t *testing.T) {
+	s, _ := testServer(t)
+	s.index.maxRows, s.index.maxTexts, s.index.minTexts = 1500, 4<<20, 4<<20
+	rows := wordy(0, 1500)
+	for i, row := range rows { // Each address also has a hit a year ago, with another title.
+		at, visitor := row[0].(time.Time).AddDate(-1, 0, 0), int64(10000+i)
+		rows = append(rows, Event{TS: at, Site: "example.com", Visitor: visitor, ViewID: fmt.Sprintf("%024x", visitor), Path: fmt.Sprint("/", i%50), Title: fmt.Sprint("Year ", i%50)}.row())
+	}
+	for i := range 50 {
+		rows = append(rows, Event{TS: time.Now().UTC().Add(-time.Duration(i+1) * time.Minute), Site: "example.com", Visitor: int64(20000 + i), ViewID: fmt.Sprintf("%024x", 20000+i), Path: fmt.Sprint("/", i), Title: "Now"}.row())
+	}
+	if err := s.Append("events", rows); err != nil {
+		t.Fatal(err)
+	}
+	if x := s.indexOf(t.Context(), "example.com"); x == nil || x.rows != 750 || x.older == nil {
+		t.Fatalf("%+v, want half of 1500 hits and their titles", x)
+	}
+	q := lastDays(5)
+	q.Search = "year 7"
+	agree(t, s, q)
+	if st, err := s.Stats(t.Context(), q); err != nil || st.Totals.Views != 5 { // /7, /17 and so on.
+		t.Errorf("%+v %v", st, err)
+	}
+}
+
 // moved lets all hits happen now.
 func moved(rows [][]driver.Value) [][]driver.Value {
 	now := time.Now().UTC().Truncate(time.Microsecond)
