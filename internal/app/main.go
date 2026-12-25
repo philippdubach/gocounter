@@ -8,7 +8,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io/fs"
 	"log"
 	"log/slog"
 	"net"
@@ -331,10 +330,6 @@ func splitHosts(list string) (hosts []string) {
 }
 
 func (a *App) routes(ingest *Ingest) http.Handler {
-	web, err := fs.Sub(webFiles, "web")
-	if err != nil {
-		panic(err)
-	}
 	mux := http.NewServeMux()
 	mux.Handle("POST /api/event", ingest)
 	mux.HandleFunc("GET /pixel.gif", ingest.Pixel)
@@ -376,7 +371,7 @@ func (a *App) routes(ingest *Ingest) http.Handler {
 	mux.HandleFunc("GET /api/page", a.auth.Require(a.handlePage))
 	mux.HandleFunc("POST /api/page/delete", a.auth.Require(a.handleDeletePage))
 	mux.HandleFunc("POST /api/page/merge", a.auth.Require(a.handleMergePage))
-	mux.Handle("GET /", staticHandler(web))
+	mux.Handle("GET /", static())
 
 	// The cookie is not sent from other sites, but browsers count all hosts of a
 	// domain as one site: blog.example.com could write to stats.example.com.

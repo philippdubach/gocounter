@@ -8,7 +8,18 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"sync"
 )
+
+// static serves the files in web. It is made once, because the tests start a
+// server each, and compressing the files took longer than the rest of its start.
+var static = sync.OnceValue(func() http.Handler {
+	web, err := fs.Sub(webFiles, "web")
+	if err != nil {
+		panic(err)
+	}
+	return staticHandler(web)
+})
 
 // staticHandler serves the built dashboard and the tracking script. Scripts and
 // styles are compressed once, at the start.
