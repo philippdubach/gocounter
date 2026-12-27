@@ -54,7 +54,7 @@ import {
   comparedWith,
   count,
   metrics,
-  pointLabel,
+  pointLabels,
   pointPeriod,
   periodKey,
   pointsOf,
@@ -135,6 +135,8 @@ export function MetricsChart({
   }
   const tick = counts ? compact : metric.format
 
+  const shortLabel = pointLabels(unit, false)
+  const longLabel = pointLabels(unit, true)
   const points = pointsOf(stats, key)
   const measured = points.filter((p) => p.value !== null)
   const hasMeasured = measured.length > 0
@@ -301,10 +303,10 @@ export function MetricsChart({
                           className="rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 aria-pressed:font-semibold"
                           onClick={() => choose(p.start)}
                         >
-                          {pointLabel(p.start, unit, true)}
+                          {longLabel(p.start)}
                         </button>
                       ) : (
-                        pointLabel(p.start, unit, true)
+                        longLabel(p.start)
                       )}
                     </TableCell>
                     <TableCell className="px-0 py-1.5 text-end tabular-nums">
@@ -365,7 +367,7 @@ export function MetricsChart({
                 tickMargin={10}
                 minTickGap={40}
                 interval="equidistantPreserveStart"
-                tickFormatter={(s: string) => pointLabel(s, unit, false)}
+                tickFormatter={shortLabel}
               />
               <YAxis
                 width="auto"
@@ -427,7 +429,7 @@ export function MetricsChart({
                       const { start } = p[0].payload
                       return (
                         <>
-                          {pointLabel(start, unit, true)}
+                          {longLabel(start)}
                           {marks.get(start)?.map((text, i) => (
                             <p key={i} className="max-w-56 text-pretty">
                               {text}

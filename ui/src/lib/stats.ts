@@ -668,10 +668,6 @@ const hourAt = (day: string, hour: number) => {
   return d
 }
 
-// For the axis, where the times line up.
-const clock = (d: Date) =>
-  d.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })
-
 // For a sentence.
 const time = (d: Date) =>
   d.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" })
@@ -928,43 +924,33 @@ export function unitsFor(
   })
 }
 
-export function pointLabel(start: string, unit: Unit, long: boolean) {
-  const d = new Date(start)
+// Names points of a chart. A formatter takes far longer to make than to use, so
+// a drawing asks for one function and names all its points with it. It is not
+// kept any longer, because it would miss a change of the time zone.
+export function pointLabels(unit: Unit, long: boolean) {
   const month = long ? "long" : "short"
-  switch (unit) {
-    case "minute":
-      return clock(d)
-    case "hour":
-      return d.toLocaleString(locale, {
-        hour: "2-digit",
-        minute: "2-digit",
-        ...(long && { weekday: "long" }),
-      })
-    case "day":
-      return d.toLocaleDateString(locale, {
-        day: "numeric",
-        month,
-        ...(long && { weekday: "long" }),
-      })
-    case "week": {
-      const s = d.toLocaleDateString(locale, { day: "numeric", month })
-      return long
-        ? t(
-            {
-              id: "stats.week",
-              defaultMessage: "Week of {day}",
-              description:
-                "Tooltip of a point in a chart by weeks. day is the first day of the week, such as “3 May”.",
-            },
-            { day: s }
-          )
-        : s
-    }
-    case "month":
-      return d.toLocaleDateString(locale, {
-        month,
-        year: long ? "numeric" : "2-digit",
-      })
+  const weekday = long ? "long" : undefined
+  const forms: Record<Unit, Intl.DateTimeFormatOptions> = {
+    minute: { hour: "2-digit", minute: "2-digit" },
+    hour: { hour: "2-digit", minute: "2-digit", weekday },
+    day: { day: "numeric", month, weekday },
+    week: { day: "numeric", month },
+    month: { month, year: long ? "numeric" : "2-digit" },
+  }
+  const form = new Intl.DateTimeFormat(locale, forms[unit])
+  return (start: string) => {
+    const day = form.format(new Date(start))
+    return unit === "week" && long
+      ? t(
+          {
+            id: "stats.week",
+            defaultMessage: "Week of {day}",
+            description:
+              "Tooltip of a point in a chart by weeks. day is the first day of the week, such as “3 May”.",
+          },
+          { day }
+        )
+      : day
   }
 }
 

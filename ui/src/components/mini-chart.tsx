@@ -7,7 +7,7 @@ import {
 } from "@/components/ui/chart"
 import { Look } from "@/lib/look"
 import { t } from "@/lib/i18n"
-import { metrics, pointLabel, pointsOf, type Stats } from "@/lib/stats"
+import { metrics, pointLabels, pointsOf, type Stats } from "@/lib/stats"
 
 // Visitors over the period, small: under an opened page or source. It is drawn
 // like the main chart, without a scale; a point tells its number.
@@ -16,6 +16,8 @@ export function MiniChart({ stats }: { stats: Stats }) {
   const { unit } = stats
   const metric = metrics[0]
   const points = pointsOf(stats, metric.key)
+  const shortLabel = pointLabels(unit, false)
+  const longLabel = pointLabels(unit, true)
   const measured = points.filter((p) => p.value !== null)
   if (points.length < 2) return null
   const bars = style === "bars"
@@ -48,7 +50,7 @@ export function MiniChart({ stats }: { stats: Stats }) {
           tickMargin={6}
           minTickGap={40}
           interval="equidistantPreserveStart"
-          tickFormatter={(s: string) => pointLabel(s, unit, false)}
+          tickFormatter={shortLabel}
         />
         <YAxis hide allowDecimals={false} />
         <ChartTooltip
@@ -82,9 +84,7 @@ export function MiniChart({ stats }: { stats: Stats }) {
                   )}
                 </span>
               )}
-              labelFormatter={(_, p) =>
-                pointLabel(p[0].payload.start, unit, true)
-              }
+              labelFormatter={(_, p) => longLabel(p[0].payload.start)}
             />
           }
         />

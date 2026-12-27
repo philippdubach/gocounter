@@ -2,14 +2,20 @@ import { useState, type ReactNode } from "react"
 import { t } from "@/lib/i18n"
 import { locale } from "@/lib/stats"
 
+// Made once, because a formatter takes far longer to make than to use. These
+// names are the same in every time zone, so UTC does for all.
+const formatter = (options: Intl.DateTimeFormatOptions) =>
+  new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" })
+const days = {
+  short: formatter({ weekday: "short" }),
+  long: formatter({ weekday: "long" }),
+}
+const time = formatter({ hour: "2-digit", minute: "2-digit" })
+
 // 5 January 2026 was a Monday.
 const day = (n: number, weekday: "short" | "long") =>
-  new Date(2026, 0, 5 + n).toLocaleDateString(locale, { weekday })
-const clock = (hour: number) =>
-  new Date(2026, 0, 5, hour).toLocaleTimeString(locale, {
-    hour: "2-digit",
-    minute: "2-digit",
-  })
+  days[weekday].format(Date.UTC(2026, 0, 5 + n))
+const clock = (hour: number) => time.format(Date.UTC(2026, 0, 5, hour))
 const views = (n: number) =>
   t(
     {
