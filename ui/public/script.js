@@ -77,7 +77,9 @@
 
 	const send = data => {
 		const body = JSON.stringify({s: site, v: view, ...data})
-		if (!navigator.sendBeacon?.(endpoint, body))
+		let queued = false
+		try { queued = navigator.sendBeacon?.(endpoint, body) } catch {} // An extension may have replaced it.
+		if (!queued)
 			fetch(endpoint, {method: 'POST', body, keepalive: true, mode: 'no-cors'}).catch(() => {})
 	}
 
@@ -249,12 +251,15 @@
 	}
 	for (const name of ['pushState', 'replaceState']) {
 		const original = history[name]
-		history[name] = function () {
-			measure()
-			const result = original.apply(this, arguments)
-			move()
-			return result
-		}
+		// An extension may have locked it. Then moves within an app are not seen, but the page is.
+		try {
+			history[name] = function () {
+				measure()
+				const result = original.apply(this, arguments)
+				move()
+				return result
+			}
+		} catch {}
 	}
 	addEventListener('popstate', move)
 
@@ -298,7 +303,8 @@
 	// browser's speed records are watched, which it keeps anyway.
 	const person = ['pointerdown', 'pointermove', 'keydown', 'touchstart', 'wheel', 'scroll']
 	const begin = () => {
-		watch()
+		// Where an extension or a setting took the speed records away, the view still counts.
+		try { watch() } catch { timing = 'off' }
 		if (script.dataset.wait !== 'person') return count()
 		const first = () => {
 			person.forEach(type => removeEventListener(type, first, true))

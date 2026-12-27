@@ -621,6 +621,34 @@ test("a browser that a program drives sends nothing", () => {
   }
 })
 
+// Extensions lock, replace or remove what the script uses. The view must count all
+// the same: whoever has such an extension would be missing on every visit.
+test("counts the view when an extension changed the browser", () => {
+  const broken = `() => { throw new Error("changed") }`
+  for (const before of [
+    `Object.freeze(history)`,
+    `Object.defineProperty(history, "pushState", { value() {}, writable: false })`,
+    `performance.getEntriesByType = ${broken}`,
+    `performance.getEntriesByType = () => undefined`,
+    `delete window.PerformanceObserver`,
+    `Object.defineProperty(window, "localStorage", { get: ${broken} })`,
+  ]) {
+    const b = new Browser({ before })
+    b.wait(5000)
+    b.hide()
+    assert.deepEqual(b.log(), ["view /a", "engage 5s 50%"], before)
+  }
+  for (const before of [
+    `navigator.sendBeacon = ${broken}`,
+    `navigator.sendBeacon = () => false`,
+    `delete navigator.sendBeacon`,
+  ]) {
+    const b = new Browser({ before })
+    assert.deepEqual(b.sent, [], before)
+    assert.deepEqual(b.fetches, ["https://stats.example.com/api/event"], before)
+  }
+})
+
 // Readers may post HTML without scripts. An element with a name or an id becomes
 // a property of document and window, in place of what the browser has there.
 test("elements that readers post change nothing", () => {
