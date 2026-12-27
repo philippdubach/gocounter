@@ -13,6 +13,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { t } from "@/lib/i18n"
+import { goodLCP, slowestPages } from "@/lib/slowest"
 import { locale, type Pace, type Stats } from "@/lib/stats"
 import type { View } from "@/lib/view"
 
@@ -33,8 +34,6 @@ const shift = new Intl.NumberFormat(locale, {
 })
 const time = (ms: number) =>
   ms < 1000 ? milliseconds.format(ms) : seconds.format(ms / 1000)
-
-const goodLCP = 2500
 
 // The limits are those of web.dev/articles/vitals.
 const measures: {
@@ -201,10 +200,7 @@ export function Speed({ stats, view }: { stats: Stats; view: View }) {
       </p>
     )
   }
-  const slow = breakdowns.page
-    .filter((r) => r.lcp !== undefined && r.lcp > goodLCP)
-    .sort((a, b) => b.lcp! - a.lcp!)
-    .slice(0, 4)
+  const slow = slowestPages(breakdowns.page)
   return (
     <>
       <Table>
@@ -275,7 +271,19 @@ export function Speed({ stats, view }: { stats: Stats; view: View }) {
                   className="flex h-8 w-full cursor-pointer items-center gap-4 rounded-md px-2 text-start text-sm outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
                 >
                   <span className="truncate">{r.title || r.value}</span>
-                  <span className="ms-auto shrink-0 tabular-nums">
+                  <span className="ms-auto shrink-0 text-xs text-muted-foreground tabular-nums">
+                    {t(
+                      {
+                        id: "speed.pageViews",
+                        defaultMessage:
+                          "{views, plural, one {# view} other {# views}}",
+                        description:
+                          "Next to the time of a page under “Slowest pages”: how many views of the page the time was measured in, such as 1,204. Keep it short.",
+                      },
+                      { views: r.lcpViews! }
+                    )}
+                  </span>
+                  <span className="shrink-0 tabular-nums">
                     <Rated v={r.lcp!} m={measures[0]} />
                   </span>
                 </button>

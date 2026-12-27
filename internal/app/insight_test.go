@@ -208,8 +208,11 @@ func TestSpeedAndDepth(t *testing.T) {
 	if st.PrevPace.Views != 0 || st.PrevPace.LCP != nil || st.Depth != nil {
 		t.Error("there is nothing to compare with, and no page open")
 	}
-	if r := row(st, "page", "/slow"); r.LCP == nil || *r.LCP != 4000 {
+	if r := row(st, "page", "/slow"); r.LCP == nil || *r.LCP != 4000 || r.LCPViews != 1 {
 		t.Errorf("slow page: %+v", r)
+	}
+	if r := row(st, "page", "/fast"); r.LCPViews != 3 {
+		t.Errorf("a view measured twice counts once: %+v", r)
 	}
 	st = stats(t, s, map[string]string{"page": "/fast"})
 	share := map[int]float64{}

@@ -849,6 +849,7 @@ func (x *siteIndex) stats(ctx context.Context, q Query, st *Stats) error {
 		id := x.paths.id[r.Value]
 		r.Title, r.Views = x.titles.text[t.title[id]], int(t.pageViews[id])
 		r.LCP, scratch = t.pageLCP[id].quantile(0.75, scratch)
+		r.LCPViews = t.pageLCP[id].n
 	}
 	put("ref", t.ref, x.refs, false)
 	put("event", t.event, x.names, false)

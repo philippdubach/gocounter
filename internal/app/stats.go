@@ -72,7 +72,8 @@ type Row struct {
 	Finished *float64 `json:"finished,omitempty"`
 	// How many of the visitors reached the goal that day.
 	Converted int      `json:"converted,omitempty"`
-	LCP       *float64 `json:"lcp,omitempty"` // Only for pages.
+	LCP       *float64 `json:"lcp,omitempty"`      // Only for pages.
+	LCPViews  int      `json:"lcpViews,omitempty"` // Views that the LCP is of; about, if there are very many.
 }
 
 // Pace is how fast pages were for three of four views, or better.
@@ -599,6 +600,11 @@ func (s *Store) statsSQL(ctx context.Context, q Query) (*Stats, error) {
 		if st.Breakdowns[name], err = breakdown(ctx, conn, name, sql, args); err != nil {
 			return nil, fmt.Errorf("breakdown %s: %w", name, err)
 		}
+		if name == "page" {
+			for i := range st.Breakdowns[name] {
+				st.Breakdowns[name][i].LCPViews *= every
+			}
+		}
 	}
 	if err := fieldRows(ctx, conn, st, hits, hitArgs); err != nil {
 		return nil, fmt.Errorf("fields: %w", err)
@@ -655,13 +661,13 @@ func fieldRows(ctx context.Context, conn *sql.Conn, st *Stats, hits string, hitA
 const countVisitors = `count(*) filter (where cur) as visitors, count(*) filter (where not cur) as previous`
 
 const pagesSQL = `
-	select value, visitors, previous, seconds, finished, title, views, lcp from (
+	select value, visitors, previous, seconds, finished, title, views, lcp, coalesce(measured, 0) from (
 		select path, ` + countVisitors + `, sum(n) filter (where cur) as views
 		from (select path, visitor, cur, count(*) as n from temp.fact where is_view group by all) group by path
 	) left join (
 		select path, ` + readingSQL + ` from temp.reading where cur group by path
 	) using (path) left join (
-		select path, quantile_cont(lcp, 0.75) as lcp from temp.pace where cur group by path
+		select path, quantile_cont(lcp, 0.75) as lcp, count(lcp) as measured from temp.pace where cur group by path
 	) using (path)`
 
 func totals(ctx context.Context, conn *sql.Conn, st *Stats) error {
@@ -982,7 +988,7 @@ func rowLimit(name string) int {
 
 // breakdown runs a query that returns value, visitors and previous; for pages
 // and where visits came from also seconds and finished; and for pages also
-// title, views and lcp. Pages are those with the most visitors and those with
+// title, views, lcp and its views. Pages are those with the most visitors and those with
 // the most views, so that the dashboard can sort them by either.
 func breakdown(ctx context.Context, conn *sql.Conn, name string, query string, args []any) ([]Row, error) {
 	limit := strconv.Itoa(rowLimit(name))
@@ -1002,7 +1008,7 @@ func breakdown(ctx context.Context, conn *sql.Conn, name string, query string, a
 		dest := []any{&r.Value, &r.Visitors, &r.Previous}
 		switch name {
 		case "page":
-			dest = append(dest, &r.Seconds, &r.Finished, &r.Title, &r.Views, &r.LCP)
+			dest = append(dest, &r.Seconds, &r.Finished, &r.Title, &r.Views, &r.LCP, &r.LCPViews)
 		case "channel", "source", "campaign":
 			dest = append(dest, &r.Seconds, &r.Finished)
 		}

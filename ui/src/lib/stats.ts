@@ -18,6 +18,7 @@ export type Row = {
   finished?: number
   converted?: number
   lcp?: number
+  lcpViews?: number // Views that lcp is of.
 }
 export type Goal = {
   id: string

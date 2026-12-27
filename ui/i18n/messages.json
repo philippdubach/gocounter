@@ -1667,6 +1667,10 @@
     "defaultMessage": "This period",
     "description": "Column head in the table of page speed: values in the chosen period."
   },
+  "speed.pageViews": {
+    "defaultMessage": "{views, plural, one {# view} other {# views}}",
+    "description": "Next to the time of a page under “Slowest pages”: how many views of the page the time was measured in, such as 1,204. Keep it short."
+  },
   "speed.poor": {
     "defaultMessage": "Poor",
     "description": "Rating of a page speed measure, read by screen readers next to a red icon."

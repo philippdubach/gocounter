@@ -416,6 +416,7 @@
   "speed.measuredIn": "基于 {views, plural, other {# 次浏览}}的测量。",
   "speed.nothing": "此时间段内没有测量数据。跟踪脚本会自动测量速度；导入的访问没有速度数据。",
   "speed.now": "本期",
+  "speed.pageViews": "{views, plural, other {# 次浏览}}",
   "speed.poor": "较差",
   "speed.quartile": "3/4 的浏览不超过",
   "speed.slowest": "最慢的页面",

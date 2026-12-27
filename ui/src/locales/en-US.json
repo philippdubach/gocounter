@@ -416,6 +416,7 @@
   "speed.measuredIn": "Measured in {views, plural, one {# view} other {# views}}.",
   "speed.nothing": "Nothing measured in this period. The tracking script measures speed by itself; imported visits have none.",
   "speed.now": "This period",
+  "speed.pageViews": "{views, plural, one {# view} other {# views}}",
   "speed.poor": "Poor",
   "speed.quartile": "For 3 of 4 views",
   "speed.slowest": "Slowest pages",

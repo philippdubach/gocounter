@@ -416,6 +416,7 @@
   "speed.measuredIn": "Diukur dari {views, plural, other {# tayangan}}.",
   "speed.nothing": "Tidak ada yang diukur dalam periode ini. Skrip pelacak mengukur kecepatan dengan sendirinya; kunjungan hasil impor tidak punya data ini.",
   "speed.now": "Periode ini",
+  "speed.pageViews": "{views, plural, other {# tayangan}}",
   "speed.poor": "Buruk",
   "speed.quartile": "Untuk 3 dari 4 tayangan",
   "speed.slowest": "Halaman paling lambat",

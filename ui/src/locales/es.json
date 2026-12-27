@@ -416,6 +416,7 @@
   "speed.measuredIn": "Medido en {views, plural, one {# vista} other {# vistas}}.",
   "speed.nothing": "No hay mediciones en este periodo. El script de seguimiento mide la velocidad por sí solo; las visitas importadas no la incluyen.",
   "speed.now": "Este periodo",
+  "speed.pageViews": "{views, plural, one {# vista} other {# vistas}}",
   "speed.poor": "Deficiente",
   "speed.quartile": "En 3 de cada 4 vistas",
   "speed.slowest": "Páginas más lentas",

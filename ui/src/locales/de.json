@@ -416,6 +416,7 @@
   "speed.measuredIn": "Gemessen bei {views, plural, one {# Aufruf} other {# Aufrufen}}.",
   "speed.nothing": "In diesem Zeitraum nichts gemessen. Das Tracking-Skript misst die Geschwindigkeit selbst; importierte Besuche haben keine Messwerte.",
   "speed.now": "Dieser Zeitraum",
+  "speed.pageViews": "{views, plural, one {# Aufruf} other {# Aufrufe}}",
   "speed.poor": "Schlecht",
   "speed.quartile": "Bei 3 von 4 Aufrufen",
   "speed.slowest": "Langsamste Seiten",
