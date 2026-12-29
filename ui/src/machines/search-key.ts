@@ -9,13 +9,14 @@
 //
 // The last change:
 //
-//   none ──send──▶ sending ──added──▶ added
-//                    sending ──cleared──▶ none      (a removal or non-200 answer)
+//   none ──send──▶ sending ──cleared──▶ none
 //                    sending ──failed──▶ failed ──send──▶ sending
-//   added ──send──▶ sending
+//   none, failed ──added──▶ added ──send──▶ sending
+//   added ──added──▶ added
 //
-// A click while sending changes nothing. The buttons are disabled then too, so
-// the rules and the screen agree.
+// Only a removal is sending. A key is added or replaced in a dialog, which has
+// states of its own (edit.ts) and asks for the password; "added" comes from
+// there. While sending, nothing else changes, and the buttons are disabled too.
 
 export type SearchKey =
   | { state: "none"; account: ""; sites: string[]; missing: string[] }
@@ -43,8 +44,8 @@ export function nextKeyChange(
       return now.state === "sending" ? now : { state: "sending" }
     case "added":
       return now.state === "sending"
-        ? { state: "added", account: event.account, sites: event.sites }
-        : now
+        ? now
+        : { state: "added", account: event.account, sites: event.sites }
     case "cleared":
       return now.state === "sending" ? { state: "none" } : now
     case "failed":

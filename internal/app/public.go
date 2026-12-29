@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
+	"sync"
 	"time"
 )
 
@@ -18,10 +19,43 @@ import (
 type guestLimits struct {
 	perVisitor *limiter
 	atOnce     chan struct{}
+	unread     *unread
+}
+
+// unread counts the bytes of answers that guests have not taken yet. They stay
+// in memory until then, for as long as guestReadTime.
+type unread struct {
+	mu  sync.Mutex
+	all int
+	by  map[string]int // By address, as limitKey gives it.
+}
+
+// An answer rarely has more than 100 KB, but texts made for it can give it 3 MB.
+var maxUnread, maxUnreadEach = 128 << 20, 16 << 20
+
+// add returns false if there is no room for n more bytes. Otherwise done must follow.
+func (u *unread) add(who string, n int) bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.all+n > maxUnread || u.by[who]+n > maxUnreadEach {
+		return false
+	}
+	u.all += n
+	u.by[who] += n
+	return true
+}
+
+func (u *unread) done(who string, n int) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.all -= n
+	if u.by[who] -= n; u.by[who] == 0 {
+		delete(u.by, who)
+	}
 }
 
 func newGuestLimits() guestLimits {
-	return guestLimits{&limiter{max: 60, window: time.Minute}, make(chan struct{}, 2)}
+	return guestLimits{&limiter{max: 60, window: time.Minute}, make(chan struct{}, 2), &unread{by: map[string]int{}}}
 }
 
 type viewer struct {
@@ -127,17 +161,26 @@ func (a *App) readable(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		if !a.guests.perVisitor.Allow(limitKey(clientIP(r, a.auth.ipHeader))) {
+		who := limitKey(clientIP(r, a.auth.ipHeader))
+		if !a.guests.perVisitor.Allow(who) {
 			http.Error(w, "Too many requests. Wait a minute and try again.", http.StatusTooManyRequests)
 			return
 		}
 		answer := heldAnswer{ResponseWriter: w, code: http.StatusOK}
+		size, fits := 0, false
 		select {
 		case a.guests.atOnce <- struct{}{}:
 			func() {
 				defer func() { <-a.guests.atOnce }()
 				next(&answer, r)
+				size = answer.body.Cap()
+				fits = a.guests.unread.add(who, size)
 			}()
+			if !fits {
+				http.Error(w, "Too many answers wait to be read. Try again in a minute.", http.StatusServiceUnavailable)
+				return
+			}
+			defer a.guests.unread.done(who, size)
 			answer.send()
 		case <-r.Context().Done():
 		}

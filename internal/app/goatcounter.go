@@ -110,6 +110,7 @@ func (s *Store) ImportGoatCounter(site string, x *goatExport, overlap bool) (goa
 			}
 		}
 		return appendTo(conn, []string{"events"}, func(to ...*duckdb.Appender) error {
+			room := importRoom{s: s}
 			return x.read(func(e Event) error {
 				if since.Valid && !e.TS.Before(since.Time) {
 					res.skipped++
@@ -122,12 +123,12 @@ func (s *Store) ImportGoatCounter(site string, x *goatExport, overlap bool) (goa
 				if res.hits == 0 || e.TS.After(res.last) {
 					res.last = e.TS
 				}
-				if res.hits++; res.hits%checkRoom == 0 {
-					if err := s.room(); err != nil {
-						return err
-					}
+				res.hits++
+				row := e.row()
+				if err := room.of(row); err != nil {
+					return err
 				}
-				return to[0].AppendRow(e.row()...)
+				return to[0].AppendRow(row...)
 			})
 		})
 	})
@@ -199,6 +200,10 @@ func goatTime(s string) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("invalid date %q", s)
 }
 
+// shortText is clip for a text of a file. It lets go of the line that the text is
+// part of.
+func shortText(s string, n int) string { return strings.Clone(clip(s, n)) }
+
 func goatHit(site string, f []string, n int) (Event, error) {
 	path, title, event, browser, system := f[0], f[1], f[2], f[4], f[5]
 	session, ref, scheme, size, location, date := f[6], f[8], f[9], f[10], f[11], f[13]
@@ -218,20 +223,20 @@ func goatHit(site string, f []string, n int) (Event, error) {
 	width, _ := strconv.ParseFloat(widthStr, 64)
 
 	e := Event{TS: ts, Site: site, Visitor: hashID("goatcounter", site, session), ViewID: fmt.Sprintf("goatcounter-%d", n),
-		Title: title, Device: device(int(width)), Imported: true}
-	e.Browser, e.BrowserVersion = splitVersion(browser, 1)
-	e.OS, e.OSVersion = splitVersion(system, 2)
+		Title: shortText(title, 500), Device: device(int(width)), Imported: true}
+	e.Browser, e.BrowserVersion = splitVersion(shortText(browser, 100), 1)
+	e.OS, e.OSVersion = splitVersion(shortText(system, 100), 2)
 	e.goatPath(path, event == "1" || event == "true")
 	e.goatRef(ref, scheme)
-	e.goatLocation(location)
+	e.goatLocation(shortText(location, 20))
 	return e, nil
 }
 
 func (e *Event) goatPath(path string, isEvent bool) {
 	if isEvent {
-		e.Name = path
+		e.Name = shortText(path, 200)
 	} else {
-		e.Path = pagePath("/" + strings.TrimPrefix(path, "/"))
+		e.Path = pagePath(shortText("/"+strings.TrimPrefix(path, "/"), maxPath))
 	}
 }
 
@@ -247,6 +252,7 @@ func (e *Event) goatLocation(code string) {
 // calls a campaign is the source of the visit; the names in utm_campaign are in
 // neither export.
 func (e *Event) goatRef(ref, scheme string) {
+	defer func() { e.Ref, e.Source = shortText(e.Ref, 1000), shortText(e.Source, 200) }()
 	switch {
 	case strings.Contains(ref, "://"):
 		e.Ref, e.Source = parseRef(ref, e.Site)
@@ -288,7 +294,11 @@ const (
 	maxGoatVisits = 1_000_000 // Of one page on one day.
 	maxGoatLines  = 2_000_000 // Of one day in a file.
 	maxGoatNames  = 5_000_000 // In a file that says what the ids mean.
+	maxGoatWord   = 64        // Bytes of a time, a place or a language.
 )
+
+// Bytes of all texts in the files that say what the ids mean.
+var maxGoatTexts = 256 << 20
 
 // goatTotals reads a file of totals day by day. They are sorted by time.
 type goatTotals struct {
@@ -314,6 +324,9 @@ func (t *goatTotals) advance() error {
 		return nil
 	} else if err != nil {
 		return fmt.Errorf("%s: %w", t.name, err)
+	}
+	if max(len(s.Day), len(s.Hour), len(s.Location), len(s.Language)) > maxGoatWord {
+		return fmt.Errorf("%s: a time, a place or a language is longer than %d letters", t.name, maxGoatWord)
 	}
 	if s.Day == "" && len(s.Hour) > len(time.DateOnly) {
 		s.Day = s.Hour[:len(time.DateOnly)]
@@ -373,7 +386,7 @@ type (
 	}
 )
 
-func eachLine[T any](fsys fs.FS, name string, fn func(T)) error {
+func eachLine[T any](fsys fs.FS, name string, fn func(T) error) error {
 	f, err := fsys.Open(name)
 	if err != nil {
 		return err
@@ -387,7 +400,9 @@ func eachLine[T any](fsys fs.FS, name string, fn func(T)) error {
 		} else if err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}
-		fn(v)
+		if err := fn(v); err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
 	}
 	return fmt.Errorf("%s: more than %d lines", name, maxGoatNames)
 }
@@ -432,8 +447,9 @@ func readGoatJSON(site string, dir fs.FS, regions map[string]string, fn func(Eve
 	var version string
 	err := eachLine(dir, "info.json", func(i struct {
 		Version string `json:"export_version"`
-	}) {
+	}) error {
 		version = i.Version
+		return nil
 	})
 	if err != nil {
 		return err
@@ -443,15 +459,43 @@ func readGoatJSON(site string, dir fs.FS, regions map[string]string, fn func(Eve
 	}
 
 	names := goatNames{map[int]goatPage{}, map[int]goatRef{}, map[int]goatSystem{}, map[int]goatSystem{}}
+	size := 0
+	add := func(texts ...*string) error {
+		for _, s := range texts {
+			*s = shortText(*s, 2*maxPath) // Cut to what is stored when a hit is made of it.
+			size += len(*s)
+		}
+		if size > maxGoatTexts {
+			return fmt.Errorf("the names are longer than %d MB", maxGoatTexts>>20)
+		}
+		return nil
+	}
+	systems := func(of map[int]goatSystem) func(goatSystem) error {
+		return func(s goatSystem) error {
+			s.Name, s.Version = shortText(s.Name, 100), shortText(s.Version, 100)
+			of[s.ID] = s
+			return add(&s.Name, &s.Version)
+		}
+	}
 	err = errors.Join(
-		eachLine(dir, "paths.jsonl", func(p goatPage) { names.paths[p.ID] = p }),
-		eachLine(dir, "refs.jsonl", func(r goatRef) { names.refs[r.ID] = r }),
-		eachLine(dir, "browsers.jsonl", func(b goatSystem) { names.browsers[b.ID] = b }),
-		eachLine(dir, "systems.jsonl", func(s goatSystem) { names.systems[s.ID] = s }),
-		eachLine(dir, "locations.jsonl", func(l goatPlace) {
+		eachLine(dir, "paths.jsonl", func(p goatPage) error {
+			err := add(&p.Path, &p.Title)
+			names.paths[p.ID] = p
+			return err
+		}),
+		eachLine(dir, "refs.jsonl", func(r goatRef) error {
+			err := add(&r.Ref, &r.Scheme)
+			names.refs[r.ID] = r
+			return err
+		}),
+		eachLine(dir, "browsers.jsonl", systems(names.browsers)),
+		eachLine(dir, "systems.jsonl", systems(names.systems)),
+		eachLine(dir, "locations.jsonl", func(l goatPlace) error {
+			err := add(&l.Country, &l.Region, &l.RegionName)
 			if l.Region != "" && l.RegionName != "" {
 				regions[l.Country+"-"+l.Region] = l.RegionName
 			}
+			return err
 		}),
 	)
 	if err != nil {
@@ -542,18 +586,20 @@ func goatVisits(site string, page goatPage, stats []*goatStat, refs map[int]goat
 			return nil, fmt.Errorf("more than %d hits of %q on %s", maxGoatVisits, page.Path, s.Day)
 		}
 	}
+	of := Event{Site: site, Title: shortText(page.Title, 500), Imported: true}
+	of.goatPath(page.Path, page.Event)
 	events := make([]Event, 0, all)
 	for _, s := range stats {
 		hour, err := goatTime(s.Hour)
 		if err != nil {
 			return nil, err
 		}
+		of.goatRef(refs[s.RefID].Ref, refs[s.RefID].Scheme) // Once, as all hits share the texts.
 		for range s.Count {
 			n := len(events)
-			e := Event{TS: hour.Add(time.Duration(n) * time.Microsecond), Site: site, Title: page.Title, Imported: true,
-				Visitor: hashID("goatcounter total", site, s.Hour, strconv.Itoa(page.ID), strconv.Itoa(n))}
-			e.goatPath(page.Path, page.Event)
-			e.goatRef(refs[s.RefID].Ref, refs[s.RefID].Scheme)
+			e := of
+			e.TS = hour.Add(time.Duration(n) * time.Microsecond)
+			e.Visitor = hashID("goatcounter total", site, s.Hour, strconv.Itoa(page.ID), strconv.Itoa(n))
 			events = append(events, e)
 		}
 	}

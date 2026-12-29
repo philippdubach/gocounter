@@ -219,7 +219,7 @@ func (s *Store) addViews(site string, first, last time.Time, views []logView) (n
 	if len(views) == 0 {
 		return 0, nil
 	}
-	if err := s.room(); err != nil {
+	if err := s.roomNow(); err != nil {
 		return 0, err
 	}
 	rows, err := s.db.QueryContext(context.Background(), `

@@ -29,16 +29,23 @@ const maxCounted = 16_384
 // maximum is usually already counted, without a slow-path trip.
 const countStep = 128
 
-func (s *spread) add(v int32) {
+// add adds one number, and to grown the bytes that this took.
+func (s *spread) add(v int32, grown *int) {
 	s.n++
 	if uint32(v) < uint32(len(s.counts)) {
 		s.counts[v]++
 		return
 	}
-	s.addSlow(v)
+	s.addSlow(v, grown)
 }
 
-func (s *spread) addSlow(v int32) {
+func (s *spread) addSlow(v int32, grown *int) {
+	was := cap(s.list) + len(s.counts)
+	s.place(v)
+	*grown += 4 * (cap(s.list) + len(s.counts) - was)
+}
+
+func (s *spread) place(v int32) {
 	if v > s.high {
 		s.high = v
 	}
@@ -96,6 +103,7 @@ func (s *spread) grow(size int) {
 }
 
 func (s *spread) merge(o *spread) {
+	var grown int // Not asked: what was counted fits already.
 	if o.n == 0 {
 		return
 	}
@@ -110,10 +118,10 @@ func (s *spread) merge(o *spread) {
 	}
 	if len(s.counts) == 0 && len(o.counts) == 0 {
 		for i := int32(0); i < o.smallN; i++ {
-			s.add(o.small[i])
+			s.add(o.small[i], &grown)
 		}
 		for _, v := range o.list {
-			s.add(v)
+			s.add(v, &grown)
 		}
 		return
 	}
@@ -124,10 +132,10 @@ func (s *spread) merge(o *spread) {
 	// Values in o's counts are added here; its small and list values go via add.
 	s.n += o.n - len(o.list) - int(o.smallN)
 	for i := int32(0); i < o.smallN; i++ {
-		s.add(o.small[i])
+		s.add(o.small[i], &grown)
 	}
 	for _, v := range o.list {
-		s.add(v)
+		s.add(v, &grown)
 	}
 }
 

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -8,6 +9,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"time"
 )
@@ -23,11 +25,16 @@ const (
 	leastFree = 50 << 20
 )
 
-// An import looks at the room left whenever it has added this many hits.
-const checkRoom = 100_000
+// An import looks at the room left before its first hit, and whenever it has
+// added this many hits or bytes.
+var checkRoom, checkRoomBytes = 100_000, 50 << 20
 
-// How long an answer about the room left holds.
-const roomTime = 10 * time.Second
+// How long an answer about the room left holds, and for how many bytes of new
+// hits: many hits at once can fill what keepFree leaves within roomTime.
+const (
+	roomTime  = 10 * time.Second
+	roomBytes = 20 << 20
+)
 
 var errFull = errors.New("no room for more hits")
 
@@ -40,6 +47,7 @@ type space struct {
 	mu    sync.Mutex
 	state spaceState // As of asked.
 	asked time.Time
+	added int       // Bytes of new hits since asked.
 	told  time.Time // When the log last said that it is full; zero once there is room again.
 }
 
@@ -50,6 +58,14 @@ const (
 	spaceFull    spaceState = "full"
 	spaceUnknown spaceState = "unknown" // Asking failed. Counting goes on.
 )
+
+// checkGuard refuses to count where nothing would end before the disk does.
+func (s *Store) checkGuard() error {
+	if _, err := s.space.free(filepath.Dir(s.space.path)); errors.Is(err, errors.ErrUnsupported) && s.space.most <= 0 {
+		return errors.New("on this system GoCounter cannot see how full the disk is, so serve needs -max-gb")
+	}
+	return nil
+}
 
 // refusal is what new hits are told.
 func (st spaceState) refusal() error {
@@ -64,11 +80,52 @@ func (s *Store) room() error {
 	p := &s.space
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	now := time.Now()
-	if !p.asked.IsZero() && now.Sub(p.asked) < roomTime {
+	if !p.asked.IsZero() && time.Since(p.asked) < roomTime && p.added < roomBytes {
 		return p.state.refusal()
 	}
-	p.asked = now
+	return s.askRoom()
+}
+
+// took counts rows that were written.
+func (s *Store) took(rows [][]driver.Value) {
+	n := 0
+	for _, row := range rows {
+		n += rowSize(row)
+	}
+	s.space.mu.Lock()
+	s.space.added += n
+	s.space.mu.Unlock()
+}
+
+// roomNow is room without an earlier answer: an import can fill a disk within
+// roomTime.
+func (s *Store) roomNow() error {
+	s.space.mu.Lock()
+	defer s.space.mu.Unlock()
+	return s.askRoom()
+}
+
+// importRoom is asked before each row of an import.
+type importRoom struct {
+	s           *Store
+	hits, bytes int // Since the last look.
+	looked      bool
+}
+
+func (i *importRoom) of(row []driver.Value) error {
+	if i.looked && i.hits < checkRoom && i.bytes < checkRoomBytes {
+		i.hits++
+		i.bytes += rowSize(row)
+		return nil
+	}
+	i.looked, i.hits, i.bytes = true, 1, rowSize(row)
+	return i.s.roomNow()
+}
+
+// askRoom looks at the disk and the database. The caller holds space.mu.
+func (s *Store) askRoom() error {
+	p, now := &s.space, time.Now()
+	p.asked, p.added = now, 0
 	why, err := s.fullBecause()
 	switch {
 	case err != nil:
@@ -122,7 +179,9 @@ type roomUse struct {
 
 func (s *Store) roomLeft() (u roomUse, err error) {
 	disk, err := s.space.free(filepath.Dir(s.space.path))
-	if err != nil {
+	if errors.Is(err, errors.ErrUnsupported) && s.space.most > 0 {
+		disk = math.MaxUint64 // -max-gb guards it; see checkGuard.
+	} else if err != nil {
 		return u, err
 	}
 	u.disk = int64(min(disk, math.MaxInt64/2))
@@ -160,12 +219,31 @@ func bytesOf(gigabytes float64) (int64, error) {
 	return int64(gigabytes * (1 << 30)), nil
 }
 
+// closeLog lets nobody read the log of the database who may not read the database.
+// Someone may have closed that alone, and the log holds the newest hits and secrets.
+func closeLog(path string, allowed fs.FileMode) error {
+	info, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) || err == nil && info.Mode().Perm()&^allowed == 0 {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return os.Chmod(path, info.Mode().Perm()&allowed)
+}
+
 // openPrivate opens the database so that only the user of this program can read
 // a new one. The files DuckDB puts next to an older one are as open as that is.
 func openPrivate(path string) (*Store, error) {
 	allowed := fs.FileMode(0)
 	if info, err := os.Stat(path); err == nil {
 		allowed = info.Mode().Perm()
+		if err := closeLog(path+".wal", allowed); err != nil {
+			return nil, err
+		}
+		if allowed&0o044 != 0 && runtime.GOOS != "windows" {
+			slog.Warn("other users of this machine can read the database; to keep them out, stop the server and run chmod 600 on it", "db", path)
+		}
 	}
 	hideFiles(allowed)
 	return OpenStore(path)

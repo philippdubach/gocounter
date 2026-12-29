@@ -752,18 +752,24 @@ func (a *App) handleSearchVerify(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleSearchKey takes a key file from the owner. It keeps the key only if
-// Google accepts it, and says which sites the account may read.
+// Google accepts it, and says which sites the account may read. It asks for the
+// password, because the key outlives the session: with one of their own, someone
+// with a copied session could have the owner verify the domain for them.
 func (a *App) handleSearchKey(w http.ResponseWriter, r *http.Request) {
 	if _, source := a.search.get(); source == searchFlag {
 		refuseKey(w, errSearchFlag)
 		return
 	}
-	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16<<10))
+	var sent struct{ Password, Key string }
+	err := a.auth.readSlowly(w, r, &sent, 32<<10)
+	if err == nil {
+		err = a.auth.checkPassword(r, sent.Password)
+	}
 	if err != nil {
-		http.Error(w, "This file is too big for a key file.", http.StatusBadRequest)
+		refuseKey(w, err)
 		return
 	}
-	c, err := ParseSearchConsole(b)
+	c, err := ParseSearchConsole([]byte(sent.Key))
 	if err != nil {
 		http.Error(w, "This is not the key file of a Google service account. Download a key in JSON from the service account's Keys tab.", http.StatusBadRequest)
 		return
@@ -775,7 +781,7 @@ func (a *App) handleSearchKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := a.auth.guard(r, func() error {
-		return a.search.set(c, func() error { return a.store.SetMeta(searchKeyMeta, string(b)) })
+		return a.search.set(c, func() error { return a.store.SetMeta(searchKeyMeta, sent.Key) })
 	}); err != nil {
 		refuseKey(w, err)
 		return

@@ -14,8 +14,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/fxamacker/cbor/v2"
@@ -54,7 +56,7 @@ func (p *person) do(method, path string, body any) (int, string) {
 		p.t.Fatal(err)
 	}
 	defer r.Body.Close()
-	for _, c := range r.Cookies() {
+	if c := sessionOf(r); c != nil {
 		p.cookie = c
 	}
 	text, _ := io.ReadAll(r.Body)
@@ -358,8 +360,10 @@ func TestPasskeys(t *testing.T) {
 	if got := in(d, local); got != 204 {
 		t.Fatal("passkey refused:", got)
 	}
-	if got := in(d, "http://evil.example"); got != 401 {
-		t.Error("an answer given to another address worked:", got)
+	for other, want := range map[string]int{"http://evil.example": 400, "https://evil.example": 403, "http://localhost:9090": 403} {
+		if got := in(d, other); got != want {
+			t.Errorf("an answer given to %s: %d, want %d", other, got, want)
+		}
 	}
 	careless := *d
 	careless.careful = false
@@ -410,48 +414,89 @@ func TestPasskeyAddresses(t *testing.T) {
 	}
 }
 
+// Strangers can ask as often as they like: the owner's questions stay.
 func TestCeremonies(t *testing.T) {
 	auth, srv := signInServer(t)
 	me, d := &person{t: t, srv: srv, origin: local}, newFob()
 	me.want(204, "POST", "/api/login", form{"password": "secret"})
-	me.want(204, "POST", "/api/passkey/added", d.create(me.want(200, "POST", "/api/passkey/add", form{"password": "secret"}), local))
+	adding := me.want(200, "POST", "/api/passkey/add", form{"password": "secret"})
+	first := newFob()
+	me.want(204, "POST", "/api/passkey/added", first.create(me.want(200, "POST", "/api/passkey/add", form{"password": "secret"}), local))
 	auth.limit.max = 1 << 20
-	for range maxCeremonies {
-		me.want(200, "POST", "/api/passkey/ask", nil)
+	mine := me.want(200, "POST", "/api/passkey/ask", nil)
+	stranger := &person{t: t, srv: srv, origin: local}
+	for range 1100 {
+		stranger.want(200, "POST", "/api/passkey/ask", nil)
 	}
-	if n := len(auth.waiting.open); n != maxCeremonies {
-		t.Error(n, "are kept")
+	me.want(204, "POST", "/api/passkey/added", d.create(adding, local))
+	if len(auth.waiting.open) != 0 || len(auth.waiting.used) != 0 {
+		t.Error(len(auth.waiting.open), "open,", len(auth.waiting.used), "used")
 	}
-	// A full table evicts the oldest question instead of refusing new ones.
-	me.want(200, "POST", "/api/passkey/ask", nil)
-	if n := len(auth.waiting.open); n != maxCeremonies {
-		t.Error(n, "are kept after eviction")
-	}
-	for k, v := range auth.waiting.open {
-		v.ends = time.Now().Add(-time.Second)
-		auth.waiting.open[k] = v
-	}
-	me.want(200, "POST", "/api/passkey/ask", nil)
-	if n := len(auth.waiting.open); n != 1 {
-		t.Error(n, "are kept")
+	me.want(204, "POST", "/api/passkey/login", first.get(mine, local))
+	me.want(403, "POST", "/api/passkey/login", first.get(mine, local))
+	if len(auth.waiting.used) != 1 {
+		t.Error(len(auth.waiting.used), "used")
 	}
 }
 
-// A question to add a passkey is no question to sign in, and each is answered once.
-func TestCeremonyKinds(t *testing.T) {
-	var c ceremonies
-	for _, s := range []string{"a", "b"} {
-		if err := c.begin(&webauthn.SessionData{Challenge: s}, local, addingKey); err != nil {
-			t.Fatal(err)
-		}
+func TestQuestionsToAdd(t *testing.T) {
+	c := newCeremonies()
+	for i := range maxCeremonies + 1 {
+		c.begin(&webauthn.SessionData{Challenge: fmt.Sprint(i)}, local)
 	}
-	if _, err := c.end("a", signingIn); err == nil {
-		t.Error("an adding question signed in")
+	if _, err := c.end("0"); err == nil || len(c.open) != maxCeremonies {
+		t.Error("the oldest question is still open:", len(c.open))
 	}
-	if _, err := c.end("b", addingKey); err != nil {
+	if _, err := c.end("1"); err != nil {
 		t.Error(err)
 	}
-	if _, err := c.end("b", addingKey); err == nil {
+	if _, err := c.end("1"); err == nil {
 		t.Error("answered twice")
 	}
+	late := c.open["2"]
+	late.ends = time.Now().Add(-time.Second)
+	c.open["2"] = late
+	if _, err := c.end("2"); err == nil {
+		t.Error("answered too late")
+	}
+}
+
+func TestQuestionsToSignIn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, other := newCeremonies(), newCeremonies()
+		q := c.question(local)
+		ask := func(c *ceremonies, q []byte, origin string) bool {
+			_, ok := c.asked(b64.EncodeToString(q), origin)
+			return ok
+		}
+		changed := slices.Clone(q)
+		changed[chanceSize]++ // A later end.
+		for name, ok := range map[string]bool{
+			"another address": ask(c, q, "https://stats.example.com"), "another server": ask(other, q, local), "changed": ask(c, changed, local),
+			"cut": ask(c, q[:untaggedSize], local), "empty": ask(c, nil, local),
+		} {
+			if ok {
+				t.Errorf("%s: accepted", name)
+			}
+		}
+		if _, err := c.end(b64.EncodeToString(q)); err == nil {
+			t.Error("a question to sign in adds a passkey")
+		}
+		ends, ok := c.asked(b64.EncodeToString(q), local)
+		if !ok {
+			t.Fatal("refused")
+		}
+		c.use(b64.EncodeToString(q), ends)
+		if ask(c, q, local) {
+			t.Error("used twice")
+		}
+		q = c.question(local)
+		time.Sleep(ceremonyTime + time.Second)
+		if ask(c, q, local) {
+			t.Error("accepted too late")
+		}
+		if c.use("x", time.Now().Add(time.Minute)); len(c.used) != 1 {
+			t.Error("used questions are kept for ever")
+		}
+	})
 }

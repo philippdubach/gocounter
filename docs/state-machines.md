@@ -250,7 +250,7 @@ stateDiagram-v2
 
 ### Search Console key: `ui/src/machines/search-key.ts`
 
-Where the key comes from, as the server says: `none`, `stored` or `flag`. Settings shows that state through the answer panel. What the last change did is a second machine, carried in `data-state` on the setting's item. A change while `sending` is ignored, and the buttons are disabled too.
+Where the key comes from, as the server says: `none`, `stored` or `flag`. Settings shows that state through the answer panel. What the last change did is a second machine, carried in `data-state` on the setting's item. `sending` is a removal: nothing else changes meanwhile, and the buttons are disabled too. A key is added or replaced in a dialog (`edit.ts`) that asks for the password, and `added` comes from there.
 
 ```mermaid
 stateDiagram-v2
@@ -258,7 +258,9 @@ stateDiagram-v2
   none --> sending: send
   added --> sending: send
   failed --> sending: send
-  sending --> added: added
+  none --> added: added
+  failed --> added: added
+  added --> added: added
   sending --> none: cleared
   sending --> failed: failed
 ```
@@ -411,13 +413,13 @@ stateDiagram-v2
   unknown --> full: an answer again
 ```
 
-GoCounter looks at most every ten seconds. While `unknown`, hits are counted. While `full`, `Save` returns `errFull` and the tracking endpoint answers 503. The dashboard, settings and deleting go on. The log names each change.
+GoCounter looks at most every ten seconds, or sooner once 20 MB of hits were added. While `unknown`, hits are counted. On a system where GoCounter cannot ask the disk at all, the server starts only with `-max-gb`, and that limit alone decides. While `full`, `Save` returns `errFull` and the tracking endpoint answers 503. The dashboard, settings and deleting go on. The log names each change.
 
 The file of the database never shrinks, so room inside it, where hits were deleted, counts as free. Of the disk itself, 50 MB must stay free all the same. DuckDB gives that room back only with a checkpoint; before `fullBecause` calls the database full, it makes one and looks again. An import runs without `-max-gb` and stops only for the disk.
 
 ### Index: `slotState` in `internal/app/index.go`
 
-One per site, in memory. The dashboard is counted from it in `ready` and `renewing`; in any other state, SQL gives the same numbers, only slower. Only the methods of `siteSlot` change the state.
+One per site, in memory. The dashboard is counted from it in `ready` and `renewing`; in any other state, SQL gives the same numbers, only slower. SQL also answers a view that needs more than 256 MB for its medians. Only the methods of `siteSlot` change the state.
 
 ```mermaid
 stateDiagram-v2
@@ -431,6 +433,7 @@ stateDiagram-v2
   renewing --> ready: all hits are read, or the database failed and the old one stays
   ready --> none: more waits to be added than memory allows
   renewing --> building: the same
+  renewing --> none: the database failed, and the old one weighs far too much
   building --> gone: hits were changed or deleted
   ready --> gone: the same
   renewing --> gone: the same
@@ -480,7 +483,7 @@ stateDiagram-v2
   [*] --> none
   [*] --> stored: a key in the database
   [*] --> flag: -search-console
-  none --> stored: the owner adds a key Google accepts
+  none --> stored: the owner gives the password and a key Google accepts
   stored --> stored: the owner replaces it
   stored --> none: the owner removes it
 ```
@@ -489,17 +492,33 @@ In `flag`, Settings cannot change the key, and the server answers 409.
 
 ### Passkey questions: `ceremonies` in `internal/app/passkeys.go`
 
-Each question to a passkey, from the server's question to the browser's answer. A question is either to sign in or to add a passkey (`ceremonyKind`), and only an answer of the same kind counts.
+Each question to a passkey, from the server's question to the browser's answer, at most five minutes. There are two kinds, and only an answer of the same kind counts.
+
+Only the owner can add a passkey. The server keeps those questions:
 
 ```mermaid
 stateDiagram-v2
   [*] --> open: the server asks
-  open --> [*]: answered in time, by the same kind
-  open --> [*]: too late, or the other kind (refused)
+  open --> [*]: answered in time
+  open --> [*]: too late (refused)
   open --> [*]: five minutes passed (dropped with the next question)
 ```
 
-At most 1,000 questions are open at once; one more drops the oldest.
+At most 20 of them are open at once; one more drops the oldest.
+
+Anyone can ask to sign in, and could push the owner's question out of a list. So the server keeps nothing of these: the question itself says when it ends, and carries a tag that only this server can make, for one address. The server only remembers which questions signed in:
+
+```mermaid
+stateDiagram-v2
+  [*] --> asked: the server asks
+  asked --> used: the right answer in time
+  asked --> asked: a wrong answer (refused)
+  asked --> [*]: five minutes passed
+  used --> used: the same answer again (refused)
+  used --> [*]: five minutes passed (dropped with the next sign-in)
+```
+
+A restart ends all questions of both kinds.
 
 ### Single steps
 

@@ -18,10 +18,11 @@ type sampleChunk struct {
 // firstChunk and lastChunk bound the number of values in one chunk.
 const firstChunk, lastChunk = 4, 256
 
-func (s *samples) add(v int32) {
+func (s *samples) add(v int32, grown *int) {
 	c := s.tail
 	if c == nil || len(c.vals) == cap(c.vals) {
 		c = s.newChunk()
+		*grown += 32 + 4*cap(c.vals)
 	}
 	c.vals = append(c.vals, v)
 	s.n++

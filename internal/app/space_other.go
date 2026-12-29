@@ -1,12 +1,12 @@
-//go:build !linux && !darwin
+//go:build !linux && !darwin && !windows
 
 package app
 
 import (
+	"errors"
 	"io/fs"
-	"math"
 )
 
-func freeSpace(string) (uint64, error) { return math.MaxUint64, nil }
+func freeSpace(string) (uint64, error) { return 0, errors.ErrUnsupported }
 
 func hideFiles(fs.FileMode) {}

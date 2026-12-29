@@ -230,7 +230,8 @@ function words(change: Change) {
         }),
         description: t({
           id: "security.newRecoveryDescription",
-          defaultMessage: "Your current recovery codes stop working, and your other devices are signed out.",
+          defaultMessage:
+            "Your current recovery codes stop working, and your other devices are signed out.",
           description: "Text of the dialog that makes new recovery codes.",
         }),
         verb: {
@@ -587,7 +588,7 @@ function Obstacle({
   }
 }
 
-const Password = ({ autoFocus }: { autoFocus?: boolean }) => (
+export const Password = ({ autoFocus }: { autoFocus?: boolean }) => (
   <div className="grid gap-2">
     <Label htmlFor="confirm-password">
       {t({

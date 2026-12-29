@@ -20,7 +20,7 @@ Without `GOCOUNTER_PASSWORD`, GoCounter makes up a password for this run and pri
 
 GoCounter listens on `127.0.0.1:8080` and keeps its data in `gocounter.duckdb` in the folder you start it from. `-listen` or `GOCOUNTER_LISTEN` changes the first, `-db` the second. `gocounter serve -h` and `gocounter import -h` list every flag.
 
-Only the user who runs GoCounter can read a database it makes. Version 0.4.1 and older left that to the system, so if other people have an account on the machine, run `chmod 600 gocounter.duckdb` once.
+Only the user who runs GoCounter can read a database it makes. Version 0.4.1 and older left that to the system, so if other people have an account on the machine, stop GoCounter, run `chmod 600 gocounter.duckdb` and start it again. The log warns you as long as others can read the database. On Windows, the database has the permissions of its folder, so choose one that others cannot read.
 
 For countries, pass a location database in MaxMind's format: `-geoip country.mmdb`. A city database also gives regions, which the dashboard lists once you filter by a country.
 
@@ -107,7 +107,7 @@ Say what you like about a page or its reader, and the dashboard shows visitors, 
 <noscript><img src="https://stats.example.com/pixel.gif?site=example.com&path=/about" referrerpolicy="origin" alt=""></noscript>
 ```
 
-GoCounter counts the picture only if the browser says that your site shows it. Browsers do, unless the site has a `Referrer-Policy` that forbids it; `referrerpolicy="origin"` makes an exception for this picture.
+GoCounter counts the picture only if the browser says that your site shows it. Browsers do, unless the site has a `Referrer-Policy` that forbids it; `referrerpolicy="origin"` makes an exception for this picture. Without an address, GoCounter does not count it, even if the page is on another host of the same domain.
 
 **From your server**, with a key of at least 16 characters in `GOCOUNTER_API_KEY`:
 
@@ -132,7 +132,7 @@ This counts pages that were delivered, not files, errors or bots. Lines longer t
 - `-omit country,language` leaves things out for good. It knows `visitor`, `referrer`, `country`, `region`, `language`, `browser`, `system`, `device`, `reading` and `speed`. Without `visitor`, every view counts as a visitor of its own.
 - `-ignore-ip 192.0.2.7,2001:db8:1:2::/64` does not count these addresses and networks. For IPv6, use the network (`/64`), because the rest of the address changes. The addresses saved in Settings are left out too.
 - `-keep-days 400` deletes older hits of all sites, imported ones too, when the server starts and every hour. Only an export brings them back. To compare with the year before, keep at least 730 days.
-- `-max-gb 5` stops counting once the database holds 5 GB. Anyone can send hits, so without a limit a stranger could fill the disk. GoCounter also stops when the disk has less than 200 MB left. The log says when it stops and when it goes on. Deleting hits makes room again. `-max-gb` holds only for the server: an import can go past it, and the server then counts nothing until you delete hits or raise the limit.
+- `-max-gb 5` stops counting once the database holds 5 GB. Anyone can send hits, so without a limit a stranger could fill the disk. GoCounter also stops when the disk has less than 200 MB left. It can tell that on Linux, macOS and Windows; anywhere else, it starts only with `-max-gb`. The log says when it stops and when it goes on. Deleting hits makes room again. `-max-gb` holds only for the server: an import can go past it, and the server then counts nothing until you delete hits or raise the limit.
 
 ## Choose how the dashboard looks
 
@@ -157,9 +157,11 @@ A password alone can leak. Under "Sign-in" on the Settings page, add one or both
 
 A passkey does not switch the password off. Turn on codes too, so that a leaked password is not enough.
 
-Turning on codes, making new recovery codes and removing a passkey sign out your other devices. Turning on codes keeps the passkeys you have, so look through the list and remove any you don't know. Signing out ends all your sessions, so a copied sign-in cookie stops working. None of these change the key in `GOCOUNTER_API_KEY`.
+GoCounter allows few passwords a minute, for all strangers together. A browser that signed in before has tries of its own, so someone who guesses cannot lock you out: it keeps a second cookie, `gocounter-known`, for 400 days, which signs nobody in. On a new device while someone guesses, use a passkey.
 
-Changing `GOCOUNTER_PASSWORD` signs out every device and clears whatever someone with the old password could have added or copied: codes, passkeys, the links under "Leave yourself out" and a Search Console key from Settings. Add them again afterwards. Browsers that are left out already stay so. GoCounter notices the change because the database keeps a slow hash of the password. A database from version 0.1 has none yet: start the new version with the old password first, or run `reset-signin` too.
+Turning on codes, making new recovery codes and removing a passkey sign out your other devices. Turning on codes keeps the passkeys you have, so look through the list and remove any you don't know. Signing out ends all your sessions, so a copied sign-in cookie stops working. All of these also end the links under "Leave yourself out"; Settings then shows new ones. Browsers that are left out already stay so. None of these change the key in `GOCOUNTER_API_KEY`.
+
+Changing `GOCOUNTER_PASSWORD` signs out every device and clears whatever someone with the old password could have added or copied: codes, passkeys, the links and the saved addresses under "Leave yourself out", and a Search Console key from Settings. Add them again afterwards. Browsers that are left out already stay so. GoCounter notices the change because the database keeps a slow hash of the password. A database from version 0.1 has none yet: start the new version with the old password first, or run `reset-signin` too.
 
 If you cannot sign in any more, stop the server and run this. It clears the same things and ends all sessions; the password stays:
 
@@ -287,7 +289,7 @@ GoCounter uses IP addresses and full user agents to make the visitor id, and doe
 
 GoCounter keeps each site's newest hits in memory too, five million across all sites. A view of 30 days takes about 18 ms on a laptop if the site has four million hits, and 2 ms if it has 60,000. With five million hits the program uses about 1.8 GB; with 60,000, about 50 MB.
 
-Anyone can send hits with new addresses, titles and fields, so their texts have a limit too: 128 MB in memory, where a blog with five million hits has less than 1 MB. Beyond that, GoCounter keeps fewer hits of the site in memory, and the log says so. For a site with many different texts, the dashboard answers one view after another, and with fewer processors at once.
+Anyone can send hits with new addresses, titles and fields, so their texts have a limit too: 128 MB in memory, where a blog with five million hits has less than 1 MB. Beyond that, GoCounter keeps fewer hits of the site in memory, and the log says so. Of the hits of today and yesterday, which take more memory, it keeps at most 1.25 million. For a site with many different texts, the dashboard answers one view after another, and with fewer processors at once.
 
 After a start, GoCounter needs a moment to read a large site into memory (four million hits: about 2 seconds on a laptop). Until then, and for hits older than the newest five million, the database answers, which takes up to a second.
 

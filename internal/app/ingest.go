@@ -86,22 +86,20 @@ type sender struct {
 // Ingest turns hits into rows. Everything that counts visits goes through it:
 // the script, the pixel, the API and log files.
 type Ingest struct {
-	store      *Store
-	sites      map[string]bool
-	ipHeader   string
-	apiKey     string
-	geo        *maxminddb.Reader
-	limit      *limiter
-	ignoreIPs  []netip.Prefix                 // From -ignore-ip.
-	savedIPs   atomic.Pointer[[]netip.Prefix] // From Settings; see ignore.go.
-	ignoreMu   sync.Mutex                     // Held while those change.
-	auth       *Auth                          // For guards on owner writes.
-	skipMu     sync.Mutex
-	skipSecret string
-	omit       map[string]bool
-	salt       salt
-	regions    sync.Map // Codes whose names are stored.
-	cloudTold  sync.Once
+	store     *Store
+	sites     map[string]bool
+	ipHeader  string
+	apiKey    string
+	geo       *maxminddb.Reader
+	limit     *limiter
+	ignoreIPs []netip.Prefix                 // From -ignore-ip.
+	savedIPs  atomic.Pointer[[]netip.Prefix] // From Settings; see ignore.go.
+	ignoreMu  sync.Mutex                     // Held while those change.
+	auth      *Auth                          // For guards on owner writes.
+	omit      map[string]bool
+	salt      salt
+	regions   sync.Map // Codes whose names are stored.
+	cloudTold sync.Once
 }
 
 // omittable is what -omit can leave out.
@@ -173,14 +171,15 @@ func botAgent(ua string) bool {
 }
 
 // hiddenPage stands for the page of a hit whose browser says that it is on
-// another site, but not on which.
+// another host, but not on which.
 const hiddenPage = "hidden"
 
 // pageOf returns where a request comes from: named, what the browser said, or
 // hiddenPage. Any page can keep browsers from naming it. Then they still tell
-// that the request goes to another site, unless GoCounter is on plain http.
+// that it is not of this host, unless GoCounter is on plain http. A page on
+// another host of the same domain (same-site) may be a stranger's too.
 func pageOf(r *http.Request, named string) string {
-	if named == "" && r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+	if from := r.Header.Get("Sec-Fetch-Site"); named == "" && (from == "cross-site" || from == "same-site") {
 		return hiddenPage
 	}
 	return named

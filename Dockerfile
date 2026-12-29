@@ -4,6 +4,7 @@
 # Both images are pinned, so nobody can replace them unnoticed. That also keeps
 # out their updates: look up new digests before each release, with
 # docker buildx imagetools inspect golang:1.27-trixie
+# and the one of moby/buildkit in .github/workflows/image.yml.
 FROM --platform=$BUILDPLATFORM golang:1.27-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS build
 RUN apt-get update && apt-get install -y --no-install-recommends g++-x86-64-linux-gnu g++-aarch64-linux-gnu
 WORKDIR /src

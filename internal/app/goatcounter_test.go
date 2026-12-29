@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -231,4 +232,51 @@ func statsQuery(day string, filters map[string]string) Query {
 	to := from.AddDate(0, 0, 1)
 	return Query{Site: "example.com", Loc: time.UTC, Start: from, End: to, FullEnd: to,
 		PrevStart: from.AddDate(0, 0, -1), PrevEnd: from, Filters: filters}
+}
+
+// A small file can unpack to very much: texts are cut as they are read, and all
+// of them together have a limit.
+func TestGoatTextsAreShort(t *testing.T) {
+	defer func(was int) { maxGoatTexts = was }(maxGoatTexts)
+	long := strings.Repeat("x", 450_000)
+	day := time.Now().UTC().AddDate(0, 0, -2).Format(time.DateOnly)
+	read := func(change map[string]string) (list []Event, err error) {
+		b := goatZip(t, day, change)
+		z, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = goatJSON("example.com", z).read(func(e Event) error {
+			list = append(list, e)
+			return nil
+		})
+		return list, err
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	list, err := read(map[string]string{
+		"paths.jsonl":     `{"id":1,"path":"/` + long + `","title":"` + long + `"}`,
+		"refs.jsonl":      `{"id":2,"ref":"example.org/` + long + `","ref_scheme":"h"}`,
+		"browsers.jsonl":  `{"id":1,"name":"` + long + `","version":"1"}`,
+		"hit_stats.jsonl": `{"hour":"DAYT08:00:00Z","path_id":1,"ref_id":2,"count":2000}`,
+	})
+	runtime.ReadMemStats(&after)
+	if err != nil || len(list) != 2000 {
+		t.Fatalf("%d hits, %v", len(list), err)
+	}
+	for _, e := range list[:1] {
+		if len(e.Path) != maxPath || len(e.Title) != 500 || len(e.Ref) != 1000 || len(e.Browser) > 100 || e.Source != "example.org" {
+			t.Errorf("path %d, title %d, referrer %d, browser %d, source %q", len(e.Path), len(e.Title), len(e.Ref), len(e.Browser), e.Source)
+		}
+	}
+	if took := (after.TotalAlloc - before.TotalAlloc) >> 20; took > 100 {
+		t.Errorf("reading took %d MB", took)
+	}
+	if _, err := read(map[string]string{"location_stats.jsonl": `{"day":"DAY","path_id":1,"location":"` + long + `","count":1}`}); err == nil {
+		t.Error("a place of 450 KB was read")
+	}
+	maxGoatTexts = 20
+	if _, err := read(nil); err == nil || !strings.Contains(err.Error(), "the names are longer") {
+		t.Errorf("no limit on all names: %v", err)
+	}
 }

@@ -2,6 +2,8 @@ import { useReducer, useRef, type ReactNode } from "react"
 import { SearchIcon } from "lucide-react"
 import { AnswerPanel } from "@/components/answer-panel"
 import { CopyBlock } from "@/components/copy-block"
+import { EditDialog } from "@/components/edit-dialog"
+import { Password } from "@/components/security"
 import { Button } from "@/components/ui/button"
 import {
   Item,
@@ -14,6 +16,7 @@ import {
 import { formats, t } from "@/lib/i18n"
 import { post, reason } from "@/lib/stats"
 import { useAnswer } from "@/lib/use-answer"
+import { useEdit } from "@/lib/use-edit"
 import { nextDns } from "@/machines/dns"
 import {
   nextKeyChange,
@@ -42,20 +45,14 @@ export function SearchConsoleSettings() {
   const [change, dispatchChange] = useReducer(nextKeyChange, {
     state: "none",
   })
+  const editor = useEdit("") // What the chosen key file holds.
   const file = useRef<HTMLInputElement>(null)
 
-  async function send(url: string, body?: string) {
+  async function remove() {
     dispatchChange({ type: "send" })
     try {
-      const r = await post(url, body)
-      if (r.status === 200) {
-        const added: SearchKey = await r.json()
-        dispatchChange({
-          type: "added",
-          account: added.account,
-          sites: added.sites,
-        })
-      } else dispatchChange({ type: "cleared" })
+      await post("/api/search-console/delete")
+      dispatchChange({ type: "cleared" })
       retry()
     } catch (e) {
       dispatchChange({ type: "failed", message: reason(e) })
@@ -64,7 +61,18 @@ export function SearchConsoleSettings() {
 
   async function choose(chosen: File | undefined) {
     if (file.current) file.current.value = "" // The same file may come again.
-    if (chosen) await send("/api/search-console", await chosen.text())
+    if (chosen) editor.open(await chosen.text())
+  }
+
+  async function add(form: FormData) {
+    const password = String(form.get("password"))
+    const body = JSON.stringify({ password, key: editor.edit.subject })
+    const send = async () => {
+      const r = await post("/api/search-console", body)
+      const { account, sites }: SearchKey = await r.json()
+      dispatchChange({ type: "added", account, sites })
+    }
+    if (await editor.run("save", send)) retry()
   }
 
   return (
@@ -119,7 +127,7 @@ export function SearchConsoleSettings() {
                       variant="destructive"
                       size="sm"
                       disabled={change.state === "sending"}
-                      onClick={() => send("/api/search-console/delete")}
+                      onClick={remove}
                     >
                       {t({
                         id: "searchConsole.remove",
@@ -135,26 +143,19 @@ export function SearchConsoleSettings() {
                     disabled={change.state === "sending"}
                     onClick={() => file.current?.click()}
                   >
-                    {change.state === "sending"
+                    {now.state === "stored"
                       ? t({
-                          id: "searchConsole.checking",
-                          defaultMessage: "Checking with Google…",
+                          id: "searchConsole.replace",
+                          defaultMessage: "Replace key…",
                           description:
-                            "Button label while GoCounter checks a new key with Google.",
+                            "Button that opens a file picker to replace the Search Console key file.",
                         })
-                      : now.state === "stored"
-                        ? t({
-                            id: "searchConsole.replace",
-                            defaultMessage: "Replace key…",
-                            description:
-                              "Button that opens a file picker to replace the Search Console key file.",
-                          })
-                        : t({
-                            id: "searchConsole.add",
-                            defaultMessage: "Add key file…",
-                            description:
-                              "Button that opens a file picker for the key file (JSON) of a Google service account.",
-                          })}
+                      : t({
+                          id: "searchConsole.add",
+                          defaultMessage: "Add key file…",
+                          description:
+                            "Button that opens a file picker for the key file (JSON) of a Google service account.",
+                        })}
                   </Button>
                 </ItemActions>
               )}
@@ -167,6 +168,40 @@ export function SearchConsoleSettings() {
         )}
       </AnswerPanel>
       <Outcome change={change} />
+      <EditDialog
+        edit={editor.edit}
+        title={t({
+          id: "searchConsole.addTitle",
+          defaultMessage: "Connect Search Console",
+          description:
+            "Title of the dialog that asks for the dashboard's password before it adds the chosen Search Console key file.",
+        })}
+        description={t({
+          id: "searchConsole.addDescription",
+          defaultMessage:
+            "Google checks the key first. The key stays until you remove it, also after you sign out.",
+          description:
+            "Text of the dialog that adds a Search Console key file, above the password field.",
+        })}
+        verb={{
+          do: t({
+            id: "searchConsole.connect",
+            defaultMessage: "Connect",
+            description:
+              "Button of the dialog that adds a Search Console key file.",
+          }),
+          doing: t({
+            id: "searchConsole.checking",
+            defaultMessage: "Checking with Google…",
+            description:
+              "Button label while GoCounter checks a new key with Google.",
+          }),
+        }}
+        onClose={editor.close}
+        onSave={add}
+      >
+        <Password autoFocus />
+      </EditDialog>
     </div>
   )
 }

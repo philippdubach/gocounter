@@ -943,11 +943,13 @@ test("search console key: one change at a time, late answers change nothing", ()
   const sending = nextKeyChange(start, { type: "send" })
   assert.equal(sending.state, "sending")
   assert.equal(nextKeyChange(sending, { type: "send" }), sending)
-  const added = nextKeyChange(sending, {
+  const add: KeyChangeEvent = {
     type: "added",
     account: "a@example.com",
     sites: ["a.com"],
-  })
+  }
+  assert.equal(nextKeyChange(sending, add), sending)
+  const added = nextKeyChange(start, add)
   assert.deepEqual(added, {
     state: "added",
     account: "a@example.com",

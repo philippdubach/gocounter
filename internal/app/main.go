@@ -43,8 +43,9 @@ server, set a key for the API in GOCOUNTER_API_KEY. To get mail from GoCounter,
 set GOCOUNTER_SMTP and -mail-to.
 
 Use reset-signin when you cannot sign in any more: it turns authenticator codes
-off, removes all passkeys, the links that leave a browser out and the Search
-Console key from Settings, and ends all sessions. The password stays.
+off, removes all passkeys, the links that leave a browser out, the addresses
+left out and the Search Console key from Settings, and ends all sessions. The
+password stays.
 Stop the server before you run import or reset-signin: only one process can
 open the database.
 
@@ -260,6 +261,9 @@ func serve(args []string) error {
 		return err
 	}
 	store.space.most = most
+	if err := store.checkGuard(); err != nil {
+		return errors.Join(err, store.Close())
+	}
 	password := os.Getenv("GOCOUNTER_PASSWORD")
 	auth, err := NewAuth(store, password, *ipHeader)
 	if err != nil {

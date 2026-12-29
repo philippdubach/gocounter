@@ -742,6 +742,12 @@ func TestMailFlags(t *testing.T) {
 	}
 }
 
+// keyForm is what Settings sends to add a key.
+func keyForm(password string, file []byte) string {
+	b, _ := json.Marshal(map[string]string{"password": password, "key": string(file)})
+	return string(b)
+}
+
 func TestSearchConsoleKey(t *testing.T) {
 	c, _, file := google(t)
 	defer func(api string) { searchAPI = api }(searchAPI)
@@ -751,11 +757,20 @@ func TestSearchConsoleKey(t *testing.T) {
 	if _, body := owner("GET", "/api/search-console", ""); strings.TrimSpace(body) != `{"state":"none","account":"","sites":[],"missing":[]}` {
 		t.Error(body)
 	}
-	if code, _ := owner("POST", "/api/search-console", `{"type":"other"}`); code != 400 {
+	if code, _ := owner("POST", "/api/search-console", keyForm("secret", []byte(`{"type":"other"}`))); code != 400 {
 		t.Error("took a file that is no key:", code)
 	}
+	// The key outlives the session, so an open dashboard is not enough to add one.
+	for _, body := range []string{string(file), keyForm("", file), keyForm("wrong", file)} {
+		if code, _ := owner("POST", "/api/search-console", body); code != 403 {
+			t.Error("took a key without the password:", code)
+		}
+	}
+	if _, body := owner("GET", "/api/search-console", ""); !strings.Contains(body, `"state":"none"`) {
+		t.Error("kept a key without the password:", body)
+	}
 	// Google shows www.example.com to the account, and open.org only unverified.
-	if code, body := owner("POST", "/api/search-console", string(file)); code != 200 || strings.TrimSpace(body) != `{"state":"stored","account":"gc@x.iam","sites":["example.com"],"missing":["open.org"]}` {
+	if code, body := owner("POST", "/api/search-console", keyForm("secret", file)); code != 200 || strings.TrimSpace(body) != `{"state":"stored","account":"gc@x.iam","sites":["example.com"],"missing":["open.org"]}` {
 		t.Error(code, body)
 	}
 	const path = "/api/search?site=example.com&from=2026-01-01&to=2026-01-02"
@@ -811,7 +826,7 @@ func TestSearchConsoleDNS(t *testing.T) {
 	if code, _ := owner("POST", "/api/search-console/record?site=open.org", ""); code != 409 {
 		t.Error("gave a record without a key:", code)
 	}
-	if code, body := owner("POST", "/api/search-console", string(file)); code != 200 || !strings.Contains(body, `"missing":["open.org"]`) {
+	if code, body := owner("POST", "/api/search-console", keyForm("secret", file)); code != 200 || !strings.Contains(body, `"missing":["open.org"]`) {
 		t.Fatal(code, body)
 	}
 	if code, _ := owner("POST", "/api/search-console/record?site=elsewhere.com", ""); code != 400 {
@@ -875,7 +890,7 @@ func TestSearchWeek(t *testing.T) {
 	searchAPI = c.api
 	_, srv := testServer(t)
 	owner := signIn(t, srv)
-	if code, body := owner("POST", "/api/search-console", string(file)); code != 200 {
+	if code, body := owner("POST", "/api/search-console", keyForm("secret", file)); code != 200 {
 		t.Fatal(code, body)
 	}
 	today := time.Now().UTC()
@@ -904,7 +919,7 @@ func TestSearchPages(t *testing.T) {
 	if code, _ := owner("GET", path, ""); code != 400 {
 		t.Error("answered without a key:", code)
 	}
-	if code, body := owner("POST", "/api/search-console", string(file)); code != 200 {
+	if code, body := owner("POST", "/api/search-console", keyForm("secret", file)); code != 200 {
 		t.Fatal(code, body)
 	}
 	day := time.Date(2025, 5, 1, 0, 0, 0, 0, time.UTC)

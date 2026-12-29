@@ -140,7 +140,7 @@ func TestAuth(t *testing.T) {
 		t.Error("wrong password accepted")
 	}
 	r, _ := http.Post(srv.URL+"/api/login", "", strings.NewReader(`{"password":"secret"}`))
-	if len(r.Cookies()) != 1 {
+	if sessionOf(r) == nil {
 		t.Fatal("no cookie")
 	}
 	get := func(path string, c *http.Cookie) (int, string) {
@@ -154,7 +154,7 @@ func TestAuth(t *testing.T) {
 		b, _ := io.ReadAll(resp.Body)
 		return resp.StatusCode, string(b)
 	}
-	c := r.Cookies()[0]
+	c := sessionOf(r)
 	code, body := get("/api/stats?site=example.com&from=2026-01-01&to=2026-12-31&tz=Europe/Zurich", c)
 	if code != 200 || !json.Valid([]byte(body)) {
 		t.Errorf("stats: %d %s", code, body)
@@ -361,10 +361,20 @@ func TestVisitorWithTwoDevices(t *testing.T) {
 	}
 }
 
+// sessionOf returns the cookie of the session that an answer began.
+func sessionOf(r *http.Response) *http.Cookie {
+	for _, c := range r.Cookies() {
+		if c.Name == "gocounter" {
+			return c
+		}
+	}
+	return nil
+}
+
 func signIn(t *testing.T, srv *httptest.Server) func(method, path, body string) (int, string) {
 	t.Helper()
 	r, err := http.Post(srv.URL+"/api/login", "", strings.NewReader(`{"password":"secret"}`))
-	if err != nil || len(r.Cookies()) != 1 {
+	if err != nil || sessionOf(r) == nil {
 		t.Fatal("could not sign in", err)
 	}
 	return func(method, path, body string) (int, string) {
@@ -397,6 +407,10 @@ func TestSpamReferrer(t *testing.T) {
 	}
 	if v := stats(t, s, nil).Totals.Views; v != 3 {
 		t.Errorf("%d views, want the 3 that are not spam", v)
+	}
+	long := strings.Repeat("a.", 30_000)
+	if begun := time.Now(); !isSpam(long+"semalt.com") || isSpam(long+"example.com") || time.Since(begun) > 20*time.Millisecond {
+		t.Errorf("a long name of a host took %s", time.Since(begun))
 	}
 	if isSpam("com") || isSpam("") || len(spammers) < 2000 {
 		t.Error("bad list")

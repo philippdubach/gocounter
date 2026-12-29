@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -22,7 +23,9 @@ import (
 	"net/url"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -476,7 +479,7 @@ func TestSessionCookieBindsKeySnapshot(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest("POST", "/", nil)
 	auth.startWith(rec, req, key)
-	cookie := rec.Result().Cookies()[0]
+	cookie := sessionOf(rec.Result())
 	req2 := httptest.NewRequest("GET", "/", nil)
 	req2.AddCookie(cookie)
 	if auth.valid(req2) {
@@ -559,9 +562,19 @@ func TestSkipTokens(t *testing.T) {
 			t.Errorf("invalid skip token %q: %d", q, code)
 		}
 	}
-	again := &Ingest{store: s}
-	if again.skipToken("example.com") != token {
-		t.Error("skip token changed across instances")
+	auth, err := NewAuth(s, "secret", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if (&Ingest{store: s, auth: auth}).skipToken("example.com") != token {
+		t.Error("a restart ended the links")
+	}
+	// Whoever copied the session has the links too, so they end with it.
+	if code, _ := owner("POST", "/api/logout", ""); code != http.StatusNoContent {
+		t.Fatal("signing out:", code)
+	}
+	if code, _ := skip("site=example.com&token=" + token); code != http.StatusForbidden {
+		t.Error("a link works after its session ended:", code)
 	}
 }
 
@@ -577,6 +590,33 @@ func TestHeaderValuesAreBounded(t *testing.T) {
 		t.Error("device name is not bounded")
 	}
 	_ = botAgent(r.UserAgent())
+}
+
+// The tries of the owner are for those who are signed in, or were at the same
+// address. Someone whose session the owner ended is a stranger again.
+func TestEndedSessionsAreStrangers(t *testing.T) {
+	auth, _ := signInServer(t)
+	for name, end := range map[string]func(cookie *http.Cookie){
+		"signing out": func(c *http.Cookie) {
+			r := httptest.NewRequest("POST", "/api/logout", nil)
+			r.AddCookie(c)
+			auth.Logout(httptest.NewRecorder(), r)
+		},
+		"a change": func(*http.Cookie) {
+			if _, _, err := auth.change(true, func(*factors) error { return nil }); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		r, rec := httptest.NewRequest("POST", "/api/login", nil), httptest.NewRecorder()
+		auth.startWith(rec, r, auth.key)
+		if !auth.friend(r) {
+			t.Fatal("the address of a new session is not known")
+		}
+		if end(sessionOf(rec.Result())); auth.friend(r) {
+			t.Error("after", name, "the address still takes the owner's tries")
+		}
+	}
 }
 
 func TestForgottenSlotIsNotRebuilt(t *testing.T) {
@@ -598,7 +638,7 @@ func TestForgottenSlotIsNotRebuilt(t *testing.T) {
 func TestChangesNeedTheDashboardsAddress(t *testing.T) {
 	s, srv := testServer(t)
 	resp, _ := rawRequest(t, srv, "POST", "/api/login", `{"password":"secret"}`, nil)
-	cookie := resp.Cookies()[0]
+	cookie := sessionOf(resp)
 	send := func(path, body string, headers ...string) int {
 		req, _ := http.NewRequest("POST", srv.URL+path, strings.NewReader(body))
 		req.AddCookie(cookie)
@@ -692,11 +732,11 @@ func TestPasswordChangeEndsWhatTheOldOneGave(t *testing.T) {
 		rec := httptest.NewRecorder()
 		auth.startWith(rec, httptest.NewRequest("POST", "/", nil), auth.key)
 		req := httptest.NewRequest("GET", "/", nil)
-		req.AddCookie(rec.Result().Cookies()[0])
+		req.AddCookie(sessionOf(rec.Result()))
 		return req
 	}
 	left := func() (all string) {
-		for _, k := range []string{skipMeta, searchKeyMeta, "sign_in"} {
+		for _, k := range []string{ignoreMeta, searchKeyMeta, "sign_in"} {
 			v, _ := store.Meta(k)
 			all += v
 		}
@@ -704,7 +744,7 @@ func TestPasswordChangeEndsWhatTheOldOneGave(t *testing.T) {
 	}
 	leave := func() {
 		t.Helper()
-		if err := store.SetMeta(skipMeta, "s", searchKeyMeta, "{}", "sign_in", `{"passkeys":[{}]}`); err != nil {
+		if err := store.SetMeta(ignoreMeta, "0.0.0.0/0", searchKeyMeta, "{}", "sign_in", `{"passkeys":[{}]}`); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -788,6 +828,66 @@ func TestStrangersDoNotUseUpTheOwnersTries(t *testing.T) {
 	}
 	if code := login("192.0.2.1", "secret"); code != http.StatusNoContent {
 		t.Errorf("the owner's address after the limit: %d", code)
+	}
+
+	// A browser that signed in before gets in from anywhere, also after a restart
+	// and without a session. Its tries are its own, and its cookie opens nothing.
+	from := func(auth *Auth, ip, password string, c *http.Cookie) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", "/api/login", strings.NewReader(`{"password":"`+password+`"}`))
+		req.Header.Set("X-Test-IP", ip)
+		if c != nil {
+			req.AddCookie(c)
+		}
+		rec := httptest.NewRecorder()
+		auth.Login(rec, req)
+		return rec
+	}
+	knownOf := func(rec *httptest.ResponseRecorder) *http.Cookie {
+		for _, c := range rec.Result().Cookies() {
+			if c.Name == knownCookie {
+				return c
+			}
+		}
+		t.Fatal("no cookie of a known browser")
+		return nil
+	}
+	known, second := knownOf(from(auth, "192.0.2.1", "secret", nil)), knownOf(from(auth, "192.0.2.1", "secret", nil))
+	if !known.HttpOnly || known.SameSite != http.SameSiteStrictMode || known.Path != "/api/" || known.Value == second.Value {
+		t.Errorf("%+v", known)
+	}
+	again, err := NewAuth(store, "secret", "X-Test-IP")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 2 * again.passwords.max {
+		from(again, fmt.Sprintf("198.51.100.%d", i), "guess", nil)
+		from(again, fmt.Sprintf("198.51.100.%d", i), "guess", second)
+	}
+	forged := &http.Cookie{Name: knownCookie, Value: "x." + signKey([]byte("no"), "x")}
+	n := 0
+	for c, want := range map[*http.Cookie]int{known: 204, second: 429, forged: 429, nil: 429} {
+		n++ // The address of who gets in is known from then on.
+		if rec := from(again, fmt.Sprint("203.0.113.", n), "secret", c); rec.Code != want {
+			t.Errorf("%v: %d, want %d", c, rec.Code, want)
+		} else if want == 204 && knownOf(rec).Value != known.Value {
+			t.Error("a known browser got another id")
+		}
+	}
+	if r := httptest.NewRequest("GET", "/", nil); true {
+		r.AddCookie(known)
+		r.AddCookie(&http.Cookie{Name: "gocounter", Value: known.Value})
+		if again.valid(r) {
+			t.Error("the cookie of a known browser is a session")
+		}
+	}
+	if err := ResetSignIn(store); err != nil {
+		t.Fatal(err)
+	}
+	if reset, err := NewAuth(store, "secret", ""); err != nil || reset.knownKey == nil || hmac.Equal(reset.knownKey, again.knownKey) {
+		t.Error("reset-signin keeps the known browsers", err)
+	}
+	if changed, err := NewAuth(store, "another secret", ""); err != nil || hmac.Equal(changed.knownKey, again.knownKey) {
+		t.Error("a new password keeps the known browsers", err)
 	}
 	for i := range 2 * maxFriends {
 		r := httptest.NewRequest("GET", "/", nil)
@@ -877,6 +977,63 @@ func TestSlowGuestsHoldNoPlace(t *testing.T) {
 
 // Before the server answers, it waits for a body that was announced. A guest who
 // never sends one must not hold a place meanwhile.
+// Answers wait in memory for those who read slowly.
+func TestUnreadAnswersAreBounded(t *testing.T) {
+	u := &unread{by: map[string]int{}}
+	const each = 3 << 20
+	held := 0
+	for i := range 100 {
+		for range 20 {
+			if u.add(fmt.Sprint(i), each) {
+				held++
+			}
+		}
+		if n := u.by[fmt.Sprint(i)]; n > maxUnreadEach {
+			t.Fatal("one address holds", n)
+		}
+	}
+	if u.all != held*each || u.all > maxUnread || u.all < maxUnread-each {
+		t.Errorf("%d answers with %d bytes wait", held, u.all)
+	}
+	for who, n := range u.by {
+		u.done(who, n)
+	}
+	if u.all != 0 || len(u.by) != 0 {
+		t.Errorf("left: %+v", u)
+	}
+
+	// The same through the server: a guest who takes nothing gets no more.
+	store, _ := testServer(t)
+	auth, err := NewAuth(store, "secret", "X-Test-IP")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &App{store: store, auth: auth, sites: []string{"example.com"}, public: []string{"example.com"}, guests: newGuestLimits()}
+	big := a.readable(func(w http.ResponseWriter, _ *http.Request) { w.Write(make([]byte, maxUnreadEach/4)) })
+	ask := func(ip string, w http.ResponseWriter) {
+		r := httptest.NewRequest("GET", "/api/stats?site=example.com", nil)
+		r.Header.Set("X-Test-IP", ip)
+		big(w, r)
+	}
+	free, waiting := make(chan struct{}), make(chan struct{})
+	var slow sync.WaitGroup
+	for range 4 {
+		slow.Go(func() { ask("192.0.2.1", stuckWriter{httptest.NewRecorder(), waiting, free}) })
+		<-waiting
+	}
+	for ip, want := range map[string]int{"192.0.2.1": http.StatusServiceUnavailable, "192.0.2.2": http.StatusOK} {
+		rec := httptest.NewRecorder()
+		if ask(ip, rec); rec.Code != want {
+			t.Errorf("%s: %d, want %d", ip, rec.Code, want)
+		}
+	}
+	close(free)
+	slow.Wait()
+	if a.guests.unread.all != 0 {
+		t.Error("bytes left after all were read:", a.guests.unread.all)
+	}
+}
+
 func TestGuestsWhoAnnounceABodyHoldNoPlace(t *testing.T) {
 	_, srv := testServer(t)
 	const path = "/api/stats?site=open.org&from=2026-01-01&to=2026-01-02&tz=UTC"
@@ -903,8 +1060,8 @@ func TestGuestsWhoAnnounceABodyHoldNoPlace(t *testing.T) {
 // What an export changes for spreadsheets, a restore undoes.
 func TestCSVCellsComeBack(t *testing.T) {
 	t.Parallel()
-	parts := []string{";", "'", "=", "+", "-", "@", "\t", "\r", "\n", "a", " "}
-	formula := regexp.MustCompile(`(^|[;\r\n])[=+\-@\t]`)
+	parts := []string{";", "'", "=", "+", "-", "@", "\t", "\r", "\n", "a", " ", `"`, "\u00a0"}
+	formula := regexp.MustCompile(`(^|[;\r\n])[\s\v\p{Z}"]*[=+\-@]`)
 	var try func(s string, left int)
 	try = func(s string, left int) {
 		cell := csvCell(s)
@@ -1041,7 +1198,7 @@ func TestHitsOfHiddenPages(t *testing.T) {
 		want         int
 	}{
 		{"cross-site", "", 403}, {"cross-site", "null", 403}, {"cross-site", "https://example.com", 200},
-		{"same-site", "", 200}, {"none", "", 200}, {"", "", 200},
+		{"same-site", "", 403}, {"same-site", "https://www.example.com", 200}, {"same-origin", "", 200}, {"none", "", 200}, {"", "", 200},
 	} {
 		view, _ := http.NewRequest("POST", srv.URL+"/api/event", strings.NewReader(`{"k":"view","s":"example.com","v":"aaaaaaaaaaaaaaa1","p":"/"}`))
 		pixel, _ := http.NewRequest("GET", srv.URL+"/pixel.gif?site=example.com&path=/", nil)
@@ -1067,8 +1224,8 @@ func TestHitsOfHiddenPages(t *testing.T) {
 			}
 		}
 	}
-	if e := events(t, s); len(e) != 8 {
-		t.Errorf("%d hits, want 8", len(e))
+	if e := events(t, s); len(e) != 10 {
+		t.Errorf("%d hits, want 10", len(e))
 	}
 	if normalizeHost("WWW.Example.com. ") != "example.com" || !originAllowed("https://example.com.", "example.com") {
 		t.Error("a dot at the end makes another host")
@@ -1133,6 +1290,16 @@ func TestRoomForHits(t *testing.T) {
 	if n := len(events(t, s)); n != 4 {
 		t.Errorf("%d hits", n)
 	}
+	// Where the disk cannot be asked, only -max-gb is left to end the counting.
+	s.space.free = func(string) (uint64, error) { return 0, errors.ErrUnsupported }
+	if s.checkGuard() != nil {
+		t.Error("-max-gb is not enough:", s.checkGuard())
+	}
+	s.space.most = 1
+	send(503)
+	if s.space.most = 0; s.checkGuard() == nil {
+		t.Error("counts without any limit")
+	}
 	if free, err := freeSpace(filepath.Dir(s.space.path)); err != nil || free == 0 {
 		t.Error(free, err)
 	}
@@ -1140,6 +1307,28 @@ func TestRoomForHits(t *testing.T) {
 		if _, err := bytesOf(in); (err == nil) != ok {
 			t.Errorf("-max-gb %v: %v", in, err)
 		}
+	}
+}
+
+// Many hits at once make GoCounter look at the disk before roomTime is over.
+func TestFloodLooksAtTheDisk(t *testing.T) {
+	t.Parallel()
+	s, _ := testServer(t)
+	left := uint64(keepFree)
+	s.space.free = func(string) (uint64, error) { return left, nil }
+	row := Event{TS: time.Now().UTC(), Site: "example.com", ViewID: "a", Path: "/" + strings.Repeat("x", 100_000)}.row()
+	if err := s.Save("events", row); err != nil {
+		t.Fatal(err)
+	}
+	left = 0
+	if err := s.Save("events", row); err != nil {
+		t.Fatal("looked again at once:", err)
+	}
+	if err := s.Append("events", slices.Repeat([][]driver.Value{row}, roomBytes/100_000)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Save("events", row); !errors.Is(err, errFull) {
+		t.Error("a flood goes on with a full disk:", err)
 	}
 }
 

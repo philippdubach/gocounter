@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/md5"
+	crand "crypto/rand"
 	"database/sql"
 	"database/sql/driver"
 	"encoding/binary"
@@ -43,6 +44,9 @@ const (
 	// About 50 bytes each. Of sites with more, the index has the newest hits, and
 	// SQL answers views of earlier ones.
 	maxIndexed = 5_000_000
+	// Hits of today and yesterday take three times that, and as much again while
+	// they are sorted, so there may be fewer of them.
+	maxLive = maxIndexed / 4
 	// Reading this many takes no longer than answering by SQL, so wait for it.
 	buildAtOnce = 200_000
 	segmentRows = 500_000 // Read at a time, to keep the memory for building small.
@@ -250,6 +254,7 @@ type siteIndex struct {
 	rows     int
 
 	maxRows, maxTexts int  // How large it may get.
+	maxLive           int  // Of those rows.
 	exact             bool // Tell texts apart by a slower hash, as two have the same quick one.
 
 	dictionary
@@ -286,7 +291,7 @@ type queued struct {
 }
 
 func newSiteIndex(site string) *siteIndex {
-	return &siteIndex{site: site, early: map[uint64]measurement{}, maxRows: maxIndexed, maxTexts: maxTexts, dictionary: newDictionary()}
+	return &siteIndex{site: site, early: map[uint64]measurement{}, maxRows: maxIndexed, maxTexts: maxTexts, maxLive: maxLive, dictionary: newDictionary()}
 }
 
 func newDictionary() dictionary {
@@ -369,11 +374,11 @@ type indexes struct {
 	sites map[string]*siteSlot
 	jobs  sync.WaitGroup // Builds; the database closes after them.
 
-	maxRows, maxTexts, minTexts, maxQueued int // Hits, then bytes; other values are for tests.
+	maxRows, maxLive, maxTexts, minTexts, maxQueued int // Hits, then bytes; other values are for tests.
 }
 
 func newIndexes() indexes {
-	return indexes{sites: map[string]*siteSlot{}, maxRows: maxIndexed, maxTexts: maxTexts, minTexts: minTexts, maxQueued: maxQueued}
+	return indexes{sites: map[string]*siteSlot{}, maxRows: maxIndexed, maxLive: maxLive, maxTexts: maxTexts, minTexts: minTexts, maxQueued: maxQueued}
 }
 
 type slotState string
@@ -517,7 +522,7 @@ func (s *Store) indexOf(ctx context.Context, site string) *siteIndex {
 		return nil
 	}
 	if x := xs.caughtUp(slot); x != nil {
-		if x.worn() {
+		if xs.worn(x) {
 			s.build(site, slot) // It takes over when it is ready.
 		}
 		return x
@@ -568,7 +573,47 @@ func (xs *indexes) slotOf(site string) *siteSlot {
 func (x *siteIndex) worn() bool {
 	x.mu.RLock()
 	defer x.mu.RUnlock()
-	return len(x.segments) > maxSegments || x.rows > x.maxRows+x.maxRows/10 || x.weight() > x.maxTexts+x.maxTexts/4
+	return len(x.segments) > maxSegments || x.rows > x.maxRows+x.maxRows/10 || len(x.live) > x.maxLive+x.maxLive/4 || x.weight() > x.maxTexts+x.maxTexts/4
+}
+
+// room returns how many hits, live hits and bytes of texts the index of a site
+// may keep beside those of the others. The caller holds feed.
+func (xs *indexes) room(site string) (rows, live, texts int) {
+	rows, live, texts = xs.maxRows, xs.maxLive, xs.maxTexts
+	for name, o := range xs.sites {
+		if name != site && o.index != nil {
+			o.index.mu.RLock()
+			rows -= o.index.rows
+			live -= len(o.index.live)
+			texts -= o.index.weight()
+			o.index.mu.RUnlock()
+		}
+	}
+	return max(rows, min(xs.maxRows, buildAtOnce)), max(live, min(xs.maxLive, buildAtOnce)), max(texts, xs.minTexts)
+}
+
+// worn is that of the index, or that all indexes together have grown too large
+// and this one is over its share. What was left for it when it was built may have
+// gone to others since. The largest goes first, or a small one would lose its
+// hits to it.
+func (xs *indexes) worn(x *siteIndex) bool {
+	if x.worn() {
+		return true
+	}
+	xs.feed.Lock()
+	defer xs.feed.Unlock()
+	rows, live, texts := xs.room(x.site)
+	mostRows, mostLive, mostTexts := 0, 0, 0
+	for _, o := range xs.sites {
+		if o.index != nil && o.index != x {
+			o.index.mu.RLock()
+			mostRows, mostLive, mostTexts = max(mostRows, o.index.rows), max(mostLive, len(o.index.live)), max(mostTexts, o.index.weight())
+			o.index.mu.RUnlock()
+		}
+	}
+	x.mu.RLock()
+	defer x.mu.RUnlock()
+	return x.rows >= mostRows && x.rows > rows+rows/10 || len(x.live) >= mostLive && len(x.live) > live+live/4 || x.weight() >= mostTexts && x.weight() > texts+texts/4
 }
 
 // build starts to read a site's hits, unless that is under way, and returns a
@@ -588,16 +633,7 @@ func (s *Store) build(site string, slot *siteSlot) <-chan struct{} {
 	// Only for reading: a transaction that begins as its context ends stays open.
 	ctx, stop := context.WithCancel(s.ctx)
 	slot.begin(&indexBuild{x, done, stop})
-	otherRows, otherTexts := 0, 0
-	for name, o := range xs.sites {
-		if name != site && o.index != nil {
-			o.index.mu.RLock()
-			otherRows += o.index.rows
-			otherTexts += o.index.weight()
-			o.index.mu.RUnlock()
-		}
-	}
-	x.maxRows, x.maxTexts = max(xs.maxRows-otherRows, min(xs.maxRows, buildAtOnce)), max(xs.maxTexts-otherTexts, xs.minTexts)
+	x.maxRows, x.maxLive, x.maxTexts = xs.room(site)
 	conn, err := s.db.Conn(s.ctx)
 	var tx *sql.Tx
 	if err == nil {
@@ -639,6 +675,15 @@ func (s *Store) build(site string, slot *siteSlot) <-chan struct{} {
 			if s.ctx.Err() == nil {
 				slog.Error("index", "site", site, "err", err)
 			}
+			// The old index goes on answering, but not when it grows without end.
+			if old := slot.index; old != nil {
+				old.mu.RLock()
+				weight := old.weight()
+				old.mu.RUnlock()
+				if weight > 2*old.maxTexts {
+					slot.overflow()
+				}
+			}
 			return
 		}
 		if large = x.rows > buildAtOnce; large {
@@ -654,8 +699,9 @@ func startOfLive(now time.Time) int64 {
 
 // fill reads as many of the newest hits as the index has room for.
 func (x *siteIndex) fill(ctx context.Context, conn *sql.Conn, tx *sql.Tx) error {
-	limit := x.maxRows
+	limit, all := x.maxRows, x.rows
 	for {
+		x.rows = all // A read before this one may have cut it, and then this one would take every hit.
 		err := x.read(ctx, conn, tx, limit)
 		switch {
 		case errors.Is(err, errCollision) && !x.exact:
@@ -673,13 +719,27 @@ func (x *siteIndex) fill(ctx context.Context, conn *sql.Conn, tx *sql.Tx) error 
 // roughHash is quick, but someone could make two texts for which it is the same.
 var roughHash = func(cols string) string { return "hash(" + cols + ")" }
 
-func exactHash(cols string) string {
-	return "md5_number_lower(md5(" + strings.ReplaceAll(cols, ", ", ") || md5(") + "))"
+// exactHash begins each text with a secret of this one build, so that nobody can
+// look for two such texts beforehand. Without it, anyone could take two of the
+// known texts with the same MD5, and no index could be built.
+func exactHash() func(cols string) string {
+	begin := "md5('" + crand.Text() + "' || "
+	return func(cols string) string {
+		return "md5_number_lower(" + begin + strings.ReplaceAll(cols, ", ", ") || "+begin) + "))"
+	}
 }
 
 // read fills the index from the database.
 func (x *siteIndex) read(ctx context.Context, conn *sql.Conn, tx *sql.Tx, limit int) error {
 	x.from, x.liveFrom = math.MinInt64, startOfLive(time.Now())
+	var live int
+	err := tx.QueryRowContext(ctx, `select count(*) from events where site = ? and epoch_us(ts) >= ?`, x.site, x.liveFrom).Scan(&live)
+	if err != nil {
+		return err
+	}
+	if live > x.maxLive {
+		limit = min(limit, x.maxLive)
+	}
 	if x.rows > limit {
 		err := tx.QueryRowContext(ctx, `select epoch_us(min(ts)) from (select ts from events where site = ? order by ts desc limit ?)`, x.site, limit).Scan(&x.from)
 		if err != nil {
@@ -691,23 +751,34 @@ func (x *siteIndex) read(ctx context.Context, conn *sql.Conn, tx *sql.Tx, limit 
 
 	hash := roughHash
 	if x.exact {
-		hash = exactHash
+		hash = exactHash()
 	}
 	// Texts first, each combination once, then the hits with hashes of them.
 	texts := func(cols string, n int, add func(v []string) int32) (map[uint64]int32, error) {
-		_, err := tx.ExecContext(ctx, `create or replace temp table texts as select distinct `+cols+` from events where `+in, x.site, x.from)
-		if err != nil {
-			return nil, err
-		}
 		// DuckDB makes the whole answer before the first row, and does not count
-		// it to its own limit. A text can be in many combinations.
-		var size int
-		err = tx.QueryRowContext(ctx, `select coalesce(sum(strlen(`+strings.ReplaceAll(cols, ", ", `) + strlen(`)+`)), 0)::bigint from texts`).Scan(&size)
+		// it to its own limit. A text can be in many combinations. Besides its
+		// letters, each text takes 16 bytes, and the hash 8.
+		bytes := `strlen(` + strings.ReplaceAll(cols, ", ", `) + strlen(`) + `) + ` + strconv.Itoa(16*n+8)
+		heavy := func(from string, args ...any) error {
+			var size int
+			err := tx.QueryRowContext(ctx, `select coalesce(sum(size), 0)::bigint from (`+from+`)`, args...).Scan(&size)
+			if err == nil && size > 2*x.maxTexts {
+				return errHeavy
+			}
+			return err
+		}
+		// Looked at before the table is made too: texts that do not fit into
+		// DuckDB's memory would end the transaction, and with it the build.
+		err := heavy(`select any_value(`+bytes+`) as size from events where `+in+` group by hash(`+cols+`)`, x.site, x.from)
 		if err != nil {
 			return nil, err
 		}
-		if size > 2*x.maxTexts {
-			return nil, errHeavy
+		_, err = tx.ExecContext(ctx, `create or replace temp table texts as select distinct `+cols+` from events where `+in, x.site, x.from)
+		if err != nil {
+			return nil, err
+		}
+		if err := heavy(`select ` + bytes + ` as size from texts`); err != nil {
+			return nil, err
 		}
 		rows, err := tx.QueryContext(ctx, `select `+hash(cols)+`::ubigint, `+cols+` from texts`)
 		if err != nil {
@@ -1140,7 +1211,7 @@ func (s *Store) keepReady(ctx context.Context, sites []string) {
 			if slot == nil {
 				return
 			}
-			if x := s.index.caughtUp(slot); x != nil && !x.worn() {
+			if x := s.index.caughtUp(slot); x != nil && !s.index.worn(x) {
 				continue
 			}
 			if done := s.build(site, slot); done != nil {

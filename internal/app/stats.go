@@ -311,7 +311,10 @@ func (s *Store) Stats(ctx context.Context, q Query) (*Stats, error) {
 	if err := s.own(ctx, q, st); err != nil {
 		return nil, err
 	}
-	if err := x.stats(ctx, q, st); err != nil {
+	switch err := x.stats(ctx, q, st); {
+	case errors.Is(err, errNumbers):
+		return s.statsSQL(ctx, q)
+	case err != nil:
 		return nil, fmt.Errorf("index: %w", err)
 	}
 	return st, s.nameRegions(ctx, st)

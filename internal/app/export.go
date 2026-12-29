@@ -41,7 +41,7 @@ func exportWidth(header []string) int {
 // csvCell keeps a spreadsheet from taking visitor text for a formula. It also
 // escapes a leading quote, so restore can undo the change without loss.
 func csvCell(s string) string {
-	if s != "" && strings.IndexByte("=+-@\t\r'", s[0]) >= 0 {
+	if s != "" && (strings.IndexByte("=+-@\t\r'", s[0]) >= 0 || hiddenFormula.MatchString(s)) {
 		s = "'" + s
 	}
 	if !strings.ContainsAny(s, ";\r\n") { // Nearly all, and much quicker.
@@ -59,31 +59,82 @@ func csvValue(s string) string {
 }
 
 // In many countries spreadsheets split lines at semicolons, whatever is inside,
-// so a formula can begin after one too. An added quote is told from one that
-// was there by adding one there as well.
+// so a formula can begin after one too, also behind spaces and quotes, which many
+// leave out. An added quote is told from one that was there by adding one there
+// as well.
 var (
-	splitFormula   = regexp.MustCompile(`([;\r\n]'*)([=+\-@\t])`)
-	escapedFormula = regexp.MustCompile(`([;\r\n]'*)'([=+\-@\t])`)
+	hiddenFormula  = regexp.MustCompile(`^[\s\v\p{Z}"]+[=+\-@]`)
+	splitFormula   = regexp.MustCompile(`([;\r\n][\s\v\p{Z}"']*)([=+\-@\t])`)
+	escapedFormula = regexp.MustCompile(`([;\r\n][\s\v\p{Z}"']*)'([=+\-@\t])`)
 )
 
+// Export reads a part of the hits at a time, because DuckDB makes the whole
+// answer before the first row, and does not count it to its own limit.
 func (s *Store) Export(ctx context.Context, site string, w io.Writer) error {
+	begins, err := s.exportParts(ctx, site)
+	if err != nil {
+		return err
+	}
+	c := csv.NewWriter(w)
+	c.Write(exportColumns) // c.Error reports failed writes.
+	for i, from := range begins {
+		// The last part has no end: hits go on arriving.
+		var to sql.NullTime
+		if i+1 < len(begins) {
+			to = sql.NullTime{Time: begins[i+1], Valid: true}
+		}
+		if err := s.exportPart(ctx, site, from, to, c); err != nil {
+			return err
+		}
+	}
+	c.Flush()
+	return c.Error()
+}
+
+// exportSize is about how many bytes the answer for one part of an export takes.
+var exportSize = 256 << 20
+
+// exportParts returns the times at which the parts of an export begin.
+func (s *Store) exportParts(ctx context.Context, site string) (begins []time.Time, err error) {
+	rows, err := s.db.QueryContext(ctx, `
+		select min(ts) from (
+			select ts, sum(500 + strlen(path) + strlen(title) + strlen(ref) + strlen(source) + strlen(campaign) + strlen(detail) + strlen(fields))
+				over (order by ts rows unbounded preceding) // ? as part
+			from events where site = ?
+		) group by part order by 1`, exportSize, site)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var t time.Time
+		if err := rows.Scan(&t); err != nil {
+			return nil, err
+		}
+		if len(begins) == 0 || t.After(begins[len(begins)-1]) { // All hits of one moment are in one part.
+			begins = append(begins, t)
+		}
+	}
+	return begins, rows.Err()
+}
+
+func (s *Store) exportPart(ctx context.Context, site string, from time.Time, to sql.NullTime, c *csv.Writer) error {
+	const part = `site = ? and ts >= ? and (?::timestamp is null or ts < ?)`
 	rows, err := s.db.QueryContext(ctx, `
 		select e.* exclude (region, browser_version, os_version, detail, fields), g.seconds, g.scroll,
 			e.region, e.browser_version, e.os_version, e.detail, p.lcp, p.inp, p.cls, p.ttfb, p.load, e.fields
 		from events e left join (
 			select view_id, max(seconds) as seconds, max(scroll) as scroll
-			from engagement where site = ? group by view_id
+			from engagement where site = ? and view_id in (select view_id from events where `+part+`) group by view_id
 		) g on g.view_id = e.view_id and e.name = '' left join (
 			select view_id, max(lcp) as lcp, max(inp) as inp, max(cls) as cls, max(ttfb) as ttfb, max(load) as load
-			from speed where site = ? group by view_id
+			from speed where site = ? and view_id in (select view_id from events where `+part+`) group by view_id
 		) p on p.view_id = e.view_id and e.name = ''
-		where site = ? order by ts`, site, site, site)
+		where `+part+` order by ts`, site, site, from, to, to, site, site, from, to, to, site, from, to, to)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
-	c := csv.NewWriter(w)
-	c.Write(exportColumns) // c.Error reports failed writes.
 	for rows.Next() {
 		var e Event
 		var seconds, scroll, lcp, inp, cls, ttfb, load sql.NullInt32
@@ -107,7 +158,6 @@ func (s *Store) Export(ctx context.Context, site string, w io.Writer) error {
 		}
 		c.Write(row)
 	}
-	c.Flush()
 	return errors.Join(rows.Err(), c.Error())
 }
 
@@ -260,14 +310,13 @@ func (s *Store) Restore(site string, r io.ReadSeeker, force bool) (n int, err er
 			return err
 		}
 		err := appendTo(conn, []string{"events", "engagement", "speed"}, func(to ...*duckdb.Appender) error {
-			added := 0
+			room := importRoom{s: s}
 			return readExport(site, r, func(e Event, g *Engagement, p *Speed) error {
-				if added++; added%checkRoom == 0 {
-					if err := s.room(); err != nil {
-						return err
-					}
+				row := e.row()
+				if err := room.of(row); err != nil {
+					return err
 				}
-				err := to[0].AppendRow(e.row()...)
+				err := to[0].AppendRow(row...)
 				if err == nil && g != nil {
 					err = to[1].AppendRow(g.row()...)
 				}

@@ -1091,9 +1091,17 @@
     "defaultMessage": "Add key file…",
     "description": "Button that opens a file picker for the key file (JSON) of a Google service account."
   },
+  "searchConsole.addDescription": {
+    "defaultMessage": "Google checks the key first. The key stays until you remove it, also after you sign out.",
+    "description": "Text of the dialog that adds a Search Console key file, above the password field."
+  },
   "searchConsole.addRecord": {
     "defaultMessage": "Add this TXT record for {site} where its DNS is managed, then check. Leave it there: Google looks again now and then.",
     "description": "Instructions above a DNS record in the Search Console setting. site is a domain such as example.com. TXT is a kind of DNS record; keep it as is."
+  },
+  "searchConsole.addTitle": {
+    "defaultMessage": "Connect Search Console",
+    "description": "Title of the dialog that asks for the dashboard's password before it adds the chosen Search Console key file."
   },
   "searchConsole.as": {
     "defaultMessage": "As {account}.",
@@ -1114,6 +1122,10 @@
   "searchConsole.checkingRecord": {
     "defaultMessage": "Google is looking…",
     "description": "Button label while Google looks up the DNS record in the Search Console setting."
+  },
+  "searchConsole.connect": {
+    "defaultMessage": "Connect",
+    "description": "Button of the dialog that adds a Search Console key file."
   },
   "searchConsole.connected": {
     "defaultMessage": "Connected",

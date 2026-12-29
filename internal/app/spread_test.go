@@ -21,7 +21,7 @@ func TestSpread(t *testing.T) {
 						v = r.Int32N(600_001) // A few far from the others.
 					}
 					all = append(all, v)
-					of[r.IntN(parts)].add(v)
+					of[r.IntN(parts)].add(v, new(int))
 				}
 				s := &of[0]
 				for i := range of[1:] {
@@ -63,7 +63,7 @@ func TestSamples(t *testing.T) {
 			for range n {
 				v := r.Int32N(600_000)
 				all = append(all, v)
-				of[r.IntN(parts)].add(v)
+				of[r.IntN(parts)].add(v, new(int))
 			}
 			s := &of[0]
 			for i := range of[1:] {
@@ -89,7 +89,7 @@ func TestSamples(t *testing.T) {
 		}
 	}
 	var one samples
-	one.add(7)
+	one.add(7, new(int))
 	if c := cap(one.head.vals); c != firstChunk {
 		t.Errorf("one number takes a chunk of %d", c)
 	}

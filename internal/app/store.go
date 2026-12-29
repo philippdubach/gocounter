@@ -99,18 +99,21 @@ type Event struct {
 	Detail, Fields                     string
 }
 
-// row copies the texts. Most are parts of a request or of a line of a log file,
-// and would keep all of it in memory for as long as the row is there.
-func (e Event) row() []driver.Value {
-	row := []driver.Value{e.TS, e.Site, e.Name, e.Visitor, e.ViewID, e.Path, e.Title,
-		e.Ref, e.Source, e.Campaign, e.Browser, e.OS, e.Device, e.Country, e.Lang, e.Imported,
-		e.Region, e.BrowserVersion, e.OSVersion, e.Detail, e.Fields}
+// ownRow copies the texts. Most are parts of a request or of a line of a log
+// file, and would keep all of it in memory for as long as the row is there.
+func ownRow(row ...driver.Value) []driver.Value {
 	for i, v := range row {
 		if s, ok := v.(string); ok {
 			row[i] = strings.Clone(s)
 		}
 	}
 	return row
+}
+
+func (e Event) row() []driver.Value {
+	return ownRow(e.TS, e.Site, e.Name, e.Visitor, e.ViewID, e.Path, e.Title,
+		e.Ref, e.Source, e.Campaign, e.Browser, e.OS, e.Device, e.Country, e.Lang, e.Imported,
+		e.Region, e.BrowserVersion, e.OSVersion, e.Detail, e.Fields)
 }
 
 type Engagement struct {
@@ -120,7 +123,7 @@ type Engagement struct {
 }
 
 func (e Engagement) row() []driver.Value {
-	return []driver.Value{e.TS, e.Site, e.ViewID, e.Seconds, e.Scroll}
+	return ownRow(e.TS, e.Site, e.ViewID, e.Seconds, e.Scroll)
 }
 
 // Speed holds what a browser measured; -1 is what it could not.
@@ -131,7 +134,7 @@ type Speed struct {
 }
 
 func (p Speed) row() []driver.Value {
-	row := []driver.Value{p.TS, p.Site, p.ViewID}
+	row := ownRow(p.TS, p.Site, p.ViewID)
 	for _, n := range []int32{p.LCP, p.INP, p.CLS, p.TTFB, p.Load} {
 		if n < 0 {
 			row = append(row, nil)
@@ -337,6 +340,7 @@ func (s *Store) Append(table string, rows [][]driver.Value) error {
 	defer s.index.feed.Unlock()
 	err := s.commit(context.Background(), addRows(table, rows))
 	if err == nil {
+		s.took(rows)
 		s.index.fed(table, rows)
 	}
 	return err

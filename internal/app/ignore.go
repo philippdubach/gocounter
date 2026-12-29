@@ -2,11 +2,7 @@ package app
 
 import (
 	"crypto/hmac"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
-	"log/slog"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -19,7 +15,6 @@ import (
 
 const (
 	ignoreMeta = "ignore-ip"
-	skipMeta   = "skip_secret"
 	maxIgnored = 100
 )
 
@@ -69,28 +64,13 @@ func (in *Ingest) ignoreState(r *http.Request) ignoreState {
 }
 
 // skipToken is unguessable and only shown to the signed-in owner, so a bare
-// #gocounter-skip link cannot leave a visitor out.
+// #gocounter-skip link cannot leave a visitor out. It ends with the sessions, so
+// that nobody keeps one from a copied session.
 func (in *Ingest) skipToken(site string) string {
-	in.skipMu.Lock()
-	defer in.skipMu.Unlock()
-	if in.skipSecret == "" {
-		saved, err := in.store.Meta(skipMeta)
-		if err != nil {
-			slog.Error("skip token", "err", err)
-			return ""
-		}
-		if saved == "" {
-			saved = rand.Text()
-			if err := in.store.SetMeta(skipMeta, saved); err != nil {
-				slog.Error("skip token", "err", err)
-				return ""
-			}
-		}
-		in.skipSecret = saved
+	if in.auth == nil {
+		return ""
 	}
-	m := hmac.New(sha256.New, []byte(in.skipSecret))
-	m.Write([]byte("skip\x00" + site))
-	return hex.EncodeToString(m.Sum(nil))
+	return in.auth.sign("skip\x00" + site)
 }
 
 // handleSkip checks the token in an owner's skip or count link before the

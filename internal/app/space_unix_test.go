@@ -49,3 +49,25 @@ func TestDatabaseIsPrivate(t *testing.T) {
 		}
 	}
 }
+
+// Closing the database alone leaves its log open, which holds the newest hits.
+func TestLogIsAsPrivateAsTheDatabase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.duckdb.wal")
+	if err := closeLog(path, 0o600); err != nil {
+		t.Error("without a log:", err)
+	}
+	if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range [][3]fs.FileMode{{0o644, 0o600, 0o600}, {0o644, 0o640, 0o640}, {0o600, 0o644, 0o600}} {
+		if err := os.Chmod(path, c[0]); err != nil {
+			t.Fatal(err)
+		}
+		if err := closeLog(path, c[1]); err != nil {
+			t.Fatal(err)
+		}
+		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != c[2] {
+			t.Errorf("a log of %v beside a database of %v: %v, %v", c[0], c[1], info.Mode().Perm(), err)
+		}
+	}
+}

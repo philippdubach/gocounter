@@ -3,6 +3,7 @@ package app
 import (
 	"cmp"
 	"context"
+	"errors"
 	"math"
 	"math/bits"
 	"runtime"
@@ -70,9 +71,9 @@ func (g *group) countOnce(v int32, period int, hasWon bool) {
 
 // readHit is inlined by hand at the hot call sites: the slow path makes the
 // compiler refuse to inline it on its own.
-func readHitSlow(g *group, v, seconds, finished int32) {
+func (t *tally) readHitSlow(g *group, v, seconds, finished int32) {
 	r := &g.reads[v]
-	r.seconds.addSlow(seconds)
+	r.seconds.addSlow(seconds, &t.grown)
 	r.finished += finished
 }
 
@@ -149,6 +150,7 @@ var _ [32 - maxGoals]struct{}
 // tally is what one worker counted.
 type tally struct {
 	visitor   int32
+	grown     int // Bytes that the numbers for medians took.
 	totals    [2]sums
 	points    []sums
 	converted []int32 // By point.
@@ -196,6 +198,14 @@ const maxTallies = 256 << 20
 
 // Views that need more than this for one tally are counted one after another.
 const largeTally = 32 << 20
+
+// What the numbers for the medians of one view may take, in bytes. How much that
+// is shows only while counting. A view that needs more than the first starts again
+// when no other such view is counted; one that needs more than the second is left
+// to SQL, whose memory DuckDB limits. Of five million ordinary hits, they take about 20 MB.
+var midNumbers, maxNumbers = 64 << 20, 256 << 20
+
+var errNumbers = errors.New("too many numbers for medians")
 
 var countLarge = make(chan struct{}, 1)
 
@@ -393,7 +403,7 @@ func (c *scan) visit(t *tally, g *segment, i, j int32, period int) {
 		// As finishedSQL, without a branch that a random finished flag would mispredict.
 		finished := int32(1) &^ ((int32(scroll)-90)>>31 | (seconds-10)>>31)
 		if seconds != absent {
-			total.seconds.add(seconds)
+			total.seconds.add(seconds, &t.grown)
 			total.finished += int(finished)
 		}
 		speed := g.speed[k]
@@ -402,19 +412,19 @@ func (c *scan) visit(t *tally, g *segment, i, j int32, period int) {
 			pace := &t.pace[period]
 			speedValues := &g.speeds[speed]
 			if v := speedValues[0]; v != absent {
-				pace[0].add(v)
+				pace[0].add(v, &t.grown)
 			}
 			if v := speedValues[1]; v != absent {
-				pace[1].add(v)
+				pace[1].add(v, &t.grown)
 			}
 			if v := speedValues[2]; v != absent {
-				pace[2].add(v)
+				pace[2].add(v, &t.grown)
 			}
 			if v := speedValues[3]; v != absent {
-				pace[3].add(v)
+				pace[3].add(v, &t.grown)
 			}
 			if v := speedValues[4]; v != absent {
-				pace[4].add(v)
+				pace[4].add(v, &t.grown)
 			}
 		}
 		if at == nil {
@@ -427,11 +437,11 @@ func (c *scan) visit(t *tally, g *segment, i, j int32, period int) {
 		}
 		if speed != absent {
 			if lcp := g.speeds[speed][0]; lcp != absent {
-				t.pageLCP[path].add(lcp)
+				t.pageLCP[path].add(lcp, &t.grown)
 			}
 		}
 		if seconds != absent {
-			at.seconds.add(seconds)
+			at.seconds.add(seconds, &t.grown)
 			at.finished += int(finished)
 			{
 				r := &t.page.reads[path]
@@ -440,7 +450,7 @@ func (c *scan) visit(t *tally, g *segment, i, j int32, period int) {
 					r.seconds.counts[seconds]++
 					r.finished += finished
 				} else {
-					readHitSlow(t.page, path, seconds, finished)
+					t.readHitSlow(t.page, path, seconds, finished)
 				}
 			}
 			{
@@ -450,7 +460,7 @@ func (c *scan) visit(t *tally, g *segment, i, j int32, period int) {
 					r.seconds.counts[seconds]++
 					r.finished += finished
 				} else {
-					readHitSlow(t.channel, began.channel, seconds, finished)
+					t.readHitSlow(t.channel, began.channel, seconds, finished)
 				}
 			}
 			{
@@ -460,7 +470,7 @@ func (c *scan) visit(t *tally, g *segment, i, j int32, period int) {
 					r.seconds.counts[seconds]++
 					r.finished += finished
 				} else {
-					readHitSlow(t.source, began.source, seconds, finished)
+					t.readHitSlow(t.source, began.source, seconds, finished)
 				}
 			}
 			{
@@ -470,7 +480,7 @@ func (c *scan) visit(t *tally, g *segment, i, j int32, period int) {
 					r.seconds.counts[seconds]++
 					r.finished += finished
 				} else {
-					readHitSlow(t.campaign, began.campaign, seconds, finished)
+					t.readHitSlow(t.campaign, began.campaign, seconds, finished)
 				}
 			}
 			switch len(pairs) {
@@ -483,7 +493,7 @@ func (c *scan) visit(t *tally, g *segment, i, j int32, period int) {
 					r.seconds.counts[seconds]++
 					r.finished += finished
 				} else {
-					readHitSlow(t.pair, pair, seconds, finished)
+					t.readHitSlow(t.pair, pair, seconds, finished)
 				}
 			case 2:
 				pair := pairs[0]
@@ -493,7 +503,7 @@ func (c *scan) visit(t *tally, g *segment, i, j int32, period int) {
 					r.seconds.counts[seconds]++
 					r.finished += finished
 				} else {
-					readHitSlow(t.pair, pair, seconds, finished)
+					t.readHitSlow(t.pair, pair, seconds, finished)
 				}
 				pair = pairs[1]
 				r = &t.pair.reads[pair]
@@ -502,7 +512,7 @@ func (c *scan) visit(t *tally, g *segment, i, j int32, period int) {
 					r.seconds.counts[seconds]++
 					r.finished += finished
 				} else {
-					readHitSlow(t.pair, pair, seconds, finished)
+					t.readHitSlow(t.pair, pair, seconds, finished)
 				}
 			default:
 				for _, pair := range pairs {
@@ -512,7 +522,7 @@ func (c *scan) visit(t *tally, g *segment, i, j int32, period int) {
 						r.seconds.counts[seconds]++
 						r.finished += finished
 					} else {
-						readHitSlow(t.pair, pair, seconds, finished)
+						t.readHitSlow(t.pair, pair, seconds, finished)
 					}
 				}
 			}
@@ -693,8 +703,9 @@ func (c *scan) searchPages(words []string) {
 	}
 }
 
-// run counts all visitors, on several processors if there are many.
-func (c *scan) run(ctx context.Context) (*tally, error) {
+// run counts all visitors, on several processors if there are many. It returns
+// errNumbers if the numbers for medians take more bytes than limit.
+func (c *scan) run(ctx context.Context, limit int) (*tally, error) {
 	type job struct {
 		g *segment
 		n int
@@ -708,12 +719,13 @@ func (c *scan) run(ctx context.Context) (*tally, error) {
 		}
 	}
 	tallies := make([]*tally, max(1, min(runtime.GOMAXPROCS(0), len(jobs)/4, maxTallies/c.x.tallySize())))
-	var next atomic.Int64
+	var next, grown atomic.Int64
 	var wg sync.WaitGroup
 	for w := range tallies {
 		wg.Go(func() {
 			t := c.newTally()
 			tallies[w] = t
+			told, step := 0, limit/64
 			for {
 				i := int(next.Add(1)) - 1
 				if i >= len(jobs) || ctx.Err() != nil {
@@ -723,11 +735,21 @@ func (c *scan) run(ctx context.Context) (*tally, error) {
 				first := jobs[i].n * blockSize
 				for v := first; v < min(first+blockSize, len(g.start)-1); v++ {
 					c.visitor(t, g, g.start[v], g.start[v+1])
+					if more := t.grown - told; more > step {
+						told += more
+						if grown.Add(int64(more)) > int64(limit) {
+							next.Store(int64(len(jobs))) // For the others too.
+							return
+						}
+					}
 				}
 			}
 		})
 	}
 	wg.Wait()
+	if grown.Load() > int64(limit) {
+		return nil, errNumbers
+	}
 	for _, t := range tallies[1:] {
 		tallies[0].add(t)
 	}
@@ -784,18 +806,26 @@ func (x *siteIndex) stats(ctx context.Context, q Query, st *Stats) error {
 	x.mu.RLock()
 	size := x.tallySize()
 	x.mu.RUnlock()
-	if size > largeTally { // Not while holding x.mu, which new hits wait for.
-		select {
-		case countLarge <- struct{}{}:
-			defer func() { <-countLarge }()
-		case <-ctx.Done():
-			return ctx.Err()
+	if size <= largeTally {
+		if err := x.statsWithin(ctx, q, st, midNumbers); !errors.Is(err, errNumbers) {
+			return err
 		}
 	}
+	select { // Not while holding x.mu, which new hits wait for.
+	case countLarge <- struct{}{}:
+		defer func() { <-countLarge }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	return x.statsWithin(ctx, q, st, maxNumbers)
+}
+
+// statsWithin leaves st as it is if it returns an error.
+func (x *siteIndex) statsWithin(ctx context.Context, q Query, st *Stats, limit int) error {
 	x.mu.RLock()
 	defer x.mu.RUnlock()
 	c := x.prepare(q, st.Goals, st.Goal)
-	t, err := c.run(ctx)
+	t, err := c.run(ctx, limit)
 	if err != nil {
 		return err
 	}

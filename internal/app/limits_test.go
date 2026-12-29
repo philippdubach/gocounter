@@ -5,8 +5,10 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"math"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -311,6 +313,92 @@ func TestRowsKeepNoRequest(t *testing.T) {
 			t.Errorf("%q is a part of what was asked", got)
 		}
 	}
+	for name, row := range map[string][]driver.Value{
+		"engagement": Engagement{Site: asked[:11], ViewID: asked[12:17]}.row(), "speed": Speed{Site: asked[:11], ViewID: asked[12:17]}.row(),
+	} {
+		for i, text := range map[int]string{1: asked[:11], 2: asked[12:17]} {
+			if got := row[i].(string); got != text || unsafe.StringData(got) == unsafe.StringData(text) {
+				t.Errorf("%s: %q is a part of what was asked", name, got)
+			}
+		}
+	}
+}
+
+// What is left for an index is known when it is built. The indexes of others may
+// grow later, and the limit holds for all of them together.
+func TestIndexesShareTheirLimit(t *testing.T) {
+	t.Parallel()
+	s, _ := testServer(t)
+	s.index.maxTexts, s.index.minTexts = 8<<20, 2<<20
+	sites := []string{"example.com", "b.example", "c.example"}
+	add := func(site string, from, to int) {
+		t.Helper()
+		rows := moved(wordy(from, to))
+		for _, row := range rows {
+			row[1] = site
+		}
+		if err := s.Append("events", rows); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, site := range sites {
+		if add(site, 0, 10); s.indexOf(t.Context(), site) == nil {
+			t.Fatal("no index")
+		}
+	}
+	for i, site := range sites {
+		add(site, 2000*(i+1), 2000*(i+1)+1900) // About 6 MB, within what each index got.
+	}
+	all := func() (n int) {
+		for _, site := range sites {
+			if x := s.indexOf(t.Context(), site); x != nil {
+				n += x.weight()
+			}
+			s.index.jobs.Wait()
+		}
+		return n
+	}
+	before := all()
+	for range 3 {
+		all()
+	}
+	if after := all(); before < 15<<20 || after > 10<<20 {
+		t.Errorf("the texts of all indexes took %d KB, and now %d KB", before>>10, after>>10)
+	}
+	for _, site := range sites {
+		if x := s.indexOf(t.Context(), site); x == nil || s.index.worn(x) {
+			t.Error(site, "is built again and again")
+		}
+	}
+}
+
+// An import looks at the disk before its first hit, and often enough if the hits
+// are large.
+func TestImportsLookAtTheDisk(t *testing.T) {
+	s, _ := testServer(t)
+	looks, left := 0, uint64(keepFree*2)
+	s.space.free = func(string) (uint64, error) { looks++; return left, nil }
+	defer func(n int) { checkRoomBytes = n }(checkRoomBytes)
+	checkRoomBytes = 100 << 10
+	if err := s.Append("events", wordy(0, 300)); err != nil { // About 900 KB.
+		t.Fatal(err)
+	}
+	file := export(t, s, "example.com")
+	restore := func() error {
+		looks = 0
+		_, err := s.Restore("example.com", strings.NewReader(file), true)
+		return err
+	}
+	if err := restore(); err != nil || looks < 5 || looks > 20 {
+		t.Errorf("looked %d times, %v", looks, err)
+	}
+	left = keepFree / 2
+	if err := restore(); !errors.Is(err, errFull) || looks == 0 {
+		t.Errorf("a small file goes onto a full disk: %v", err)
+	}
+	if n := len(events(t, s)); n != 300 {
+		t.Errorf("%d hits are left of 300", n)
+	}
 }
 
 func TestTallySize(t *testing.T) {
@@ -383,6 +471,24 @@ func TestIndexTellsTextsApart(t *testing.T) {
 		t.Fatal("no index with an exact hash")
 	}
 	agree(t, s, lastDays(1))
+
+	if exactHash()("path") == exactHash()("path") {
+		t.Error("the exact hash has no secret, so someone can look for two such texts beforehand")
+	}
+
+	// Reading again with the exact hash keeps to the limit.
+	s.index.maxRows = 10
+	s.index.feed.Lock()
+	s.index.forget()
+	s.index.feed.Unlock()
+	x = s.indexOf(t.Context(), "example.com")
+	if x == nil || !x.exact {
+		t.Fatal("no smaller index with an exact hash")
+	}
+	if x.from == math.MinInt64 || x.rows != 10 {
+		t.Errorf("%d hits, from %d", x.rows, x.from)
+	}
+	agree(t, s, lastDays(1))
 }
 
 // A quote that is never closed makes one record of the rest of a CSV file.
@@ -435,5 +541,169 @@ func TestLogInParts(t *testing.T) {
 			t.Errorf("hit %d: %+v", i, e)
 		}
 		seen[e.ViewID] = true
+	}
+}
+
+// An index that cannot be renewed answers on, but not for ever: with each hit its
+// texts take more memory.
+func TestIndexThatCannotBeRenewed(t *testing.T) {
+	was := roughHash
+	defer func() { roughHash = was }()
+	s, _ := testServer(t)
+	s.index.maxTexts, s.index.minTexts = 64<<10, 64<<10
+	add(t, s, Event{Visitor: 1, Path: "/"})
+	if s.indexOf(t.Context(), "example.com") == nil {
+		t.Fatal("no index")
+	}
+	roughHash = func(string) string { return "no_such_function()" }
+	kept := false
+	for i := range 40 {
+		add(t, s, Event{TS: time.Now().UTC(), Visitor: int64(i + 2), Path: fmt.Sprint("/", i), Title: strings.Repeat("x", 500) + fmt.Sprint(i), Fields: strings.Repeat("y", 7000) + fmt.Sprint(i)})
+		x := s.indexOf(t.Context(), "example.com")
+		s.index.jobs.Wait()
+		if x == nil {
+			if !kept {
+				t.Error("dropped as soon as it was worn")
+			}
+			if st, err := s.Stats(t.Context(), lastDays(1)); err != nil || st.Totals.Views != i+1 {
+				t.Errorf("SQL did not answer: %+v %v", st, err)
+			}
+			return
+		}
+		kept = kept || x.worn()
+	}
+	t.Error("the index grows without end")
+}
+
+// Reading times take memory that shows only while they are counted.
+func TestManyNumbers(t *testing.T) {
+	was := [2]int{midNumbers, maxNumbers}
+	defer func() { midNumbers, maxNumbers = was[0], was[1] }()
+	s, _ := testServer(t)
+	var rows, reads [][]driver.Value
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	for i := range 3000 {
+		e := Event{TS: now.Add(time.Duration(i-3000) * time.Millisecond), Site: "example.com", Visitor: int64(i + 1), ViewID: fmt.Sprintf("%024x", i+1),
+			Path: fmt.Sprint("/", i%100), Fields: packFields([]field{{"a", fmt.Sprint(i % 90)}, {"b", fmt.Sprint(i % 80)}, {"c", fmt.Sprint(i % 70)}})}
+		rows = append(rows, e.row())
+		reads = append(reads, []driver.Value{e.TS, e.Site, e.ViewID, int32(i % 9000), int32(50)})
+	}
+	if err := s.Append("events", rows); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Append("engagement", reads); err != nil {
+		t.Fatal(err)
+	}
+	q := lastDays(1)
+	x := s.indexOf(t.Context(), "example.com")
+	if x == nil {
+		t.Fatal("no index")
+	}
+	ask := func() error { return x.stats(t.Context(), q, &Stats{Breakdowns: map[string][]Row{}}) }
+	if err := ask(); err != nil {
+		t.Fatal(err)
+	}
+	agree(t, s, q)
+	midNumbers = 20_000 // Counted again, alone.
+	if err := ask(); err != nil {
+		t.Errorf("counting alone: %v", err)
+	}
+	maxNumbers = 20_000
+	if err := ask(); !errors.Is(err, errNumbers) {
+		t.Errorf("%v, want %v", err, errNumbers)
+	}
+	if st, err := s.Stats(t.Context(), q); err != nil || st.Totals.Views != 3000 {
+		t.Errorf("SQL did not answer: %+v %v", st, err)
+	}
+	if len(countLarge) != 0 {
+		t.Error("the place of a large view is still taken")
+	}
+}
+
+// Hits of today and yesterday take more memory than older ones.
+func TestLiveHitsAreBounded(t *testing.T) {
+	t.Parallel()
+	s, _ := testServer(t)
+	s.index.maxLive = 1000
+	add := func(from, to int) {
+		t.Helper()
+		if err := s.Append("events", moved(wordy(from, to))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(0, 3000)
+	x := s.indexOf(t.Context(), "example.com")
+	if x == nil || len(x.live) != 1000 || x.rows != 1000 || s.index.worn(x) {
+		t.Fatalf("want the newest 1000: %+v", x)
+	}
+	add(3000, 3500)
+	for range 2 { // The first asks for a new index.
+		if x = s.indexOf(t.Context(), "example.com"); x == nil {
+			t.Fatal("no index")
+		}
+		s.index.jobs.Wait()
+	}
+	if x = s.indexOf(t.Context(), "example.com"); len(x.live) != 1000 {
+		t.Errorf("%d live hits, want 1000", len(x.live))
+	}
+	// SQL answers for the others.
+	if st, err := s.Stats(t.Context(), lastDays(1)); err != nil || st.Totals.Visitors != 3500 {
+		t.Errorf("%+v %v", st.Totals, err)
+	}
+}
+
+// Each text takes room besides its letters, so many short ones count too.
+func TestManyShortTexts(t *testing.T) {
+	t.Parallel()
+	s, _ := testServer(t)
+	s.index.maxTexts, s.index.minTexts = 256<<10, 256<<10
+	var rows [][]driver.Value
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	for i := range 6000 { // 6 bytes each, 100 in the answer.
+		rows = append(rows, Event{TS: now.AddDate(0, 0, -3).Add(time.Duration(i) * time.Second), Site: "example.com", Visitor: int64(i + 1),
+			ViewID: fmt.Sprintf("%024x", i+1), Path: fmt.Sprintf("/%05d", i)}.row())
+	}
+	if err := s.Append("events", rows); err != nil {
+		t.Fatal(err)
+	}
+	if x := s.indexOf(t.Context(), "example.com"); x == nil || x.rows > 3000 || x.weight() > 256<<10 {
+		t.Errorf("%+v", x)
+	}
+}
+
+// An export in many parts is that in one.
+func TestExportInParts(t *testing.T) {
+	s, _ := testServer(t)
+	rows := wordy(0, 200)
+	for i := range 50 {
+		rows[100+i][0] = rows[100][0] // At one moment.
+	}
+	if err := s.Append("events", rows); err != nil {
+		t.Fatal(err)
+	}
+	var reads, paces [][]driver.Value
+	for i, row := range rows {
+		reads = append(reads, Engagement{TS: row[0].(time.Time), Site: "example.com", ViewID: row[4].(string), Seconds: int32(i), Scroll: 50}.row())
+		paces = append(paces, Speed{TS: row[0].(time.Time), Site: "example.com", ViewID: row[4].(string), LCP: int32(i), INP: -1, CLS: 1, TTFB: 2, Load: 3}.row())
+	}
+	if err := errors.Join(s.Append("engagement", reads), s.Append("speed", paces)); err != nil {
+		t.Fatal(err)
+	}
+	sorted := func() []string {
+		lines := strings.Split(export(t, s, "example.com"), "\n")
+		slices.Sort(lines[1:]) // Hits of one moment come in any order.
+		return lines
+	}
+	whole := sorted()
+	defer func(n int) { exportSize = n }(exportSize)
+	exportSize = 10 << 10
+	if begins, err := s.exportParts(t.Context(), "example.com"); err != nil || len(begins) < 20 {
+		t.Fatalf("%d parts, %v", len(begins), err)
+	}
+	if parts := sorted(); len(whole) != 202 || !slices.Equal(whole, parts) {
+		t.Errorf("%d lines in parts, %d in one", len(parts), len(whole))
+	}
+	if empty := export(t, s, "example.org"); strings.Count(empty, "\n") != 1 {
+		t.Errorf("a site without hits: %q", empty)
 	}
 }
