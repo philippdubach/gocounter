@@ -268,7 +268,6 @@
   "readingCurve.nineTenths": "{share} 的读者看到了九成内容。",
   "readingCurve.ofReaders": "{share} <muted>的读者</muted>",
   "readingCurve.point": "读到文章的 {percent} 或更多",
-  "readingCurve.readers": "读者",
   "readingCurve.title": "按阅读深度划分的读者占比",
   "readingCurve.top": "顶部",
   "searchConsole.add": "添加密钥文件…",

@@ -1075,10 +1075,6 @@
     "defaultMessage": "{percent} of the article or more",
     "description": "Heading of the tooltip in the chart of how far people read. percent is how far down the page, such as “40%”."
   },
-  "readingCurve.readers": {
-    "defaultMessage": "Readers",
-    "description": "Name of the line in the chart of how far people read."
-  },
   "readingCurve.title": {
     "defaultMessage": "Share of readers by how far they got",
     "description": "Title of the chart of how far people read, for screen readers."

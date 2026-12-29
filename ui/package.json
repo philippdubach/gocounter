@@ -28,7 +28,6 @@
     "react-day-picker": "^10.0.3",
     "react-dom": "^19.3.1",
     "react-intl": "^12.2.3",
-    "recharts": "^3.11.3",
     "shadcn": "^4.24.1",
     "tailwindcss": "^4",
     "tw-animate-css": "^1.5.0",

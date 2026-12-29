@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useState, type ReactNode } from "react"
+import { useReducer, useState, type ReactNode } from "react"
 import {
   ChartColumnIcon,
   ChartSplineIcon,
@@ -6,26 +6,9 @@ import {
   TableIcon,
   XIcon,
 } from "lucide-react"
-import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  ReferenceLine,
-  usePlotArea,
-  useXAxisInverseDataSnapScale,
-  XAxis,
-  YAxis,
-} from "recharts"
 import { Notes } from "@/components/notes"
+import { Plot } from "@/components/plot"
 import { Button } from "@/components/ui/button"
-import {
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-} from "@/components/ui/chart"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -148,11 +131,9 @@ export function MetricsChart({
   const form = current.state === "empty" ? current.form : current.state
   const other = form === "chart" ? "table" : "chart"
   const bars = style === "bars"
-  const Chart = bars ? BarChart : AreaChart
   const ChartIcon = bars ? ChartColumnIcon : ChartSplineIcon
 
   // A point limits the rest of the dashboard to its part of the period.
-  const pointAt = useRef<PointAt>(undefined)
   const touch = () => matchMedia("(hover: none)").matches
   const periodOf = (start: string) => pointPeriod(start, unit, view.period)
   const keyOf = (start: string) => {
@@ -163,6 +144,7 @@ export function MetricsChart({
   const focused = focusKey
     ? points.find((p) => keyOf(p.start) === focusKey)?.start
     : undefined
+  const indexOf = (start: string) => points.findIndex((p) => p.start === start)
   function choose(start: string) {
     const step = periodOf(start)
     if (!step) return
@@ -318,173 +300,77 @@ export function MetricsChart({
             </Table>
           </div>
         ) : (
-          <ChartContainer
-            config={{ value: { label: metric.label, color: "var(--chart-1)" } }}
-            className="aspect-auto h-40 w-full sm:h-56"
-          >
-            <Chart
-              // Recharts keeps the point picked last, even when the chart shows
-              // another period, and would show its tooltip with the numbers of
-              // the point now in that place until the pointer moves.
-              key={`${unit} ${points[0]?.start}`}
-              barCategoryGap={gaps ? "10%" : 0}
-              data={points}
-              margin={{ top: 8, right: 8, bottom: 0, left: 0 }}
-              title={t(
-                {
-                  id: "metricsChart.title",
-                  defaultMessage:
-                    "{metric} per {unit, select, minute {minute} hour {hour} day {day} week {week} other {month}}",
-                  description:
-                    "Title of the main chart, for screen readers. metric is a name such as “Visitors” or “Reading time”; unit is minute, hour, day, week or month.",
-                },
-                { metric: metric.label, unit }
-              )}
-              style={unit === "minute" ? undefined : { cursor: "pointer" }}
-              onClick={(_, e) => {
-                // A double click chooses the point once; a second time would
-                // bring back the whole period.
-                if (e.detail > 1 && !touch()) return
-                const box = e.currentTarget.getBoundingClientRect()
-                const start = pointAt.current?.(
-                  e.clientX - box.left,
-                  e.clientY - box.top
-                )
-                if (start) choose(start)
-              }}
-            >
-              <FindPoint
-                found={(at) => {
-                  pointAt.current = at
-                }}
-              />
-              <CartesianGrid vertical={false} />
-              <XAxis
-                dataKey="start"
-                tick={{ fill: "var(--muted-foreground)" }}
-                tickLine={false}
-                axisLine={false}
-                tickMargin={10}
-                minTickGap={40}
-                interval="equidistantPreserveStart"
-                tickFormatter={shortLabel}
-              />
-              <YAxis
-                width="auto"
-                tick={{ fill: "var(--muted-foreground)" }}
-                tickLine={false}
-                axisLine={false}
-                tickCount={4}
-                allowDecimals={!counts && key !== "seconds"}
-                tickFormatter={(v: number) => tick(v)}
-              />
-              {[...marks.keys()].map((start) => (
-                <ReferenceLine
-                  key={start}
-                  x={start}
-                  stroke="var(--muted-foreground)"
-                  strokeDasharray="3 3"
-                />
-              ))}
-              {/* Many bars are too thin to tell the chosen one by its colour. */}
-              {focused && (!bars || points.length > 60) && (
-                <ReferenceLine
-                  x={focused}
-                  stroke="var(--foreground)"
-                  strokeWidth={2}
-                />
-              )}
-              <ChartTooltip
-                cursor={
-                  bars
-                    ? { fill: "var(--muted)", stroke: "none" }
-                    : { stroke: "var(--muted-foreground)", strokeWidth: 1 }
-                }
-                isAnimationActive={false}
-                content={
-                  <ChartTooltipContent
-                    className="bg-popover"
-                    formatter={(v) => (
-                      <span className="text-sm font-semibold text-foreground tabular-nums">
-                        {t(
-                          {
-                            id: "metricsChart.point",
-                            defaultMessage: "{value} <muted>{metric}</muted>",
-                            description:
-                              "Tooltip of a point in the main chart. value is a number such as 1,204 or 1m 20s; metric is the name of the number as it follows a value, such as “visitors”; the part in <muted> is grey.",
-                          },
-                          {
-                            value: metric.format(Number(v)),
-                            metric: metric.after(Number(v)),
-                            muted: (chunks: ReactNode[]) => (
-                              <span className="font-normal text-muted-foreground">
-                                {chunks}
-                              </span>
-                            ),
-                          }
-                        )}
-                      </span>
+          <Plot
+            // Another period begins without the point of the last one.
+            key={`${unit} ${points[0]?.start}`}
+            className="h-40 w-full sm:h-56"
+            title={t(
+              {
+                id: "metricsChart.title",
+                defaultMessage:
+                  "{metric} per {unit, select, minute {minute} hour {hour} day {day} week {week} other {month}}",
+                description:
+                  "Title of the main chart, for screen readers. metric is a name such as “Visitors” or “Reading time”; unit is minute, hour, day, week or month.",
+              },
+              { metric: metric.label, unit }
+            )}
+            form={bars ? (gaps ? "bars" : "joined") : "area"}
+            series={[
+              {
+                key,
+                color: "var(--chart-1)",
+                values: points.map((p) => p.value),
+              },
+            ]}
+            x={{ label: (i) => shortLabel(points[i].start) }}
+            y={{ format: tick, whole: counts || key === "seconds" }}
+            marks={[...marks.keys()].map(indexOf).filter((i) => i >= 0)}
+            chosen={focused === undefined ? undefined : indexOf(focused)}
+            onChoose={
+              unit === "minute" ? undefined : (i) => choose(points[i].start)
+            }
+            tip={(i) => {
+              const { start, value } = points[i]
+              return (
+                <>
+                  <div className="font-medium">
+                    {longLabel(start)}
+                    {marks.get(start)?.map((text, i) => (
+                      <p key={i} className="max-w-56 text-pretty">
+                        {text}
+                      </p>
+                    ))}
+                    {periodOf(start) && (
+                      <p className="font-normal text-muted-foreground">
+                        {start === focused
+                          ? againHint(touch())
+                          : chooseHint(unit, touch())}
+                      </p>
                     )}
-                    labelFormatter={(_, p) => {
-                      const { start } = p[0].payload
-                      return (
-                        <>
-                          {longLabel(start)}
-                          {marks.get(start)?.map((text, i) => (
-                            <p key={i} className="max-w-56 text-pretty">
-                              {text}
-                            </p>
-                          ))}
-                          {periodOf(start) && (
-                            <p className="font-normal text-muted-foreground">
-                              {start === focused
-                                ? againHint(touch())
-                                : chooseHint(unit, touch())}
-                            </p>
-                          )}
-                        </>
-                      )
-                    }}
-                  />
-                }
-              />
-              {bars ? (
-                <Bar
-                  dataKey="value"
-                  fill="var(--color-value)"
-                  radius={gaps ? [3, 3, 0, 0] : 0}
-                  maxBarSize={48}
-                  // A single visitor stays visible next to thousands.
-                  minPointSize={(v) => (v ? 2 : 0)}
-                  isAnimationActive={false}
-                >
-                  {points.map((p) => (
-                    <Cell
-                      key={p.start}
-                      fillOpacity={focused && p.start !== focused ? 0.3 : 1}
-                    />
-                  ))}
-                </Bar>
-              ) : (
-                <Area
-                  dataKey="value"
-                  type="linear"
-                  stroke="var(--color-value)"
-                  strokeWidth={2}
-                  strokeLinejoin="round"
-                  fill="var(--color-value)"
-                  fillOpacity={0.08}
-                  isAnimationActive={false}
-                  dot={measured.length === 1 ? { r: 4, fillOpacity: 1 } : false}
-                  activeDot={{
-                    r: 5,
-                    strokeWidth: 2,
-                    stroke: "var(--background)",
-                  }}
-                />
-              )}
-            </Chart>
-          </ChartContainer>
+                  </div>
+                  <span className="text-sm font-semibold text-foreground tabular-nums">
+                    {t(
+                      {
+                        id: "metricsChart.point",
+                        defaultMessage: "{value} <muted>{metric}</muted>",
+                        description:
+                          "Tooltip of a point in the main chart. value is a number such as 1,204 or 1m 20s; metric is the name of the number as it follows a value, such as “visitors”; the part in <muted> is grey.",
+                      },
+                      {
+                        value: metric.format(value ?? 0),
+                        metric: metric.after(value ?? 0),
+                        muted: (chunks: ReactNode[]) => (
+                          <span className="font-normal text-muted-foreground">
+                            {chunks}
+                          </span>
+                        ),
+                      }
+                    )}
+                  </span>
+                </>
+              )
+            }}
+          />
         )}
         {focus && (
           <p className="mt-2 flex items-center gap-1 text-sm text-muted-foreground">
@@ -529,29 +415,6 @@ export function MetricsChart({
       </TabsContent>
     </Tabs>
   )
-}
-
-// The start of the point at a place in the chart, if the place is in the plot.
-type PointAt = (x: number, y: number) => string | undefined
-
-// Recharts tells onClick the point under the last hover, and on a phone a tap
-// moves that one frame after the click. This finds the point under the click.
-function FindPoint({ found }: { found: (at: PointAt) => void }) {
-  const startAt = useXAxisInverseDataSnapScale()
-  const plot = usePlotArea()
-  useEffect(() =>
-    found((x, y) =>
-      startAt &&
-      plot &&
-      x >= plot.x &&
-      x <= plot.x + plot.width &&
-      y >= plot.y &&
-      y <= plot.y + plot.height
-        ? String(startAt(x))
-        : undefined
-    )
-  )
-  return null
 }
 
 const showAs = (form: "chart" | "table") =>

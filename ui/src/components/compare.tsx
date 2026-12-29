@@ -1,14 +1,9 @@
 import { use, useReducer, useRef, type ReactNode } from "react"
 import { PlusIcon, XIcon } from "lucide-react"
-import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts"
 import { AnswerPanel } from "@/components/answer-panel"
 import { ChosenInView } from "@/components/chosen-in-view"
+import { Plot } from "@/components/plot"
 import { Button } from "@/components/ui/button"
-import {
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-} from "@/components/ui/chart"
 import {
   Command,
   CommandEmpty,
@@ -102,10 +97,16 @@ function Runs({
     const run = runs.find((r) => r.path === path)
     return run ? [{ ...run, key: `p${i}`, color: colors[i] }] : []
   })
-  const points = Array.from({ length: span }, (_, day) => ({
-    day: day + 1,
-    ...Object.fromEntries(lines.map((l) => [l.key, l.days[day]])),
-  }))
+  const dayName = (index: number) =>
+    t(
+      {
+        id: "compare.day",
+        defaultMessage: "Day {day}",
+        description:
+          "Label on the horizontal axis and in the tooltip of the chart that compares the first days of pages. day is the number of the day since the page's first, such as 1 or 14.",
+      },
+      { day: index + 1 }
+    )
   const free = places.indexOf(null)
   const place = (i: number, path: string | null) =>
     dispatch({ type: "place", index: i, path, newest })
@@ -130,109 +131,52 @@ function Runs({
             })}
       </p>
       {lines.length > 0 && (
-        <ChartContainer
-          config={Object.fromEntries(
-            lines.map((l) => [l.key, { label: l.title || l.path }])
+        <Plot
+          className="h-64 w-full"
+          title={t(
+            {
+              id: "compare.title",
+              defaultMessage:
+                "Visitors in the first {days, plural, one {# day} other {# days}}",
+              description:
+                "Title of the chart that compares the first days of pages, for screen readers. days is 7, 30 or 90.",
+            },
+            { days: span }
           )}
-          className="aspect-auto h-64 w-full"
-        >
-          <LineChart
-            data={points}
-            margin={{ top: 8, right: 8, bottom: 0, left: 0 }}
-            title={t(
-              {
-                id: "compare.title",
-                defaultMessage:
-                  "Visitors in the first {days, plural, one {# day} other {# days}}",
-                description:
-                  "Title of the chart that compares the first days of pages, for screen readers. days is 7, 30 or 90.",
-              },
-              { days: span }
-            )}
-          >
-            <CartesianGrid vertical={false} />
-            <XAxis
-              dataKey="day"
-              tick={{ fill: "var(--muted-foreground)" }}
-              tickLine={false}
-              axisLine={false}
-              tickMargin={10}
-              minTickGap={40}
-              tickFormatter={(d: number) =>
-                t(
-                  {
-                    id: "compare.day",
-                    defaultMessage: "Day {day}",
-                    description:
-                      "Label on the horizontal axis and in the tooltip of the chart that compares the first days of pages. day is the number of the day since the page's first, such as 1 or 14.",
-                  },
-                  { day: d }
-                )
-              }
-            />
-            <YAxis
-              width="auto"
-              tick={{ fill: "var(--muted-foreground)" }}
-              tickLine={false}
-              axisLine={false}
-              tickCount={4}
-              allowDecimals={false}
-              tickFormatter={(v: number) => compact(v)}
-            />
-            <ChartTooltip
-              cursor={{ stroke: "var(--muted-foreground)", strokeWidth: 1 }}
-              isAnimationActive={false}
-              itemSorter={(i) => -Number(i.value)}
-              content={
-                <ChartTooltipContent
-                  className="max-w-80 bg-popover"
-                  labelFormatter={(_, p) =>
-                    t(
-                      {
-                        id: "compare.day",
-                        defaultMessage: "Day {day}",
-                        description:
-                          "Label on the horizontal axis and in the tooltip of the chart that compares the first days of pages. day is the number of the day since the page's first, such as 1 or 14.",
-                      },
-                      { day: p[0]?.payload.day }
-                    )
-                  }
-                  formatter={(v, name) => {
-                    const l = lines.find((l) => l.key === name)
-                    return (
-                      <span className="flex w-full min-w-0 items-center gap-2">
-                        <Swatch color={l?.color} />
-                        <span className="min-w-0 truncate text-muted-foreground">
-                          {l?.title || l?.path}
-                        </span>
-                        <span className="ms-auto font-semibold text-foreground tabular-nums">
-                          {count(Number(v))}
-                        </span>
-                      </span>
-                    )
-                  }}
-                />
-              }
-            />
-            {lines.map((l) => (
-              <Line
-                key={l.key}
-                dataKey={l.key}
-                type="linear"
-                stroke={l.color}
-                strokeWidth={2}
-                strokeLinejoin="round"
-                isAnimationActive={false}
-                dot={l.days.length === 1 ? { r: 4, fill: l.color } : false}
-                activeDot={{
-                  r: 5,
-                  strokeWidth: 2,
-                  stroke: "var(--background)",
-                }}
-              />
-            ))}
-          </LineChart>
-        </ChartContainer>
+          form="lines"
+          series={lines.map((l) => ({
+            key: l.key,
+            color: l.color,
+            values: Array.from(
+              { length: span },
+              (_, day) => l.days[day] ?? null
+            ),
+          }))}
+          x={{ label: dayName }}
+          y={{ format: compact, whole: true }}
+          tip={(day) => (
+            <>
+              <div className="font-medium">{dayName(day)}</div>
+              {lines
+                .filter((l) => l.days[day] !== undefined)
+                .sort((a, b) => b.days[day] - a.days[day])
+                .map((l) => (
+                  <span
+                    key={l.key}
+                    className="flex max-w-75 items-center gap-2"
+                  >
+                    <Swatch color={l.color} />
+                    <span className="min-w-0 truncate text-muted-foreground">
+                      {l.title || l.path}
+                    </span>
+                    <span className="ms-auto font-semibold text-foreground tabular-nums">
+                      {count(l.days[day])}
+                    </span>
+                  </span>
+                ))}
+            </>
+          )}
+        />
       )}
       <ul>
         {lines.map((l) => (

@@ -41,7 +41,7 @@ export default defineConfig({
   build: {
     outDir: "../internal/app/web",
     emptyOutDir: true,
-    chunkSizeWarningLimit: 1200,
+    chunkSizeWarningLimit: 800,
   },
   server: { proxy: { "/api": "http://127.0.0.1:8080" } },
 })

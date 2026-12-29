@@ -54,6 +54,7 @@ The dashboard is in `ui`:
 | `ui/src/lib/i18n.ts`, `ui/src/locales` | Languages of the dashboard and their texts |
 | `ui/src/themes.css`, `ui/src/lib/colors.ts` | Colour themes; their icons are in `ui/public/icons` |
 | `ui/src/components` | What is drawn; `components/ui` comes from shadcn |
+| `ui/src/components/plot.tsx`, `ui/src/lib/plot.ts` | The charts, and their geometry: axis numbers, labels, lines and bars |
 | `ui/public/script.js` | Tracking script |
 | `ui/src/demo.ts`, `ui/src/lib/demo-key.ts` | Answers the demo's requests from files |
 | `ui/scripts/world.mjs` | Makes the map's outlines, `ui/src/assets/world.json` |
