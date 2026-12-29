@@ -26,7 +26,11 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - run: go vet -tags demo ./... && go test -tags demo ./...
+      - run: go vet -tags demo ./...
+      # With the parts of DuckDB that the image has, see internal/duckdb.
+      - run: |
+          go mod download
+          CGO_LDFLAGS="-L$(go list -m -f '{{.Dir}}' go.duckdb.org/libduckdb/linux-amd64) -Wl,--gc-sections" go test -tags demo,duckdb_use_static_lib ./...
 
   # Runs beside the tests. The image has no tag yet, only a digest, so nobody
   # gets it by name before they pass.

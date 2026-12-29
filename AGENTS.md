@@ -4,7 +4,7 @@ Web analytics in one Go program with a DuckDB file. `docs/guide.md` says how to 
 
 ## Where things are
 
-`cmd/gocounter/main.go` only starts the program and holds the version that the Docker build sets. The rest of the Go code is one package in `internal/app`:
+`cmd/gocounter/main.go` only starts the program and holds the version that the Docker build sets. The rest of the Go code is one package in `internal/app`, except `internal/duckdb`, which names the parts of DuckDB that the Docker image has:
 
 | File | What it does |
 |---|---|
@@ -19,6 +19,7 @@ Web analytics in one Go program with a DuckDB file. `docs/guide.md` says how to 
 | `index.go` | Hits in memory, kept up to date |
 | `columns.go` | Reads whole columns from DuckDB, for the index and the export; the only use of `unsafe` |
 | `scan.go` | The dashboard's numbers, from memory |
+| `duckdb.go` | Links `internal/duckdb`; only with the image's build tag |
 | `spread.go` | Medians and other quantiles of many numbers |
 | `samples.go` | The numbers that a quantile needs, kept in small pieces |
 | `kept.go` | Goals, notes, settings and region names in memory |
@@ -129,6 +130,7 @@ The dashboard speaks seven languages, English in two forms: English (US and UK),
 - A slow test begins with `t.Parallel()`, unless it changes a package variable or the umask, or measures time or memory. Those run alone, before the parallel ones.
 - A text that outlives its request is copied (`strings.Clone`, or `Event.row`), or it keeps the whole request in memory.
 - `Dockerfile` names its base images by digest, and `.github/workflows/image.yml` the BuildKit that builds them. Look up new digests before each release; the `Dockerfile` says how.
+- The Docker image has only DuckDB's core, its usual functions and time zones, see `internal/duckdb/link.go`; `go build` alone links everything. A query that needs more, such as one that reads JSON or Parquet, works on your machine and fails in the image, unless you add the extension there. The tests in `image.yml` run with the image's parts.
 - Every connection to DuckDB runs in UTC. Open the database only with `OpenStore`.
 - `script.js` runs on other people's pages: no dependencies, no errors thrown, and small. It stores nothing, except `gocounter-skip` when someone opens the page with `#gocounter-skip=` and a token that the server knows. Any element with a `name` or an `id` can hide a property of `document` or `window`, so check the type of what you read from them. Do not format it with Prettier.
 - The server answers a hit only after it is on disk. Keep it that way, and never add a wait to collect a batch: hits that arrive during one commit share the next.

@@ -16,13 +16,18 @@ ARG TARGETARCH
 # What "gocounter version" and Settings say.
 ARG VERSION=dev
 ARG COMMIT=
+# The tag links only the parts of DuckDB that internal/duckdb names, and
+# --gc-sections leaves out code that nothing calls.
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
 	case "$TARGETARCH" in amd64) cpu=x86_64 ;; arm64) cpu=aarch64 ;; *) echo "no build for $TARGETARCH" && exit 1 ;; esac && \
+	go mod download && \
 	CGO_ENABLED=1 GOARCH=$TARGETARCH CC=$cpu-linux-gnu-gcc CXX=$cpu-linux-gnu-g++ \
-	go build -trimpath -ldflags="-s -w -X main.release=$VERSION -X main.commit=$COMMIT" -o /out/gocounter ./cmd/gocounter && mkdir /out/data
+	CGO_LDFLAGS="-L$(go list -m -f '{{.Dir}}' go.duckdb.org/libduckdb/linux-$TARGETARCH) -Wl,--gc-sections" \
+	go build -tags duckdb_use_static_lib -trimpath -ldflags="-s -w -X main.release=$VERSION -X main.commit=$COMMIT" -o /out/gocounter ./cmd/gocounter && mkdir /out/data
 
-# No shell and no package manager; runs as user 65532.
-FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
+# No shell and no package manager; runs as user 65532. The C++ library is part of
+# the program, so the image has none.
+FROM gcr.io/distroless/base-nossl-debian13:nonroot@sha256:a6d287ece9070d33e24682f426e24c95f3ee30ca5a5ffc0826d6be87aba0441b
 COPY --from=build /out/gocounter /gocounter
 COPY --from=build --chown=65532:65532 /out/data /data
 WORKDIR /data
