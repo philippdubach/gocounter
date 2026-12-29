@@ -911,14 +911,18 @@ type ranked struct {
 	n  int
 }
 
-func (m *most) add(id int32, n int) {
-	r := ranked{id, n}
-	if len(m.list) == m.limit && m.compare(r, m.list[m.limit-1]) > 0 {
-		return
+func (m *most) add(id int32, n int) { m.list = keepBest(m.list, ranked{id, n}, m.limit, m.compare) }
+
+// keepBest puts v into a sorted list if it is among the best, and keeps no more
+// than limit. Sorting all to show a few would take most of the time of a view on
+// a site with very many pages or sources.
+func keepBest[T any](list []T, v T, limit int, compare func(a, b T) int) []T {
+	if len(list) == limit && compare(v, list[limit-1]) > 0 {
+		return list
 	}
-	at, _ := slices.BinarySearchFunc(m.list, r, m.compare)
-	m.list = slices.Insert(m.list, at, r)
-	m.list = m.list[:min(len(m.list), m.limit)]
+	at, _ := slices.BinarySearchFunc(list, v, compare)
+	list = slices.Insert(list, at, v)
+	return list[:min(len(list), limit)]
 }
 
 func (m *most) compare(a, b ranked) int {
@@ -932,34 +936,28 @@ func (m *most) compare(a, b ranked) int {
 // rows returns the values with the most visitors, sorted by visitors. With
 // views, of pages, it also returns those with the most views.
 func (g *group) rows(w *words, withEmpty bool, limit int, views []int32) []Row {
-	var ids []int32
-	for id := range g.values {
-		if n := g.values[id].visitors[cur]; n > 0 && (id > 0 || withEmpty) {
-			ids = append(ids, int32(id))
-		}
-	}
 	byVisitors := func(a, b int32) int {
 		return cmp.Or(cmp.Compare(g.values[b].visitors[cur], g.values[a].visitors[cur]), strings.Compare(w.text[a], w.text[b]))
 	}
-	slices.SortFunc(ids, byVisitors)
-	kept := ids[:min(limit, len(ids))]
-	if views != nil && len(ids) > limit {
-		in := make(map[int32]bool, len(kept))
-		for _, id := range kept {
-			in[id] = true
-		}
-		most := slices.Clone(ids)
-		slices.SortFunc(most, func(a, b int32) int {
-			return cmp.Or(cmp.Compare(views[b], views[a]), strings.Compare(w.text[a], w.text[b]))
-		})
-		kept = slices.Clone(kept)
-		for _, id := range most[:limit] {
-			if !in[id] {
-				kept = append(kept, id)
-			}
-		}
-		slices.SortFunc(kept, byVisitors)
+	byViews := func(a, b int32) int {
+		return cmp.Or(cmp.Compare(views[b], views[a]), strings.Compare(w.text[a], w.text[b]))
 	}
+	var kept, most []int32
+	for id := range g.values {
+		if n := g.values[id].visitors[cur]; n == 0 || id == 0 && !withEmpty {
+			continue
+		}
+		kept = keepBest(kept, int32(id), limit, byVisitors)
+		if views != nil {
+			most = keepBest(most, int32(id), limit, byViews)
+		}
+	}
+	for _, id := range most {
+		if !slices.Contains(kept, id) {
+			kept = append(kept, id)
+		}
+	}
+	slices.SortFunc(kept, byVisitors)
 	out := []Row{}
 	for _, id := range kept {
 		out = append(out, g.row(w, id))
