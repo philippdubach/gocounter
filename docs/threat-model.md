@@ -5,7 +5,7 @@
 
 GoCounter is a self-hosted, single-tenant web analytics server written in Go with a React dashboard and a small browser tracking script. It reads hits, stores them in one DuckDB file, and serves the dashboard over HTTP. The same binary provides an import command and `reset-signin`; tests, examples and some build files in the repository do not ship. A second program, `gocounter-demo`, writes made-up answers for a static demo of the dashboard on Cloudflare Workers; it builds only with `-tags demo` and is not part of the server.
 
-Deployment facts: the dashboard is normally reachable over the internet behind an HTTPS reverse proxy (assumed); the proxy overwrites the header named by `-ip-header`, whose last value GoCounter trusts, passes on `Host`, and sets `X-Forwarded-Proto`; the dashboard may share its domain with the tracked sites (`stats.example.com` beside `www.example.com`), so other hosts of that domain are not trusted; `-public`, `-counter`, mail, Search Console, and `GOCOUNTER_API_KEY` are off unless the operator enables them. The binary is deployed as a container running as non-root user 65532 with `/data` as its only volume, or directly by the operator. The database file, backups, flags, environment variables, and imported files are controlled by the local operator (assumed).
+Deployment facts: the dashboard is normally reachable over the internet behind an HTTPS reverse proxy; the proxy overwrites the header named by `-ip-header`, whose last value GoCounter trusts, passes on `Host`, and sets `X-Forwarded-Proto`; the dashboard may share its domain with the tracked sites (`stats.example.com` beside `www.example.com`), so other hosts of that domain are not trusted; `-public`, `-counter`, mail, Search Console, and `GOCOUNTER_API_KEY` are off unless the operator enables them. The binary is deployed as a container running as non-root user 65532 with `/data` as its only volume, or directly by the operator. The database file, backups, flags, environment variables, and imported files are controlled by the local operator.
 
 ## Principals
 
@@ -26,21 +26,21 @@ Deployment facts: the dashboard is normally reachable over the internet behind a
 
 ## Wanted
 
-- W1 Authentication bypass, session forgery, passkey/TOTP replay, or code reuse that lets P1 or P3 reach P4-only routes or state changes. Where: S2. Why: protects A1 and A2. (assumed)
-- W2 Cross-site scripting, HTML/template injection, CSRF, or clickjacking that makes a logged-in owner act or leaks owner-only data through the dashboard or static UI. Where: S2, S3. Why: the dashboard displays untrusted page titles, fields, and notes in a browser. (assumed)
-- W3 Disclosure of another site's data, owner-only notes, search terms, exports, or secrets to P1/P2/P3. Where: S2, S3, S5. Why: one dashboard serves private and public sites and stores external-service keys. (assumed)
-- W4 Analytics-data poisoning or resource exhaustion through ingestion: writing to unconfigured sites, bypassing origin/size/rate controls, unbounded storage or index growth, or a single unauthenticated request stopping the service. Where: S1, S3. Why: P1 can send arbitrary traffic to public endpoints. (assumed)
+- W1 Authentication bypass, session forgery, passkey/TOTP replay, or code reuse that lets P1 or P3 reach P4-only routes or state changes. Where: S2. Why: protects A1 and A2.
+- W2 Cross-site scripting, HTML/template injection, CSRF, or clickjacking that makes a logged-in owner act or leaks owner-only data through the dashboard or static UI. Where: S2, S3. Why: the dashboard displays untrusted page titles, fields, and notes in a browser.
+- W3 Disclosure of another site's data, owner-only notes, search terms, exports, or secrets to P1/P2/P3. Where: S2, S3, S5. Why: one dashboard serves private and public sites and stores external-service keys.
+- W4 Analytics-data poisoning or resource exhaustion through ingestion: writing to unconfigured sites, bypassing origin/size/rate controls, unbounded storage or index growth, or a single unauthenticated request stopping the service. Where: S1, S3. Why: P1 can send arbitrary traffic to public endpoints.
 - W5 Transient visitor identifiers leaking or becoming linkable across days, including IP addresses, user agents, unsalted stored values, logs, exports, or error messages. Where: S1, S2, S4. Why: README and guide promise no cookies and no stored IP addresses or full user agents; visitor ids change daily. (stated priority in README and docs/guide.md)
-- W6 Secrets leaking through responses, logs, error text, backups, CSV exports, or overly broad filesystem/network access. Where: S2, S4, S5, S6. Why: the database and environment hold credentials for sign-in, Search Console, SMTP, and the ingest API. (assumed)
-- W7 Malformed imported files, log lines, Search Console replies, or passkey/credential payloads causing crashes, arbitrary file access, or memory exhaustion. Where: S1, S2, S4, S5. Why: P6 and local imports feed parsers and decoders. (assumed)
-- W8 Compromise of the published image or the demo through weak workflow permissions, unpinned actions, or untrusted build inputs. Where: S6. Why: owners deploy the published image, and the demo's token can change a public site. (assumed)
+- W6 Secrets leaking through responses, logs, error text, backups, CSV exports, or overly broad filesystem/network access. Where: S2, S4, S5, S6. Why: the database and environment hold credentials for sign-in, Search Console, SMTP, and the ingest API.
+- W7 Malformed imported files, log lines, Search Console replies, or passkey/credential payloads causing crashes, arbitrary file access, or memory exhaustion. Where: S1, S2, S4, S5. Why: P6 and local imports feed parsers and decoders.
+- W8 Compromise of the published image or the demo through weak workflow permissions, unpinned actions, or untrusted build inputs. Where: S6. Why: owners deploy the published image, and the demo's token can change a public site.
 
 ## Not wanted
 
 - N1 Disclosure of statistics for sites the operator explicitly listed with `-public`, including the risk that filters narrow a small public site to one visit. Reason: accepted design documented for public sites. Source: docs/guide.md "Show statistics to everyone".
 - N2 Actions by P5 or anyone with write access to the database file, backups, process environment, or command line, including reading stored secrets or changing flags. Reason: trusted local operator boundary documented as requiring the database to be kept as safe as a password. Source: docs/guide.md "Sign in with codes or passkeys" and "Back up".
-- N3 Two texts made to have one hash in the SQL answer (`hash()` in `statsSQL`), which would show one page under the name of another. Reason: SQL answers only while an index is built, for hits older than the newest five million and for views with too many numbers, a slow hash there made it 40 to 67% slower, and the index checks for such texts. Source: `internal/app/index.go` `fill`. (assumed)
-- N4 False hits from someone who sends requests without a browser and names any `Origin`. Reason: anyone can visit a site as often as they like, and no analytics without accounts can tell; the limits per address, on memory and on disk must still hold. (assumed)
+- N3 Two texts made to have one hash in the SQL answer (`hash()` in `statsSQL`), which would show one page under the name of another. Reason: SQL answers only while an index is built, for hits older than the newest five million and for views with too many numbers, a slow hash there made it 40 to 67% slower, and the index checks for such texts. Source: `internal/app/index.go` `fill`.
+- N4 False hits from someone who sends requests without a browser and names any `Origin`. Reason: anyone can visit a site as often as they like, and no analytics without accounts can tell; the limits per address, on memory and on disk must still hold.
 
 ## Validation
 
