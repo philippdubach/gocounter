@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -159,6 +160,16 @@ func BenchmarkCleanUp(b *testing.B) {
 		s.DeleteBefore(context.Background(), time.Now().UTC().AddDate(-10, 0, 0))
 		b.StartTimer()
 		if _, err := s.Stats(context.Background(), q); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// A download of all hits of a site.
+func BenchmarkExport(b *testing.B) {
+	s := benchStore(b)
+	for b.Loop() {
+		if err := s.Export(context.Background(), "example.com", io.Discard); err != nil {
 			b.Fatal(err)
 		}
 	}

@@ -851,7 +851,7 @@ func (x *siteIndex) read(ctx context.Context, conn *sql.Conn, tx *sql.Tx, limit 
 	for part := range parts {
 		// Whole visitors, so that each segment can be counted on its own.
 		hits := make([]indexHit, 0, x.rows/parts+x.rows/parts/8)
-		err := eachChunk(ctx, conn, `select * exclude (part) from reading where part = `+strconv.Itoa(part), func(c chunk) {
+		err := eachChunk(ctx, conn, `select * exclude (part) from reading where part = `+strconv.Itoa(part), func(c chunk) error {
 			ts, seq, visitor, view := column[int64](c, 0), column[int64](c, 1), column[int64](c, 2), column[uint64](c, 3)
 			page, origin, event, profile := column[uint64](c, 4), column[uint64](c, 5), column[uint64](c, 6), column[uint64](c, 7)
 			seconds, scroll, measured := column[int32](c, 8), column[int32](c, 9), column[int32](c, 10)
@@ -870,6 +870,7 @@ func (x *siteIndex) read(ctx context.Context, conn *sql.Conn, tx *sql.Tx, limit 
 				}
 				hits = append(hits, h)
 			}
+			return nil
 		})
 		if err != nil {
 			return err

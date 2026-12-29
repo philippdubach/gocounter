@@ -17,7 +17,7 @@ Web analytics in one Go program with a DuckDB file. `docs/guide.md` says how to 
 | `retention.go` | Deletes old hits |
 | `stats.go` | The dashboard's numbers, by SQL |
 | `index.go` | Hits in memory, kept up to date |
-| `columns.go` | Reads whole columns from DuckDB, for the index; the only use of `unsafe` |
+| `columns.go` | Reads whole columns from DuckDB, for the index and the export; the only use of `unsafe` |
 | `scan.go` | The dashboard's numbers, from memory |
 | `spread.go` | Medians and other quantiles of many numbers |
 | `samples.go` | The numbers that a quantile needs, kept in small pieces |

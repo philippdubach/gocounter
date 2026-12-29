@@ -3,11 +3,11 @@ package app
 import (
 	"context"
 	"database/sql"
-	"encoding/csv"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"regexp"
 	"slices"
@@ -44,11 +44,39 @@ func csvCell(s string) string {
 	if s != "" && (strings.IndexByte("=+-@\t\r'", s[0]) >= 0 || hiddenFormula.MatchString(s)) {
 		s = "'" + s
 	}
-	if !strings.ContainsAny(s, ";\r\n") { // Nearly all, and much quicker.
-		return s
-	}
 	return splitFormula.ReplaceAllString(s, "$1'$2")
 }
+
+// appendCell adds a cell to a line of an export, after csvCell and in quotes. A
+// text that begins with one of plainStart and has no byte of plainNever needs
+// neither. Nearly all are like that, and looking at each byte once is much quicker.
+func appendCell(line []byte, s string) []byte {
+	if s == "" {
+		return line
+	}
+	if plainStart[s[0]] {
+		i := 0
+		for i < len(s) && !plainNever[s[i]] {
+			i++
+		}
+		if i == len(s) {
+			return append(line, s...)
+		}
+	}
+	line = append(line, '"')
+	line = append(line, strings.ReplaceAll(csvCell(s), `"`, `""`)...)
+	return append(line, '"')
+}
+
+var plainStart, plainNever = func() (start, never [256]bool) {
+	for _, c := range []byte("/0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz") {
+		start[c] = true
+	}
+	for _, c := range []byte(",;\"\r\n") {
+		never[c] = true
+	}
+	return start, never
+}()
 
 func csvValue(s string) string {
 	s = strings.TrimPrefix(s, "'")
@@ -75,21 +103,27 @@ func (s *Store) Export(ctx context.Context, site string, w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	c := csv.NewWriter(w)
-	c.Write(exportColumns) // c.Error reports failed writes.
+	if _, err := io.WriteString(w, strings.Join(exportColumns, ",")+"\n"); err != nil {
+		return err
+	}
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
 	for i, from := range begins {
-		// The last part has no end: hits go on arriving.
-		var to sql.NullTime
+		to := "infinity" // For the last part: hits go on arriving.
 		if i+1 < len(begins) {
-			to = sql.NullTime{Time: begins[i+1], Valid: true}
+			to = begins[i+1].Format(duckTime)
 		}
-		if err := s.exportPart(ctx, site, from, to, c); err != nil {
+		if err := exportPart(ctx, conn, site, from.Format(duckTime), to, w); err != nil {
 			return err
 		}
 	}
-	c.Flush()
-	return c.Error()
+	return nil
 }
+
+const duckTime = "2006-01-02 15:04:05.999999"
 
 // exportSize is about how many bytes the answer for one part of an export takes.
 var exportSize = 256 << 20
@@ -118,48 +152,78 @@ func (s *Store) exportParts(ctx context.Context, site string) (begins []time.Tim
 	return begins, rows.Err()
 }
 
-func (s *Store) exportPart(ctx context.Context, site string, from time.Time, to sql.NullTime, c *csv.Writer) error {
-	const part = `site = ? and ts >= ? and (?::timestamp is null or ts < ?)`
-	rows, err := s.db.QueryContext(ctx, `
-		select e.* exclude (region, browser_version, os_version, detail, fields), g.seconds, g.scroll,
-			e.region, e.browser_version, e.os_version, e.detail, p.lcp, p.inp, p.cls, p.ttfb, p.load, e.fields
-		from events e left join (
-			select view_id, max(seconds) as seconds, max(scroll) as scroll
-			from engagement where site = ? and view_id in (select view_id from events where `+part+`) group by view_id
-		) g on g.view_id = e.view_id and e.name = '' left join (
-			select view_id, max(lcp) as lcp, max(inp) as inp, max(cls) as cls, max(ttfb) as ttfb, max(load) as load
-			from speed where site = ? and view_id in (select view_id from events where `+part+`) group by view_id
-		) p on p.view_id = e.view_id and e.name = ''
-		where `+part+` order by ts`, site, site, from, to, to, site, site, from, to, to, site, from, to, to)
-	if err != nil {
+// exportPart writes the hits from from to to, which are times as DuckDB reads them.
+func exportPart(ctx context.Context, conn *sql.Conn, site, from, to string, w io.Writer) error {
+	var lines []byte
+	return eachChunk(ctx, conn, exportQuery, func(c chunk) error {
+		lines = appendLines(lines[:0], c)
+		_, err := w.Write(lines)
 		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var e Event
-		var seconds, scroll, lcp, inp, cls, ttfb, load sql.NullInt32
-		if err := rows.Scan(&e.TS, &e.Site, &e.Name, &e.Visitor, &e.ViewID, &e.Path, &e.Title, &e.Ref, &e.Source, &e.Campaign,
-			&e.Browser, &e.OS, &e.Device, &e.Country, &e.Lang, &e.Imported, &seconds, &scroll,
-			&e.Region, &e.BrowserVersion, &e.OSVersion, &e.Detail, &lcp, &inp, &cls, &ttfb, &load, &e.Fields); err != nil {
-			return err
-		}
-		num := func(n sql.NullInt32) string {
-			if !n.Valid {
-				return ""
-			}
-			return strconv.Itoa(int(n.Int32))
-		}
-		row := []string{e.TS.Format(time.RFC3339Nano), e.Site, e.Name, strconv.FormatInt(e.Visitor, 10), e.ViewID, e.Path, e.Title,
-			e.Ref, e.Source, e.Campaign, e.Browser, e.OS, e.Device, e.Country, e.Lang, strconv.FormatBool(e.Imported),
-			num(seconds), num(scroll), e.Region, e.BrowserVersion, e.OSVersion,
-			e.Detail, num(lcp), num(inp), num(cls), num(ttfb), num(load), e.Fields}
-		for i := range row {
-			row[i] = csvCell(row[i])
-		}
-		c.Write(row)
-	}
-	return errors.Join(rows.Err(), c.Error())
+	}, site, from, to)
 }
+
+// appendLines adds a line for each row of an answer to exportQuery.
+func appendLines(lines []byte, c chunk) []byte {
+	ts, visitor, imported := column[int64](c, 0), column[int64](c, 1), column[int32](c, 2)
+	var numbers [len(exportNumbers)][]int32
+	for i := range numbers {
+		numbers[i] = column[int32](c, 3+i)
+	}
+	var texts [len(exportTexts)][]text
+	for i := range texts {
+		texts[i] = column[text](c, 3+len(numbers)+i)
+	}
+	cells := make([]string, len(exportColumns))
+	for r := range c.rows {
+		cells[0], cells[3], cells[15] = time.UnixMicro(ts[r]).UTC().Format(time.RFC3339Nano), strconv.FormatInt(visitor[r], 10), strconv.FormatBool(imported[r] != 0)
+		for i, at := range exportNumbers {
+			if cells[at] = ""; numbers[i][r] != noNumber {
+				cells[at] = strconv.Itoa(int(numbers[i][r]))
+			}
+		}
+		for i, at := range exportTexts {
+			cells[at] = texts[i][r].view()
+		}
+		for i, cell := range cells {
+			if i > 0 {
+				lines = append(lines, ',')
+			}
+			lines = appendCell(lines, cell)
+		}
+		lines = append(lines, '\n')
+	}
+	return lines
+}
+
+// Where the measured numbers and the texts are in exportColumns.
+var (
+	exportNumbers = [...]int{16, 17, 22, 23, 24, 25, 26}
+	exportTexts   = [...]int{1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 18, 19, 20, 21, 27}
+)
+
+// noNumber stands for a number that was not measured.
+const noNumber = math.MinInt32
+
+// exportQuery asks for the time, the visitor and whether the hit was imported,
+// then for exportNumbers and exportTexts. eachChunk wants no nulls.
+var exportQuery = func() string {
+	const part = `site = $1 and ts >= $2::timestamp and ts < $3::timestamp`
+	q := `with e as (select * from events where ` + part + `), g as (
+			select view_id, max(seconds) as seconds, max(scroll) as scroll
+			from engagement where site = $1 and view_id in (select view_id from e) group by view_id
+		), p as (
+			select view_id, max(lcp) as lcp, max(inp) as inp, max(cls) as cls, max(ttfb) as ttfb, max(load) as load
+			from speed where site = $1 and view_id in (select view_id from e) group by view_id
+		)
+		select epoch_us(ts)::bigint, visitor::bigint, imported::integer`
+	for _, at := range exportNumbers {
+		q += `, coalesce(` + exportColumns[at] + `, ` + strconv.Itoa(noNumber) + `)::integer`
+	}
+	for _, at := range exportTexts {
+		q += `, coalesce(e.` + exportColumns[at] + `, '')`
+	}
+	return q + ` from e left join g on g.view_id = e.view_id and e.name = '' left join p on p.view_id = e.view_id and e.name = '' order by ts`
+}()
 
 func (a *App) handleExport(w http.ResponseWriter, r *http.Request) {
 	site := r.URL.Query().Get("site")
