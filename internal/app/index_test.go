@@ -230,7 +230,7 @@ func TestIndexAgrees(t *testing.T) {
 	save("engagement", reading[len(reading)*2/3:])
 	save("speed", speed[len(speed)*2/3:])
 	ask(30)
-	built := s.index.sites["example.com"].ready
+	built := s.index.sites["example.com"].index
 	for range 20 {
 		e, g, p := visitor(now.Add(-time.Duration(r.Int64N(int64(2 * time.Hour)))))
 		if r.IntN(2) == 0 { // A measurement can be saved before its view.
@@ -246,7 +246,7 @@ func TestIndexAgrees(t *testing.T) {
 		}
 		agree(t, s, query())
 	}
-	if s.index.sites["example.com"].ready != built {
+	if s.index.sites["example.com"].index != built {
 		t.Error("new hits made a new index")
 	}
 
@@ -308,7 +308,7 @@ func readyIndex(s *Store, site string) *siteIndex {
 	s.index.feed.Lock()
 	defer s.index.feed.Unlock()
 	if slot := s.index.sites[site]; slot != nil {
-		return slot.ready
+		return slot.index
 	}
 	return nil
 }

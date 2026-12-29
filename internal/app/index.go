@@ -25,10 +25,14 @@ import (
 // The database stays the truth: the index is made from it, can be thrown away at
 // any time, and everything it answers stats.go can answer too, only slower.
 //
-//	none      nobody asked yet, or hits were deleted or imported
+//	none      nobody asked yet, or too many hits wait to be added
 //	building  read from the database; until then, a large site is answered by SQL
 //	ready     answers; new hits are added as they are committed
-//	stale     a hit arrived that does not fit in; a new one is built
+//	renewing  answers, while a new one is built: this one has grown too large, or
+//	          a hit arrived that does not fit in (stale), and then SQL answers
+//	gone      hits were changed or deleted; the site starts again at none
+//
+// siteSlot holds the state; its methods are the only ones that change it.
 //
 // Deleting or merging a page starts to build a new one of its site at once.
 //
@@ -372,21 +376,77 @@ func newIndexes() indexes {
 	return indexes{sites: map[string]*siteSlot{}, maxRows: maxIndexed, maxTexts: maxTexts, minTexts: minTexts, maxQueued: maxQueued}
 }
 
+type slotState string
+
+const (
+	slotNone     slotState = "none"
+	slotBuilding slotState = "building"
+	slotReady    slotState = "ready"
+	slotRenewing slotState = "renewing"
+	slotGone     slotState = "gone" // For good: whoever still holds the slot gets nothing from it.
+)
+
+// siteSlot is where the index of one site stands. Whoever reads or changes it
+// holds feed.
 type siteSlot struct {
-	ready    *siteIndex
-	building *siteIndex
-	done     chan struct{} // Closed when building ends.
-	stop     func()        // Ends building early; nil before the first build.
-	gone     bool          // Forgotten; stale builds must not install into it.
+	state slotState
+	index *siteIndex  // Answers. Only in ready and renewing.
+	build *indexBuild // Only in building and renewing.
 }
 
-// drop marks a slot that is forgotten, and stops its build, which nobody can use
-// any more. The caller holds feed.
-func (slot *siteSlot) drop() {
-	slot.gone = true
-	if slot.stop != nil {
-		slot.stop()
+type indexBuild struct {
+	index *siteIndex
+	done  chan struct{} // Closed at the end.
+	stop  func()        // Ends it early.
+}
+
+// begin starts a build, if there is none and the slot is not gone.
+func (slot *siteSlot) begin(b *indexBuild) {
+	switch slot.state {
+	case slotNone:
+		slot.state, slot.build = slotBuilding, b
+	case slotReady:
+		slot.state, slot.build = slotRenewing, b
+	case slotBuilding, slotRenewing, slotGone:
 	}
+}
+
+// finish ends the build. With ok, its index answers from now on; if not, all is
+// as before it. It returns false if hits were changed meanwhile, so that nobody
+// can use what the build read.
+func (slot *siteSlot) finish(ok bool) bool {
+	if slot.build == nil {
+		return false
+	}
+	if ok {
+		slot.index = slot.build.index
+	}
+	slot.build, slot.state = nil, slotReady
+	if slot.index == nil {
+		slot.state = slotNone
+	}
+	return true
+}
+
+// overflow lets go of an index for which too many hits wait. The next view or
+// keepReady builds a new one.
+func (slot *siteSlot) overflow() {
+	switch slot.state {
+	case slotReady:
+		slot.state, slot.index = slotNone, nil
+	case slotRenewing:
+		slot.state, slot.index = slotBuilding, nil
+	case slotNone, slotBuilding, slotGone:
+	}
+}
+
+// drop is for changed hits. It also stops the build, which nobody can use any
+// more.
+func (slot *siteSlot) drop() {
+	if slot.build != nil {
+		slot.build.stop()
+	}
+	*slot = siteSlot{state: slotGone}
 }
 
 // fed tells the indexes about committed hits. The caller holds feed.
@@ -397,11 +457,11 @@ func (xs *indexes) fed(table string, rows [][]driver.Value) {
 			continue
 		}
 		limit := xs.maxQueued / len(xs.sites)
-		if slot.building != nil {
-			slot.building.wait(table, row, limit)
+		if slot.build != nil {
+			slot.build.index.wait(table, row, limit)
 		}
-		if slot.ready != nil && !slot.ready.wait(table, row, limit) {
-			slot.ready = nil // Too much at once. The next view or keepReady builds a new one.
+		if slot.index != nil && !slot.index.wait(table, row, limit) {
+			slot.overflow()
 		}
 	}
 }
@@ -456,14 +516,7 @@ func (s *Store) indexOf(ctx context.Context, site string) *siteIndex {
 	if slot == nil {
 		return nil
 	}
-	xs.feed.Lock()
-	if xs.sites[site] != slot || slot.gone {
-		xs.feed.Unlock()
-		return nil
-	}
-	x := slot.ready
-	xs.feed.Unlock()
-	if x != nil && x.catchUp() {
+	if x := xs.caughtUp(slot); x != nil {
 		if x.worn() {
 			s.build(site, slot) // It takes over when it is ready.
 		}
@@ -483,17 +536,19 @@ func (s *Store) indexOf(ctx context.Context, site string) *siteIndex {
 	case <-ctx.Done():
 		return nil
 	}
+	return xs.caughtUp(slot)
+}
+
+// caughtUp returns the index of a slot with all hits committed so far, or nil if
+// it has none, or a stale one.
+func (xs *indexes) caughtUp(slot *siteSlot) *siteIndex {
 	xs.feed.Lock()
-	if xs.sites[site] != slot || slot.gone {
-		xs.feed.Unlock()
+	x := slot.index
+	xs.feed.Unlock()
+	if x == nil || !x.catchUp() {
 		return nil
 	}
-	x = slot.ready
-	xs.feed.Unlock()
-	if x != nil && x.catchUp() {
-		return x
-	}
-	return nil
+	return x
 }
 
 // slotOf returns nil once the store is closing.
@@ -504,7 +559,7 @@ func (xs *indexes) slotOf(site string) *siteSlot {
 		return nil
 	}
 	if xs.sites[site] == nil {
-		xs.sites[site] = &siteSlot{}
+		xs.sites[site] = &siteSlot{state: slotNone}
 	}
 	return xs.sites[site]
 }
@@ -517,28 +572,29 @@ func (x *siteIndex) worn() bool {
 }
 
 // build starts to read a site's hits, unless that is under way, and returns a
-// channel that is closed at the end.
+// channel that is closed at the end, or nil if the slot is gone.
 func (s *Store) build(site string, slot *siteSlot) <-chan struct{} {
 	xs := &s.index
 	xs.feed.Lock()
 	defer xs.feed.Unlock()
-	if slot.gone || xs.sites[site] != slot { // Forgotten since.
+	switch slot.state {
+	case slotGone:
 		return nil
-	}
-	if slot.building != nil {
-		return slot.done
+	case slotBuilding, slotRenewing:
+		return slot.build.done
+	case slotNone, slotReady:
 	}
 	x, done := newSiteIndex(site), make(chan struct{})
 	// Only for reading: a transaction that begins as its context ends stays open.
 	ctx, stop := context.WithCancel(s.ctx)
-	slot.building, slot.done, slot.stop = x, done, stop
+	slot.begin(&indexBuild{x, done, stop})
 	otherRows, otherTexts := 0, 0
 	for name, o := range xs.sites {
-		if name != site && o.ready != nil {
-			o.ready.mu.RLock()
-			otherRows += o.ready.rows
-			otherTexts += o.ready.weight()
-			o.ready.mu.RUnlock()
+		if name != site && o.index != nil {
+			o.index.mu.RLock()
+			otherRows += o.index.rows
+			otherTexts += o.index.weight()
+			o.index.mu.RUnlock()
 		}
 	}
 	x.maxRows, x.maxTexts = max(xs.maxRows-otherRows, min(xs.maxRows, buildAtOnce)), max(xs.maxTexts-otherTexts, xs.minTexts)
@@ -576,9 +632,8 @@ func (s *Store) build(site string, slot *siteSlot) <-chan struct{} {
 		}
 		xs.feed.Lock()
 		defer xs.feed.Unlock()
-		slot.building = nil
-		if slot.gone || xs.sites[site] != slot {
-			return // Forgotten while building; do not install into the detached slot.
+		if !slot.finish(err == nil) {
+			return
 		}
 		if err != nil {
 			if s.ctx.Err() == nil {
@@ -586,8 +641,7 @@ func (s *Store) build(site string, slot *siteSlot) <-chan struct{} {
 			}
 			return
 		}
-		slot.ready, large = x, x.rows > buildAtOnce
-		if large {
+		if large = x.rows > buildAtOnce; large {
 			slog.Info("index ready", "site", site, "hits", x.rows, "after", time.Since(begun).Round(time.Millisecond))
 		}
 	})
@@ -1053,7 +1107,7 @@ func (s *Store) Warm(ctx context.Context, sites []string) {
 			return
 		}
 		s.index.feed.Lock()
-		ready := slot.ready != nil
+		ready := slot.index != nil
 		s.index.feed.Unlock()
 		if ready {
 			continue
@@ -1086,10 +1140,7 @@ func (s *Store) keepReady(ctx context.Context, sites []string) {
 			if slot == nil {
 				return
 			}
-			s.index.feed.Lock()
-			x := slot.ready
-			s.index.feed.Unlock()
-			if x != nil && x.catchUp() && !x.worn() {
+			if x := s.index.caughtUp(slot); x != nil && !x.worn() {
 				continue
 			}
 			if done := s.build(site, slot); done != nil {

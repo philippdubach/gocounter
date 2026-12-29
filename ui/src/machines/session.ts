@@ -5,8 +5,10 @@
 //   checking ──failed─────▶ failed    ──check───▶ retrying
 //   signingIn ─refused/failed▶ rejected ──submit──▶ signingIn
 //   ready ────settings───▶ ready       (the owner changed a setting)
-//   ready ────refused─────▶ signedOut   (signed out, or the sign-in expired)
-//   ready ────failed──────▶ failed      (signing out did not work)
+//   ready ────refused─────▶ signedOut   (the sign-in expired)
+//   ready ────signOut─────▶ signingOut  (the dashboard stays, but takes no clicks)
+//   signingOut ──refused──▶ signedOut
+//   signingOut ──failed───▶ failed      (still signed in, and says so)
 //   ready ────signIn──────▶ signedOut   (a guest of a public site wants to)
 //   signedOut, rejected ──back──▶ ready   (the guest changed their mind)
 //
@@ -58,6 +60,7 @@ export type Session =
   | { state: "checkingCode"; guest?: Viewer }
   | { state: "codeRejected"; guest?: Viewer; message: string }
   | { state: "ready"; viewer: Viewer }
+  | { state: "signingOut"; viewer: Viewer }
 
 // The states that show the sign-in form.
 export type SigningIn = Extract<
@@ -81,6 +84,7 @@ export type SessionEvent =
   | { type: "submit" } // The password, a code or a passkey was sent.
   | { type: "codeNeeded" } // The password is right but not enough.
   | { type: "sites"; viewer: Viewer } // The server has something to show us.
+  | { type: "signOut" } // The owner leaves.
   | { type: "signIn" } // A guest asks for the sign-in form.
   | { type: "back" } // And closes it again.
   | { type: "settings"; settings: Partial<Settings> } // Saved by the owner.
@@ -130,14 +134,18 @@ export function nextSession(
         ? noCookie(cookieMessage, event.viewer)
         : { state: "ready", viewer: event.viewer }
     case "settings":
-      return now.state === "ready"
+      return now.state === "ready" || now.state === "signingOut"
         ? {
-            state: "ready",
+            ...now,
             viewer: {
               ...now.viewer,
               settings: { ...now.viewer.settings, ...event.settings },
             },
           }
+        : now
+    case "signOut":
+      return now.state === "ready"
+        ? { state: "signingOut", viewer: now.viewer }
         : now
     case "signIn":
       return now.state === "ready" && !now.viewer.owner

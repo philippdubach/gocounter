@@ -22,6 +22,7 @@ import { t } from "@/lib/i18n"
 import { useAnswer } from "@/lib/use-answer"
 import { useEdit } from "@/lib/use-edit"
 import type { View } from "@/lib/view"
+import { openAnswer } from "@/machines/answer"
 
 type PageAction = "delete" | "merge"
 type Hits = { views: number; events: number; first: string | null }
@@ -197,7 +198,7 @@ function useHits(site: string, page: string) {
   const q = new URLSearchParams({ site, path: page })
   const url = page.startsWith("/") ? "/api/page?" + q : null
   const { answer } = useAnswer<Hits>(url, 150)
-  return answer.state === "shown" ? answer.data : undefined
+  return openAnswer(answer)
 }
 
 function Affected({

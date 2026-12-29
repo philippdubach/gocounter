@@ -45,7 +45,7 @@ func indexNow(s *Store, site string) *siteIndex {
 	s.index.feed.Lock()
 	defer s.index.feed.Unlock()
 	if slot := s.index.sites[site]; slot != nil {
-		return slot.ready
+		return slot.index
 	}
 	return nil
 }
@@ -151,7 +151,7 @@ func TestPageEditDuringBuild(t *testing.T) {
 			t.Fatal(err)
 		}
 		s.index.feed.Lock()
-		if !slot.gone || s.index.sites[edited.Site] == slot {
+		if slot.state != slotGone || s.index.sites[edited.Site] == slot {
 			t.Error("the edit left the old index")
 		}
 		s.index.feed.Unlock()

@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input"
 import { t } from "@/lib/i18n"
 import { post, reason } from "@/lib/stats"
 import { useAnswer } from "@/lib/use-answer"
+import { openAnswer } from "@/machines/answer"
 import { nextIgnoreChange } from "@/machines/ignore"
 
 type Ignored = {
@@ -34,7 +35,7 @@ export function IgnoreSettings({ sites }: { sites: string[] }) {
 // browser there. A link does it on the site itself, read by the script.
 function Devices({ sites }: { sites: string[] }) {
   const { answer } = useAnswer<Ignored>("/api/ignore")
-  const tokens = answer.state === "shown" ? answer.data.tokens : {}
+  const tokens = openAnswer(answer)?.tokens ?? {}
   return (
     <div className="grid gap-2">
       <h3 className={heading}>

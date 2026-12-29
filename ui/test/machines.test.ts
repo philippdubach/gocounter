@@ -43,12 +43,14 @@ import {
   type SessionEvent,
 } from "../src/machines/session.ts"
 import {
+  firstAnswer,
   nextAnswer,
-  type Answer,
+  openAnswer,
   type AnswerEvent,
 } from "../src/machines/answer.ts"
 import { nextEdit, type Edit, type EditEvent } from "../src/machines/edit.ts"
-import { nextSaving, type Saving } from "../src/machines/saving.ts"
+import { nextRefresh, type RefreshEvent } from "../src/machines/refresh.ts"
+import { nextSaving, unsaved, type Saving } from "../src/machines/saving.ts"
 import { nextDns, type Dns, type DnsEvent } from "../src/machines/dns.ts"
 import { nextPalette, type PaletteState } from "../src/machines/palette.ts"
 import { nextCopy } from "../src/machines/copy.ts"
@@ -324,6 +326,18 @@ test("session: a guest can sign in, and the owner stays signed in", () => {
   assert.deepEqual(names, ["ready", "signedOut", "signingIn", "ready", "ready"])
 })
 
+test("session: signing out ends signed out, or says that it did not work", () => {
+  const checking: Session = { state: "checking" }
+  const signOut: SessionEvent = { type: "signOut" }
+  const saved: SessionEvent = { type: "settings", settings: { period: "7" } }
+  const { names, last } = session(checking, sites, signOut, signOut, saved)
+  assert.deepEqual(names, ["ready", "signingOut", "signingOut", "signingOut"])
+  assert.equal("viewer" in last && last.viewer.settings.period, "7")
+  assert.equal(nextSession(last, refused).state, "signedOut")
+  assert.equal(nextSession(last, noAnswer).state, "failed")
+  assert.equal(nextSession(checking, signOut), checking)
+})
+
 test("session: a saved setting changes only that setting", () => {
   const { last } = session({ state: "checking" }, sites, {
     type: "settings",
@@ -408,6 +422,21 @@ const pageEdit = (...events: EditEvent<string>[]) =>
     { state: "closed", subject: "", opened: 0 } as Edit<string>,
     events
   )
+
+test("saving: the page shows what the server does not have yet", () => {
+  const at = (saving: Saving<Record<string, string>>) => unsaved(saving)
+  assert.deepEqual(at({ state: "saved" }), {})
+  assert.deepEqual(
+    at({
+      state: "saving",
+      sending: { period: "7", chart: "bars" },
+      waiting: { period: "90" },
+    }),
+    { period: "90", chart: "bars" }
+  )
+  const unsent = { period: "90" }
+  assert.deepEqual(at({ state: "failed", message: "No.", unsent }), unsent)
+})
 
 test("edit: asks, fails, tries again", () => {
   const { names, last } = pageEdit(
@@ -642,7 +671,7 @@ test("edit: every opening has its own form and the words stay while closing", ()
 })
 
 const panel = (...events: AnswerEvent<string>[]) =>
-  walk(nextAnswer, { state: "idle", url: null } as Answer<string>, events)
+  walk(nextAnswer<string>, firstAnswer<string>(null), events)
 
 test("answer: the last one stays while another question loads", () => {
   const { names, last } = panel(
@@ -659,7 +688,72 @@ test("answer: the last one stays while another question loads", () => {
     "switching",
     "switching",
   ])
-  assert.deepEqual(last, { state: "switching", url: "c", data: "A" })
+  assert.deepEqual(last, { state: "switching", url: "c", data: "A", asked: 3 })
+  assert.equal(openAnswer(last), undefined) // A answers another question.
+})
+
+test("answer: asked again after a change, the answer stays until the new one", () => {
+  const { names, last } = panel(
+    { type: "ask", url: "a" },
+    { type: "loaded", url: "a", data: "A" },
+    { type: "retry" },
+    { type: "retry" } // One more change: the request on its way may miss it.
+  )
+  assert.deepEqual(names, ["loading", "shown", "refreshing", "refreshing"])
+  assert.equal(last.asked, 3)
+  assert.equal(openAnswer(last), "A")
+  const next = (event: AnswerEvent<string>) => nextAnswer(last, event).state
+  assert.equal(next({ type: "loaded", url: "a", data: "new" }), "shown")
+  assert.equal(next({ type: "failed", url: "a", message: "No." }), "failed")
+  assert.equal(next({ type: "ask", url: "b" }), "switching")
+  assert.equal(next({ type: "ask", url: null }), "idle")
+})
+
+test("answer: each request counts once, and an answer never does", () => {
+  const asked = [
+    ...["a", "b"].map((url) => ({ type: "ask", url }) as const),
+    { type: "failed", url: "b", message: "No answer." } as const,
+    { type: "retry" } as const,
+  ].map((_, i, all) => panel(...all.slice(0, i + 1)).last.asked)
+  assert.deepEqual(asked, [1, 2, 2, 3])
+  assert.equal(firstAnswer("a").asked, 1)
+})
+
+const refreshed = (...events: RefreshEvent[]) =>
+  walk(nextRefresh, { state: "asking", asked: 1 }, events)
+
+test("refresh: a minute after each answer, and in a hidden tab once it is seen", () => {
+  const due = (hidden: boolean) => ({ type: "due", hidden }) as const
+  const { names, last } = refreshed(
+    { type: "seen" }, // Nothing waits for it.
+    { type: "answered" },
+    due(false),
+    { type: "answered" },
+    due(true),
+    due(false), // Late.
+    { type: "seen" }
+  )
+  assert.deepEqual(names, [
+    "asking",
+    "resting",
+    "asking",
+    "resting",
+    "away",
+    "away",
+    "asking",
+  ])
+  assert.equal(last.asked, 3)
+})
+
+test("refresh: asking again sends a request from every state", () => {
+  const ask: RefreshEvent = { type: "ask" }
+  const answered: RefreshEvent = { type: "answered" }
+  const away: RefreshEvent = { type: "due", hidden: true }
+  for (const before of [[], [answered], [answered, away]])
+    assert.deepEqual(refreshed(...before, ask).last, {
+      state: "asking",
+      asked: 2,
+    })
 })
 
 test("answer: fails, is asked again, and can ask nothing", () => {

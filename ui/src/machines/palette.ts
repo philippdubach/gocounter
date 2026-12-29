@@ -1,4 +1,5 @@
-// The search box that filters the dashboard, chooses a period and switches sites.
+// A box to search in: the palette that filters the dashboard, chooses a period and
+// switches sites, and the one that adds a page to the first days.
 //
 //   closed ──open──▶ open (search "")
 //   open ──type──▶ open (search)
@@ -7,8 +8,7 @@
 // Opening always starts with an empty search. Typing while closed changes nothing.
 
 export type PaletteState =
-  | { state: "closed" }
-  | { state: "open"; search: string }
+  { state: "closed" } | { state: "open"; search: string }
 
 export type PaletteEvent =
   { type: "open" } | { type: "close" } | { type: "type"; search: string }

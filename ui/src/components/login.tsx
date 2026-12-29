@@ -6,6 +6,7 @@ import { Label } from "@/components/ui/label"
 import { passkeyObstacle } from "@/lib/passkeys"
 import { useAnswer } from "@/lib/use-answer"
 import { t } from "@/lib/i18n"
+import { openAnswer } from "@/machines/answer"
 import { inCodeStep, type SigningIn } from "@/machines/session"
 
 const origin = new URLSearchParams({ origin: location.origin })
@@ -28,7 +29,7 @@ export function Login({
   const { answer } = useAnswer<{ passkey: boolean }>(
     passkeyObstacle() === null ? "/api/signin?" + origin : null
   )
-  const passkey = answer.state === "shown" && answer.data.passkey
+  const passkey = openAnswer(answer)?.passkey
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()

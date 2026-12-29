@@ -585,7 +585,7 @@ func TestForgottenSlotIsNotRebuilt(t *testing.T) {
 	s.index.feed.Lock()
 	s.index.forget()
 	s.index.feed.Unlock()
-	if !slot.gone {
+	if slot.state != slotGone {
 		t.Error("forget did not mark the slot")
 	}
 	if done := s.build("example.com", slot); done != nil {

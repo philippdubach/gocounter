@@ -1,15 +1,21 @@
-import { useEffect, useReducer, useState } from "react"
-import { nextAnswer, type Answer, type AnswerEvent } from "@/machines/answer"
+import { useCallback, useEffect, useReducer } from "react"
+import {
+  firstAnswer,
+  nextAnswer,
+  type Answer,
+  type AnswerEvent,
+} from "@/machines/answer"
 import { get, reason } from "./stats"
 
 // Asks for one address, or for nothing while it is null. wait holds the request
-// back for so many milliseconds, for a pause in typing.
+// back for so many milliseconds, for a pause in typing. retry asks again, after a
+// failure or a change on the server.
 export function useAnswer<T>(url: string | null, wait = 0) {
   const [answer, dispatch] = useReducer(
     nextAnswer as (now: Answer<T>, event: AnswerEvent<T>) => Answer<T>,
-    url === null ? { state: "idle", url } : { state: "loading", url }
+    url,
+    firstAnswer<T>
   )
-  const [attempt, setAttempt] = useState(0)
   if (answer.url !== url) dispatch({ type: "ask", url })
 
   useEffect(() => {
@@ -29,11 +35,8 @@ export function useAnswer<T>(url: string | null, wait = 0) {
       clearTimeout(timer)
       abort.abort()
     }
-  }, [url, wait, attempt])
+  }, [url, wait, answer.asked])
 
-  const retry = () => {
-    dispatch({ type: "retry" })
-    setAttempt((n) => n + 1)
-  }
+  const retry = useCallback(() => dispatch({ type: "retry" }), [])
   return { answer, retry }
 }

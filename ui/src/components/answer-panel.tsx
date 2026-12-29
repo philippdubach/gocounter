@@ -36,11 +36,12 @@ export function AnswerPanel<T>({
         </div>
       )
     case "shown":
+    case "refreshing":
     case "switching":
       return (
         <div
           data-state={answer.state}
-          aria-busy={answer.state === "switching"}
+          aria-busy={answer.state !== "shown"}
           className={
             answer.state === "switching"
               ? "opacity-50 transition-opacity delay-150"

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, type ReactNode } from "react"
 import {
   AlignLeftIcon,
   ArrowLeftIcon,
@@ -36,7 +36,6 @@ import { themes, type ThemeKey } from "@/lib/colors"
 import { t } from "@/lib/i18n"
 import { orderOf, partsIn, toggled } from "@/lib/parts"
 import { presets } from "@/lib/stats"
-import { useSaving } from "@/lib/use-saving"
 import type { View } from "@/lib/view"
 import type { Saving } from "@/machines/saving"
 import type { Settings as Values } from "@/machines/session"
@@ -47,26 +46,18 @@ export function SettingsPage({
   sites,
   version,
   view,
-  onSaved,
+  saving,
+  onChange: choose,
+  onRetry,
 }: {
-  settings: Values
+  settings: Values // With those the server does not have yet.
   sites: string[]
   version?: string
   view: View
-  onSaved: (part: Partial<Values>) => void
+  saving: Saving<Values>
+  onChange: (part: Partial<Values>) => void
+  onRetry: () => void
 }) {
-  // What is on screen, also before the server has it.
-  const [chosen, setChosen] = useState(settings)
-  const { saving, change, retry } = useSaving<Values>((part) => {
-    onSaved(part)
-    // The dashboard shows the new period, also if the address named another.
-    if (part.period) view.clearPeriod()
-  })
-  const choose = (part: Partial<Values>) => {
-    setChosen({ ...chosen, ...part })
-    change(part)
-  }
-
   // An address with #sign-in opens there.
   useEffect(() => {
     if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView()
@@ -99,7 +90,7 @@ export function SettingsPage({
             description: "Heading of the settings page.",
           })}
         </h1>
-        <SaveStatus saving={saving} retry={retry} />
+        <SaveStatus saving={saving} retry={onRetry} />
       </div>
 
       <Section
@@ -138,7 +129,7 @@ export function SettingsPage({
               })}
             </FieldDescription>
             <RadioGroup
-              value={chosen.theme}
+              value={settings.theme}
               onValueChange={(theme) => choose({ theme: theme as ThemeKey })}
               className="grid-cols-2 gap-2 sm:grid-cols-4"
             >
@@ -172,7 +163,7 @@ export function SettingsPage({
               })}
             </FieldDescription>
             <RadioGroup
-              value={chosen.period}
+              value={settings.period}
               onValueChange={(period) =>
                 choose({ period: period as Values["period"] })
               }
@@ -200,7 +191,7 @@ export function SettingsPage({
               description:
                 "Heading of the choice between a line chart and a bar chart in the settings.",
             })}
-            value={chosen.chart}
+            value={settings.chart}
             onChange={(chart) => choose({ chart })}
             options={[
               {
@@ -236,7 +227,7 @@ export function SettingsPage({
             ]}
           />
 
-          {chosen.chart === "bars" && (
+          {settings.chart === "bars" && (
             <Cards
               name="bars"
               legend={t({
@@ -245,7 +236,7 @@ export function SettingsPage({
                 description:
                   "Heading of the choice whether the bars of the bar chart touch or have space between them, in the settings.",
               })}
-              value={chosen.bars}
+              value={settings.bars}
               onChange={(bars) => choose({ bars })}
               options={[
                 {
@@ -292,7 +283,7 @@ export function SettingsPage({
               description:
                 "Heading of a choice in the settings: which column the lists, such as of pages and sources, show next to the visitors where the screen has room for one only. Wide screens show all columns.",
             })}
-            value={chosen.column}
+            value={settings.column}
             onChange={(column) => choose({ column })}
             options={[
               {
@@ -371,7 +362,7 @@ export function SettingsPage({
               description:
                 "Heading of a choice in the settings: which number orders the list of pages, and sets the length of the bar behind each page.",
             })}
-            value={chosen.sort}
+            value={settings.sort}
             onChange={(sort) => choose({ sort })}
             options={[
               {
@@ -417,7 +408,7 @@ export function SettingsPage({
               description:
                 "Heading of the choice whether the dashboard begins with a sentence that sums up the numbers.",
             })}
-            value={chosen.summary}
+            value={settings.summary}
             onChange={(summary) => choose({ summary })}
             options={[
               {
@@ -476,10 +467,10 @@ export function SettingsPage({
         })}
       >
         <PartOrder
-          list={partsIn(chosen.order)}
-          hidden={chosen.hidden}
+          list={partsIn(settings.order)}
+          hidden={settings.hidden}
           onChange={(list) => choose({ order: orderOf(list) })}
-          onToggle={(key) => choose({ hidden: toggled(chosen.hidden, key) })}
+          onToggle={(key) => choose({ hidden: toggled(settings.hidden, key) })}
         />
       </Section>
 

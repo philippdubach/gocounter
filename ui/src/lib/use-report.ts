@@ -1,4 +1,5 @@
-import { useEffect, useReducer, useState } from "react"
+import { useCallback, useEffect, useReducer } from "react"
+import { nextRefresh } from "@/machines/refresh"
 import { nextReport } from "@/machines/report"
 import { getKept, HTTPError, reason, type Stats } from "./stats"
 import { statsURL, type View } from "./view"
@@ -15,14 +16,18 @@ export function useReport(view: View, onRefused: () => void) {
     url,
     seen: [],
   })
-  const [attempt, setAttempt] = useState(0)
-  if (report.url !== url) dispatch({ type: "open", url })
+  const [refresh, dispatchRefresh] = useReducer(nextRefresh, {
+    state: "asking",
+    asked: 1,
+  })
+  if (report.url !== url) {
+    dispatch({ type: "open", url })
+    dispatchRefresh({ type: "ask" })
+  }
 
   useEffect(() => {
     const abort = new AbortController()
     const { signal } = abort
-    let timer: ReturnType<typeof setTimeout>
-
     async function load() {
       try {
         const stats = await getKept<Stats>(url, signal)
@@ -34,22 +39,33 @@ export function useReport(view: View, onRefused: () => void) {
         if (e instanceof HTTPError && e.status === 401) return onRefused()
         dispatch({ type: "failed", url, message: reason(e) })
       }
-      timer = setTimeout(refresh, refreshAfter)
+      dispatchRefresh({ type: "answered" })
     }
-    function refresh() {
-      if (!document.hidden) return void load()
-      const once = { once: true, signal }
-      document.addEventListener("visibilitychange", refresh, once)
-    }
-
     void load()
-    return () => {
-      abort.abort()
-      clearTimeout(timer)
-    }
+    return () => abort.abort()
     // view and onRefused change identity on every render; url covers them.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [url, attempt])
+  }, [url, refresh.asked])
+
+  useEffect(() => {
+    switch (refresh.state) {
+      case "asking":
+        return
+      case "resting": {
+        const due = () =>
+          dispatchRefresh({ type: "due", hidden: document.hidden })
+        const timer = setTimeout(due, refreshAfter)
+        return () => clearTimeout(timer)
+      }
+      case "away": {
+        const look = () => {
+          if (!document.hidden) dispatchRefresh({ type: "seen" })
+        }
+        document.addEventListener("visibilitychange", look)
+        return () => document.removeEventListener("visibilitychange", look)
+      }
+    }
+  }, [refresh.state])
 
   useEffect(() => {
     const forget = () => dispatch({ type: "edited" })
@@ -57,9 +73,10 @@ export function useReport(view: View, onRefused: () => void) {
     return () => removeEventListener(edited, forget)
   }, [])
 
-  const retry = () => {
+  // Keeps its identity, so that the large parts do not draw again for it.
+  const retry = useCallback(() => {
     dispatch({ type: "retry" })
-    setAttempt((n) => n + 1)
-  }
-  return { report, retry }
+    dispatchRefresh({ type: "ask" })
+  }, [])
+  return { report, refresh: refresh.state, retry }
 }

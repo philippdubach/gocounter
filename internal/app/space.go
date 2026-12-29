@@ -38,9 +38,25 @@ type space struct {
 	free func(dir string) (uint64, error) // Bytes left on the disk.
 
 	mu    sync.Mutex
+	state spaceState // As of asked.
 	asked time.Time
-	err   error // The answer of that time.
-	told  time.Time
+	told  time.Time // When the log last said that it is full; zero once there is room again.
+}
+
+type spaceState string
+
+const (
+	spaceRoom    spaceState = "room"
+	spaceFull    spaceState = "full"
+	spaceUnknown spaceState = "unknown" // Asking failed. Counting goes on.
+)
+
+// refusal is what new hits are told.
+func (st spaceState) refusal() error {
+	if st == spaceFull {
+		return errFull
+	}
+	return nil
 }
 
 // room returns errFull if new hits must be refused.
@@ -50,24 +66,28 @@ func (s *Store) room() error {
 	defer p.mu.Unlock()
 	now := time.Now()
 	if !p.asked.IsZero() && now.Sub(p.asked) < roomTime {
-		return p.err
+		return p.state.refusal()
 	}
-	p.asked, p.err = now, nil
+	p.asked = now
 	why, err := s.fullBecause()
 	switch {
 	case err != nil:
-		slog.Warn("could not tell how much room is left", "err", err) // Counting goes on.
+		p.state = spaceUnknown
+		slog.Warn("could not tell how much room is left", "err", err)
 	case why != "":
-		p.err = errFull
+		p.state = spaceFull
 		if now.Sub(p.told) > time.Hour {
 			p.told = now
 			slog.Error("new hits are not counted", "because", why)
 		}
-	case !p.told.IsZero():
-		p.told = time.Time{}
-		slog.Info("there is room again: new hits are counted")
+	default:
+		p.state = spaceRoom
+		if !p.told.IsZero() {
+			p.told = time.Time{}
+			slog.Info("there is room again: new hits are counted")
+		}
 	}
-	return p.err
+	return p.state.refusal()
 }
 
 // fullBecause is empty as long as there is room.

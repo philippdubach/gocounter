@@ -98,8 +98,10 @@ Read `docs/state-machines.md` before changing how something loads, fails, opens 
 - Give a thing with more than two situations one `state` field, not several booleans. Data that exists only in one state belongs to that state's type.
 - Transitions with rules go into a function in `ui/src/machines`: no React, no requests, no clock, and a test in `ui/test/machines.test.ts`. A choice without rules can be a `useState` with named values.
 - Use a `switch` without `default`, so the type checker names every place a new state is missing.
-- Elements carry the state as `data-state`. In a browser test, wait for `main[data-state="shown"]` instead of a fixed time.
-- Update the diagram with the code. A test fails if `docs/state-machines.md` lacks a state of a machine.
+- Elements carry the state as `data-state`. In a browser test, wait for `main[data-state="shown"]` instead of a fixed time, and after an edit for `main[data-refresh="resting"]`: until then, the numbers are those from before it.
+- A counter such as `asked` that restarts a request belongs to the machine too, not beside it. What can be computed from a state, such as the settings on screen, is computed (`unsaved`), not kept a second time.
+- In Go, a state is a string type with a constant for each value, such as `slotState`, and one place that changes it.
+- Update the diagram with the code. A test fails if `docs/state-machines.md` lacks a state of a machine, in the dashboard or on the server. A new state type on the server goes into `TestStatesAreDocumented`.
 - A panel with its own request uses `useAnswer` and `AnswerPanel`; a dialog that changes something uses `useEdit`. Both already handle loading, failing and trying again.
 
 ## Text and languages

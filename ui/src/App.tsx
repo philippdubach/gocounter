@@ -3,7 +3,6 @@ import {
   useEffect,
   useMemo,
   useReducer,
-  useState,
   type ComponentProps,
 } from "react"
 import { PartPanel } from "@/components/breakdown"
@@ -25,12 +24,14 @@ import { t } from "@/lib/i18n"
 import { locale, type Period, type Stats } from "@/lib/stats"
 import { useAnswer } from "@/lib/use-answer"
 import { useReport } from "@/lib/use-report"
+import { useSaving } from "@/lib/use-saving"
 import { useSession } from "@/lib/use-session"
 import { cn } from "@/lib/utils"
 import { statsURL, useView, type View } from "@/lib/view"
 import type { Answer } from "@/machines/answer"
 import { nextPalette } from "@/machines/palette"
 import { contentOf, type Loaded, type Report } from "@/machines/report"
+import { unsaved } from "@/machines/saving"
 import type { Settings as Values, Viewer } from "@/machines/session"
 
 export default function App() {
@@ -82,8 +83,10 @@ export default function App() {
         />
       )
     case "ready":
+    case "signingOut":
       return (
         <Dashboard
+          leaving={session.state === "signingOut"}
           viewer={session.viewer}
           onSignOut={signOut}
           onSignIn={on.askSignIn}
@@ -95,12 +98,14 @@ export default function App() {
 }
 
 function Dashboard({
+  leaving,
   viewer,
   onSignOut,
   onSignIn,
   onSettingsSaved,
   onExpired,
 }: {
+  leaving: boolean // Signing out: takes no more clicks.
   viewer: Viewer
   onSignOut: () => void
   onSignIn: () => void
@@ -109,9 +114,14 @@ function Dashboard({
 }) {
   const view = useView(viewer.sites, viewer.settings.period, viewer.owner)
   const screen = view.screen
-  const { report, retry } = useReport(view, onExpired)
-  // Every retry does the same, so the first one serves the whole time.
-  const [reload] = useState(() => retry)
+  const { report, refresh, retry } = useReport(view, onExpired)
+  // Here and not on the settings page, so that a change made just before leaving
+  // that page is still sent, and one that failed is still there on coming back.
+  const { saving, change, ...save } = useSaving<Values>((part) => {
+    onSettingsSaved(part)
+    // The dashboard shows the new period, also if the address named another.
+    if (part.period) view.clearPeriod()
+  })
   // A point of the chart limits the other parts to its time, with an answer of
   // their own; the summary and the chart keep the whole period.
   const narrow: View | null = useMemo(
@@ -123,6 +133,14 @@ function Dashboard({
     narrow && statsURL(narrow)
   )
   const below = narrow && { view: narrow, answer, retry: retryNarrow }
+  // New numbers above, after a minute or an edit, bring new ones for the point.
+  const newest = "last" in report ? report.last?.at : undefined
+  const pointShown = answer.state === "shown"
+  useEffect(() => {
+    if (pointShown) retryNarrow()
+    // Only new numbers are a reason, not the answer for the point.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [newest])
   const [palette, dispatchPalette] = useReducer(nextPalette, {
     state: "closed",
   })
@@ -152,7 +170,16 @@ function Dashboard({
   }, [view.site, screen])
 
   return (
-    <div className="min-h-svh" data-screen={screen}>
+    <div
+      data-screen={screen}
+      data-session={leaving ? "signingOut" : "ready"}
+      aria-busy={leaving}
+      inert={leaving}
+      className={cn(
+        "min-h-svh",
+        leaving && "opacity-50 transition-opacity delay-150"
+      )}
+    >
       <Topbar
         viewer={viewer}
         view={view}
@@ -174,21 +201,24 @@ function Dashboard({
       />
       {screen === "settings" ? (
         <SettingsPage
-          settings={viewer.settings}
+          settings={{ ...viewer.settings, ...unsaved(saving) }}
           sites={viewer.sites}
           version={viewer.version}
           view={view}
-          onSaved={onSettingsSaved}
+          saving={saving}
+          onChange={change}
+          onRetry={save.retry}
         />
       ) : (
         <main
           data-state={report.state}
+          data-refresh={refresh}
           aria-busy={report.state === "loading" || report.state === "switching"}
           className="mx-auto max-w-5xl px-5 pt-8 pb-24 sm:px-8.5 sm:pt-12"
         >
           <Body
             report={report}
-            retry={reload}
+            retry={retry}
             focus={view.focus}
             below={below}
             owner={viewer.owner}
@@ -327,7 +357,7 @@ function Content({
   // Until the first answer for the chosen point, the parts stay, dimmed.
   const partProps =
     below && data ? { ...props, stats: data, view: below.view } : props
-  const dim = answer !== undefined && answer.state !== "shown"
+  const dim = answer?.state === "loading" || answer?.state === "switching"
   const failed = answer?.state === "failed" ? answer.message : null
   const onePage = view.filters.some(([dim]) => dim === "page")
   switch (contentOf({ stats, view })) {

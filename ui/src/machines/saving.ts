@@ -6,7 +6,8 @@
 //   saving ──done────▶ saving    (sends what waited)
 //   saving ──failed──▶ failed ──retry, or change──▶ saving
 //
-// A failure keeps what was not saved, and the next try sends it again.
+// A failure keeps what was not saved, and the next try sends it again. unsaved
+// tells what the server does not have yet, which the page shows all the same.
 
 export type Saving<T> =
   | { state: "saved" }
@@ -52,8 +53,19 @@ export function nextSaving<T>(
         ? {
             state: "failed",
             message: event.message,
-            unsent: { ...now.sending, ...now.waiting },
+            unsent: unsaved(now),
           }
         : now
+  }
+}
+
+export function unsaved<T>(now: Saving<T>): Partial<T> {
+  switch (now.state) {
+    case "saved":
+      return {}
+    case "saving":
+      return { ...now.sending, ...now.waiting }
+    case "failed":
+      return now.unsent
   }
 }

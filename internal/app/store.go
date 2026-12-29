@@ -149,12 +149,12 @@ type write struct {
 }
 
 // storeState is where a store stands. Close moves open to closing to closed.
-type storeState int
+type storeState string
 
 const (
-	storeOpen storeState = iota
-	storeClosing
-	storeClosed
+	storeOpen    storeState = "open"
+	storeClosing storeState = "closing"
+	storeClosed  storeState = "closed"
 )
 
 // Store is open until Close, then closed for good:
@@ -263,6 +263,7 @@ func (s *Store) Close() error {
 	}
 	s.stop()
 	s.index.feed.Lock()
+	s.index.forget()
 	s.index.sites = nil // No more builds.
 	s.index.feed.Unlock()
 	s.index.jobs.Wait()

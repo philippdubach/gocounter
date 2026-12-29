@@ -80,6 +80,7 @@ export function useSession() {
       await check(dispatch)
     },
     signOut: async () => {
+      dispatch({ type: "signOut" })
       try {
         await post("/api/logout")
         forget()

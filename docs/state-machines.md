@@ -6,7 +6,7 @@ Every part of GoCounter that can be in more than two situations, and what moves 
 
 ### Session: `ui/src/machines/session.ts`
 
-From opening the page to the dashboard. `<main>` carries this state in `data-state` until it is `ready`, and the report's state after that.
+From opening the page to the dashboard. `<main>` carries this state in `data-state` until it is `ready`, and the report's state after that. The wrapper of the dashboard carries `ready` or `signingOut` in `data-session`.
 
 ```mermaid
 stateDiagram-v2
@@ -29,8 +29,10 @@ stateDiagram-v2
   checkingCode --> codeRejected: failed
   checkingCode --> rejected: refused (no cookie)
   ready --> ready: settings (the owner saved one)
-  ready --> signedOut: refused (signed out or expired)
-  ready --> failed: failed (signing out did not work)
+  ready --> signedOut: refused (the sign-in expired)
+  ready --> signingOut: signOut
+  signingOut --> signedOut: refused (signed out)
+  signingOut --> failed: failed (still signed in, and the message says so)
   ready --> signedOut: signIn (a guest of a public site)
   signedOut --> ready: back (that guest)
   rejected --> ready: back (that guest)
@@ -42,11 +44,13 @@ The last three states of signing in exist only while authenticator codes are on.
 
 `ready` holds the viewer: the owner, or a guest who can read the public sites. A guest answer while `signingIn` or `checkingCode` means the browser dropped the cookie, so it leads to `rejected`. The form remembers the guest who opened it, so that they can go back.
 
+While `signingOut`, the dashboard stays on screen, dimmed, and takes no clicks.
+
 If the sign-in ends while a dialog or panel is open, its message says so and the typed text stays. The next refresh opens the sign-in form.
 
 ### Report: `ui/src/machines/report.ts`
 
-What is on screen while views load and refresh. `ui/src/lib/use-report.ts` sends the requests: the next refresh starts one minute after the last answer, and a hidden tab waits until someone looks at it.
+What is on screen while views load and refresh. `ui/src/lib/use-report.ts` sends the requests, at the times that the next machine gives.
 
 ```mermaid
 stateDiagram-v2
@@ -71,6 +75,24 @@ Opening another view from `stale`, `retrying` or `failed` also leads to `shown` 
 `seen` holds the last ten answers of the last five minutes, in the memory of the page. A view among them is `shown` at once, and its request goes out as for any other view: new numbers replace the old ones, and a failure leads to `stale`, which says how old they are. Every edit in a dialog empties `seen`, and signing out drops it with the whole dashboard.
 
 `contentOf` in the same file decides what a loaded view shows: `setup` (no visit ever), `noMatch` (filters exclude everything), `noVisits` (empty period) or `report`.
+
+### Refresh: `ui/src/machines/refresh.ts`
+
+When the dashboard asks for its numbers, whatever is on screen meanwhile. `<main>` carries this state in `data-refresh`.
+
+```mermaid
+stateDiagram-v2
+  [*] --> asking
+  asking --> resting: answered, also with an error
+  resting --> asking: due (a minute later)
+  resting --> away: due, but the tab is hidden
+  away --> asking: seen
+  asking --> asking: ask (replaces the request on its way)
+  resting --> asking: ask
+  away --> asking: ask
+```
+
+`ask` comes with another view, a retry, or an edit. `asked` counts the requests, and each new count sends one. After an edit, `data-state` is still `shown` with the numbers from before it; the new ones are there once `data-refresh` has gone from `asking` to `resting`.
 
 ### Period menu: `ui/src/machines/date-range.ts`
 
@@ -104,7 +126,7 @@ While `working`, the dialog cannot be closed, because the change may already be 
 
 ### Saving: `ui/src/machines/saving.ts`
 
-The settings page saves each choice as it is made. `ui/src/lib/use-saving.ts` sends one request at a time, so that the last choice is also the last to arrive; the status beside the heading carries the state.
+Settings saves each choice as it is made. `ui/src/lib/use-saving.ts` sends one request at a time, so that the last choice is also the last to arrive; the status beside the heading carries the state.
 
 ```mermaid
 stateDiagram-v2
@@ -117,11 +139,13 @@ stateDiagram-v2
   failed --> saving: retry, or change
 ```
 
-A failure keeps every choice that did not arrive, and the next try sends them together. The page shows the choices at once, before the server has them.
+A failure keeps every choice that did not arrive, and the next try sends them together. The settings page shows each choice at once, before the server has it: `unsaved` in the same file adds those that did not arrive yet to those that did.
+
+The dashboard holds this state, not the settings page. So a choice that waits is also sent after someone leaves the page, and one that failed is still there on coming back.
 
 ### Answer: `ui/src/machines/answer.ts`
 
-One request of a single panel: the comparison of first days, the search terms, and how many hits a page has. `ui/src/lib/use-answer.ts` sends it; `components/answer-panel.tsx` draws the states.
+One request of a single panel: the comparison of first days, the search terms, the parts below a chosen point of the chart, and how many hits a page has. `ui/src/lib/use-answer.ts` sends it; `components/answer-panel.tsx` draws the states.
 
 ```mermaid
 stateDiagram-v2
@@ -129,13 +153,19 @@ stateDiagram-v2
   idle --> loading: ask
   loading --> shown: loaded
   loading --> failed: failed
+  shown --> refreshing: retry (something changed)
+  refreshing --> shown: loaded
+  refreshing --> failed: failed
   shown --> switching: ask something else
+  refreshing --> switching: ask something else
   switching --> shown: loaded
   switching --> failed: failed
   failed --> loading: retry, or ask something else
 ```
 
 Asking nothing leads back to `idle` from anywhere. An answer to an earlier question changes nothing.
+
+While `refreshing`, the panel stays as it is; while `switching`, it is dimmed, because its data answers the question before. `openAnswer` returns the data only if it answers the open question. `asked` counts the requests, as in Refresh. The parts below a chosen point ask again whenever the report has new numbers.
 
 ### DNS record: `ui/src/machines/dns.ts`
 
@@ -156,7 +186,7 @@ stateDiagram-v2
 
 ### Search palette: `ui/src/machines/palette.ts`
 
-The box that filters the dashboard, chooses a period or switches sites. The command box carries `data-state="open"` while it is open. Opening always starts with an empty search; typing while closed changes nothing.
+The box that filters the dashboard, chooses a period or switches sites. The search for a page to add to the first days uses the same machine. The command box carries `data-state="open"` while it is open. Opening always starts with an empty search; typing while closed changes nothing.
 
 ```mermaid
 stateDiagram-v2
@@ -301,7 +331,6 @@ These have no rules to break, so they stay plain values in their components. The
 | Metric shown | one of the metrics above the chart | `metrics-chart.tsx` |
 | Show more rows | on or off | `breakdown.tsx`, `search-terms.tsx` |
 | Map and hours preview | a hovered country or hour, or none | `world-map.tsx`, `hours.tsx` |
-| Add page search | open or closed popover | `compare.tsx` |
 | Goal kind | event or page, in the dialog | `goals.tsx` |
 | Appearance | light, dark or system | `theme-provider.tsx` |
 | Period | `preset` (moves with today), `range` (fixed days) or `hour` (one hour of a day) | `lib/stats.ts` |
@@ -376,15 +405,19 @@ stateDiagram-v2
   [*] --> room
   room --> full: less than 200 MB free, or the database reached -max-gb
   full --> room: hits were deleted, or the disk has space again
+  room --> unknown: the disk or the database did not answer
+  full --> unknown: the same
+  unknown --> room: an answer again
+  unknown --> full: an answer again
 ```
 
-GoCounter looks at most every ten seconds. While `full`, `Save` returns `errFull` and the tracking endpoint answers 503. The dashboard, settings and deleting go on. The log names each change.
+GoCounter looks at most every ten seconds. While `unknown`, hits are counted. While `full`, `Save` returns `errFull` and the tracking endpoint answers 503. The dashboard, settings and deleting go on. The log names each change.
 
 The file of the database never shrinks, so room inside it, where hits were deleted, counts as free. Of the disk itself, 50 MB must stay free all the same. DuckDB gives that room back only with a checkpoint; before `fullBecause` calls the database full, it makes one and looks again. An import runs without `-max-gb` and stops only for the disk.
 
-### Index: `internal/app/index.go`
+### Index: `slotState` in `internal/app/index.go`
 
-One per site, in memory. The dashboard is counted from it; in any state but `ready`, SQL gives the same numbers, only slower.
+One per site, in memory. The dashboard is counted from it in `ready` and `renewing`; in any other state, SQL gives the same numbers, only slower. Only the methods of `siteSlot` change the state.
 
 ```mermaid
 stateDiagram-v2
@@ -392,16 +425,23 @@ stateDiagram-v2
   none --> building: the server started, someone opens the dashboard, or -keep-days deleted hits
   building --> ready: all hits are read
   building --> building: texts are too heavy (again with half the hits), or two have one hash (again with a slower one)
-  building --> none: the database failed, or hits were changed
+  building --> none: the database failed
   ready --> ready: new hits are added
-  ready --> stale: a hit came too late
-  stale --> building: the next view, or ten minutes passed
+  ready --> renewing: it is stale or has grown too large, at the next view or after ten minutes
+  renewing --> ready: all hits are read, or the database failed and the old one stays
   ready --> none: more waits to be added than memory allows
-  ready --> building: a page was deleted or merged
-  ready --> none: hits were deleted by age, imported or restored
+  renewing --> building: the same
+  building --> gone: hits were changed or deleted
+  ready --> gone: the same
+  renewing --> gone: the same
+  gone --> [*]
 ```
 
-On a site with up to 200,000 hits, a view waits for `building` to end. Once a `ready` index has added many days, or more hits or texts than it has room for, the next view builds a new one; the old one still answers until the new one is `ready`. A job, `keepReady`, does the same every ten minutes without a viewer: it adds new hits, and builds an index that is stale, too large or gone. Without it, hits would wait for days and then be too old to fit in.
+`gone` is final: the site gets a new slot, which starts at `none`. A build of the old one stops, and nothing it read is used. After a page was deleted or merged, the new slot is `building` at once; after hits were deleted by age, imported or restored, at the next view, or by `-keep-days` itself.
+
+An index is stale once a hit came too late to fit in. Then it no longer answers, and SQL does until the new one is `ready`.
+
+On a site with up to 200,000 hits, a view waits for `building` to end. Once a `ready` index has added many days, or more hits or texts than it has room for, the next view builds a new one; the old one still answers while `renewing`. A job, `keepReady`, does the same every ten minutes without a viewer: it adds new hits, and builds an index that is stale, too large or missing. Without it, hits would wait for days and then be too old to fit in.
 
 Deleting or merging a page drops only the index of its site, also one that is `building`, and starts a new one at once. A page without visits changes nothing.
 

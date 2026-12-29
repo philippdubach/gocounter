@@ -1,4 +1,4 @@
-import { use, useReducer, useRef, useState, type ReactNode } from "react"
+import { use, useReducer, useRef, type ReactNode } from "react"
 import { PlusIcon, XIcon } from "lucide-react"
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts"
 import { AnswerPanel } from "@/components/answer-panel"
@@ -36,6 +36,7 @@ import {
   type Compare as CompareState,
   type Places,
 } from "@/machines/compare"
+import { nextPalette } from "@/machines/palette"
 
 type Run = {
   path: string
@@ -368,8 +369,8 @@ function AddPage({
   disabled: boolean
   onAdd: (path: string) => void
 }) {
-  const [open, setOpen] = useState(false)
-  const [find, setFind] = useState("")
+  const [search, dispatch] = useReducer(nextPalette, { state: "closed" })
+  const find = search.state === "open" ? search.search : ""
   const list = useRef<HTMLDivElement>(null)
   // In the order of the list of pages, then matched as lib/search.ts does.
   const { sort } = use(Look)
@@ -379,11 +380,8 @@ function AddPage({
   ).filter((r) => !taken.includes(r.value))
   return (
     <Popover
-      open={open}
-      onOpenChange={(open) => {
-        setOpen(open)
-        setFind("")
-      }}
+      open={search.state === "open"}
+      onOpenChange={(open) => dispatch({ type: open ? "open" : "close" })}
     >
       <PopoverTrigger
         render={
@@ -414,7 +412,7 @@ function AddPage({
         <Command shouldFilter={false}>
           <CommandInput
             value={find}
-            onValueChange={setFind}
+            onValueChange={(search) => dispatch({ type: "type", search })}
             placeholder={t({
               id: "compare.find",
               defaultMessage: "Find a page…",
@@ -438,7 +436,7 @@ function AddPage({
                   key={r.value}
                   value={r.value}
                   onSelect={() => {
-                    setOpen(false)
+                    dispatch({ type: "close" })
                     onAdd(r.value)
                   }}
                 >

@@ -209,17 +209,17 @@ func TestIndexQueueIsBounded(t *testing.T) {
 	if err := s.Append("events", moved(wordy(0, 200))); err != nil {
 		t.Fatal(err)
 	}
-	if slot.ready == nil || len(slot.ready.queue) != 200 {
+	if slot.index == nil || len(slot.index.queue) != 200 {
 		t.Fatal("a few hits do not wait")
 	}
 	if err := s.Append("events", moved(wordy(200, 1000))); err != nil {
 		t.Fatal(err)
 	}
-	if slot.ready != nil {
-		t.Errorf("%d hits wait, in %d bytes", len(slot.ready.queue), slot.ready.queued)
+	if slot.index != nil {
+		t.Errorf("%d hits wait, in %d bytes", len(slot.index.queue), slot.index.queued)
 	}
 	agree(t, s, lastDays(1))
-	if slot.ready == nil || slot.ready.rows != 1000 {
+	if slot.index == nil || slot.index.rows != 1000 {
 		t.Error("no new index")
 	}
 }
@@ -253,7 +253,7 @@ func TestIndexWithoutViewers(t *testing.T) {
 			slot := s.index.slotOf("example.com")
 			s.index.feed.Lock()
 			defer s.index.feed.Unlock()
-			return slot.ready
+			return slot.index
 		}
 		hit(0)
 		sites := []string{"example.com", "open.org"}
