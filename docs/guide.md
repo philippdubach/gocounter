@@ -287,7 +287,9 @@ GoCounter uses IP addresses and full user agents to make the visitor id, and doe
 
 ## Speed and memory
 
-GoCounter keeps each site's newest hits in memory too, five million across all sites. A view of 30 days takes about 18 ms on a laptop if the site has four million hits, and 2 ms if it has 60,000. With five million hits the program uses about 1.8 GB; with 60,000, about 50 MB.
+GoCounter keeps each site's newest hits in memory too, five million across all sites. A view of 30 days takes about 18 ms on a laptop if the site has four million hits, and 2 ms if it has 60,000.
+
+On Linux, the program uses about 75 MB with 60,000 hits, 180 MB with a million and 530 MB with five million, not counting the program file. While it reads the hits, at the start and now and then later, it needs more for a moment: up to 190 MB, 700 MB and 1.5 GB.
 
 Anyone can send hits with new addresses, titles and fields, so their texts have a limit too: 128 MB in memory, where a blog with five million hits has less than 1 MB. Beyond that, GoCounter keeps fewer hits of the site in memory, and the log says so. Of the hits of today and yesterday, which take more memory, it keeps at most 1.25 million. For a site with many different texts, the dashboard answers one view after another, and with fewer processors at once.
 

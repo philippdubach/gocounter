@@ -188,7 +188,9 @@ var (
 func OpenStore(path string) (*Store, error) {
 	// Times are stored in UTC. DuckDB reads some of them in the time zone of the
 	// machine when it compares them with a time from Go, so that is UTC as well.
-	connector, err := duckdb.NewConnector(path+"?enable_external_access=false&memory_limit=1GB", func(conn driver.ExecerContext) error {
+	// On Linux, DuckDB's allocator keeps most of what building an index took,
+	// unless its background threads give it back.
+	connector, err := duckdb.NewConnector(path+"?enable_external_access=false&memory_limit=1GB&allocator_background_threads=true", func(conn driver.ExecerContext) error {
 		_, err := conn.ExecContext(context.Background(), `set TimeZone = 'UTC'`, nil)
 		return err
 	})
